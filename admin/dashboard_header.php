@@ -142,6 +142,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -238,6 +239,7 @@ $menus = [
             'icon'  => 'fas fa-cog',
             'submenus' => [
                 ['title' => 'My Profile',             'link' => 'profile.php',           'icon' => 'fas fa-user-circle'],
+                ['title' => 'Mailbox Settings',       'link' => 'mailbox_settings.php',  'icon' => 'fas fa-sliders-h'],
                 ['title' => 'Login History',          'link' => 'login_history.php',     'icon' => 'fas fa-history'],
             ]
         ],
@@ -250,6 +252,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -333,6 +336,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'My Attendance',        'link' => 'attendance.php',          'icon' => 'fas fa-user-clock'],
                 ['title' => 'My Salary & Slips',    'link' => 'my_salary.php',           'icon' => 'fas fa-receipt'],
@@ -446,6 +450,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Entertainment Hub',    'link' => 'entertainment.php',       'icon' => 'fas fa-dice'],
             ]
@@ -478,6 +483,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
             ]
         ],
@@ -520,6 +526,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -584,6 +591,7 @@ $menus = [
             'icon'  => 'fas fa-tachometer-alt',
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'My Attendance',        'link' => 'attendance.php',          'icon' => 'fas fa-user-clock'],
@@ -930,6 +938,18 @@ $notifications_html = ob_get_clean();
                 </div>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
+
+        <?php if ($role !== 'client' && $role !== 'client_sub' && $role !== 'student'):
+            require_once __DIR__ . '/../core/mail/MailSyncService.php';
+            $header_mail_unread = MailSyncService::getTotalUnreadForUser($conn, (int)$user_id, (bool)$is_super_admin);
+        ?>
+        <a href="mailbox.php" class="notif-bell" title="Mailbox" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
+            <i class="fas fa-envelope"></i>
+            <span id="headerMailUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_mail_unread > 0 ? 'inline-flex' : 'none' ?>;">
+                <?= $header_mail_unread > 99 ? '99+' : $header_mail_unread ?>
+            </span>
+        </a>
         <?php endif; ?>
 
         <?= $notifications_html ?>

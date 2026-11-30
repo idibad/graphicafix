@@ -32,6 +32,8 @@ uploads/student_cards/*
 !uploads/student_cards/.gitkeep
 uploads/team/*
 !uploads/team/.gitkeep
+uploads/mail_attachments/*
+!uploads/mail_attachments/.htaccess
 portal/uploads/assignments/*
 !portal/uploads/assignments/.gitkeep
 portal/uploads/lectures/*

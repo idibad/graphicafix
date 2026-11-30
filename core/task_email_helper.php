@@ -49,6 +49,21 @@ if (!function_exists('sendTaskEmail')) {
 </body>
 </html>";
 
+        if (isset($GLOBALS['conn']) && $GLOBALS['conn'] instanceof mysqli) {
+            require_once __DIR__ . '/mail/MailSyncService.php';
+            $smtpResult = MailSyncService::sendSystemNotification(
+                $GLOBALS['conn'],
+                $to,
+                $subject,
+                $fullHtml,
+                null,
+                'Graphicafix Tasks'
+            );
+            if ($smtpResult !== null) {
+                return $smtpResult;
+            }
+        }
+
         $headers  = "MIME-Version: 1.0\r\n";
         $headers .= "Content-type: text/html; charset=UTF-8\r\n";
         $headers .= "From: Graphicafix Tasks <noreply@graphicafix.com>\r\n";
@@ -106,6 +121,21 @@ if (!function_exists('sendClientEmail')) {
     </div>
 </body>
 </html>";
+
+        if (isset($GLOBALS['conn']) && $GLOBALS['conn'] instanceof mysqli) {
+            require_once __DIR__ . '/mail/MailSyncService.php';
+            $smtpResult = MailSyncService::sendSystemNotification(
+                $GLOBALS['conn'],
+                $to,
+                $subject,
+                $fullHtml,
+                null,
+                'Graphicafix Portal'
+            );
+            if ($smtpResult !== null) {
+                return $smtpResult;
+            }
+        }
 
         $headers  = "MIME-Version: 1.0\r\n";
         $headers .= "Content-type: text/html; charset=UTF-8\r\n";

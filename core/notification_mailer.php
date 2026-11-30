@@ -58,6 +58,22 @@ if (!function_exists('sendNotificationEmail')) {
 </body>
 </html>";
 
+        // Route through configured Hostinger System SMTP mailbox if active
+        if (isset($GLOBALS['conn']) && $GLOBALS['conn'] instanceof mysqli) {
+            require_once __DIR__ . '/mail/MailSyncService.php';
+            $smtpResult = MailSyncService::sendSystemNotification(
+                $GLOBALS['conn'],
+                $to,
+                $subject,
+                $fullHtml,
+                'info@graphicafix.com',
+                'Graphicafix Notifications'
+            );
+            if ($smtpResult !== null) {
+                return $smtpResult;
+            }
+        }
+
         $headers  = "MIME-Version: 1.0\r\n";
         $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
         $headers .= "From: Graphicafix Notifications <noreply@graphicafix.com>\r\n";

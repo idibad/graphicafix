@@ -569,8 +569,9 @@ document.querySelectorAll('.view-contact').forEach(btn => {
         document.getElementById('mName').textContent    = d.name;
         document.getElementById('mDate').textContent    = d.date;
         document.getElementById('mMessage').textContent = d.message;
-        document.getElementById('mEmail').innerHTML     = `<a href="mailto:${d.email}" style="color:var(--primary);">${d.email}</a>`;
-        document.getElementById('mReplyLink').href      = 'mailto:' + d.email;
+        document.getElementById('mEmail').innerHTML     = `<a href="mailbox.php?compose=1&to=${encodeURIComponent(d.email)}" style="color:var(--primary);">${d.email}</a>`;
+        const replySubj = d.subject ? ('Re: ' + d.subject) : ('Re: Inquiry from ' + (d.name || d.email));
+        document.getElementById('mReplyLink').href      = 'mailbox.php?compose=1&to=' + encodeURIComponent(d.email) + '&subject=' + encodeURIComponent(replySubj);
 
         const phoneRow = document.getElementById('mPhoneRow');
         if (d.phone) { phoneRow.style.display=''; document.getElementById('mPhone').textContent=d.phone; }
