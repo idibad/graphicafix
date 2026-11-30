@@ -121,7 +121,9 @@ td { vertical-align: top; }
     width: 100%;
     margin-bottom: 25px;
     border-bottom: 2px solid #024442;
-    padding-bottom: 15px;
+}
+.header-table td {
+    padding-bottom: 12px;
 }
 .doc-title {
     font-size: 26pt;
@@ -330,7 +332,7 @@ td { vertical-align: top; }
         <div style="width: 100%;">
             <img src="<?php echo __DIR__ . '/../assets/images/letter_footer.png'; ?>" style="width: 100%; margin: 0; padding: 0;" />
         </div>
-    </htmlpageheader>
+    </htmlpagefooter>
     <sethtmlpagefooter name="pageFooter" page="O" value="on" show-this-page="1" />
 
     <!-- 2cm content left & right padding -->
