@@ -23,7 +23,10 @@ $form_meta_title  = (string)($blog['meta_title'] ?? '');
 $form_meta_desc   = (string)($blog['meta_description'] ?? '');
 $form_meta_keys   = (string)($blog['meta_keywords'] ?? '');
 $form_tags        = (string)($blog['tags'] ?? '');
+$form_author_id   = intval($blog['author_id'] ?? ($user_id ?? 0));
+$form_author_name = (string)($blog['author_name'] ?? '');
 $form_is_featured = !empty($blog['is_featured']);
+$author_options   = is_array($author_options ?? null) ? $author_options : [];
 $cover_preview    = gfx_blog_image_url($form_image);
 $live_article_url = ($is_edit && $form_slug !== '') ? gfx_blog_url($form_slug) : '';
 ?>
@@ -233,6 +236,32 @@ $live_article_url = ($is_edit && $form_slug !== '') ? gfx_blog_url($form_slug) :
                                     </option>
                                 <?php endforeach; ?>
                             </select>
+                        </div>
+
+                        <?php if (!empty($author_options)): ?>
+                        <div class="bl-field">
+                            <label for="blogAuthorId" class="bl-field-label">Author Account</label>
+                            <select id="blogAuthorId" name="author_id" class="bl-select">
+                                <?php foreach ($author_options as $ao): ?>
+                                    <option value="<?= intval($ao['user_id']) ?>" <?= ($form_author_id === intval($ao['user_id'])) ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($ao['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <?php endif; ?>
+
+                        <div class="bl-field">
+                            <label for="blogAuthorName" class="bl-field-label">
+                                <span>Public Byline Name</span>
+                                <span class="bl-field-hint">Optional override</span>
+                            </label>
+                            <input type="text"
+                                   id="blogAuthorName"
+                                   name="author_name"
+                                   class="bl-input"
+                                   placeholder="e.g. Ibadullah, Shah Jahan Bano, Fatima Hassan, Nihan Iqbal"
+                                   value="<?= htmlspecialchars($form_author_name) ?>">
                         </div>
 
                         <div class="bl-field">

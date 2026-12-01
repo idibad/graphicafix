@@ -34,6 +34,7 @@ if (!function_exists('ensure_blog_schema')) {
                 `reading_time` INT(11) DEFAULT NULL,
                 `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
                 `author_id` INT(11) DEFAULT NULL,
+                `author_name` VARCHAR(120) DEFAULT NULL,
                 `status` VARCHAR(50) DEFAULT 'draft',
                 `views` INT(11) DEFAULT 0,
                 `published_at` DATETIME DEFAULT NULL,
@@ -67,6 +68,7 @@ if (!function_exists('ensure_blog_schema')) {
                 'tags'             => "VARCHAR(500) DEFAULT NULL AFTER `meta_keywords`",
                 'reading_time'     => "INT(11) DEFAULT NULL AFTER `tags`",
                 'is_featured'      => "TINYINT(1) NOT NULL DEFAULT 0 AFTER `reading_time`",
+                'author_name'      => "VARCHAR(120) DEFAULT NULL AFTER `author_id`",
                 'published_at'     => "DATETIME DEFAULT NULL AFTER `views`",
             ];
 

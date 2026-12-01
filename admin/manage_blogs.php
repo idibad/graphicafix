@@ -65,7 +65,7 @@ if (isset($_GET['saved']) && $_GET['saved'] === '1') {
 // ── Fetch Blogs & Stats ──────────────────────────────────────────────────────
 $blogs = [];
 $blogs_result = $conn->query("
-    SELECT b.*, u.name AS author_name
+    SELECT b.*, COALESCE(NULLIF(TRIM(b.author_name), ''), u.name) AS resolved_author_name
     FROM blogs b
     LEFT JOIN users u ON u.user_id = b.author_id
     ORDER BY b.created_at DESC
@@ -207,7 +207,7 @@ $categories = array_values(array_unique(array_merge(gfx_blog_categories(), array
                                 $isPub    = ($blog['status'] ?? '') === 'published';
                                 $isFeat   = !empty($blog['is_featured']);
                                 $readMins = !empty($blog['reading_time']) ? intval($blog['reading_time']) : gfx_blog_reading_time((string)($blog['content'] ?? ''));
-                                $author   = trim((string)($blog['author_name'] ?? '')) ?: 'Graphicafix';
+                                $author   = trim((string)($blog['resolved_author_name'] ?? '')) ?: 'Graphicafix';
                                 $dateDisp = !empty($blog['updated_at'])
                                     ? date('M j, Y', strtotime($blog['updated_at']))
                                     : date('M j, Y', strtotime($blog['created_at']));

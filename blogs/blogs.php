@@ -16,7 +16,7 @@ $per_page        = 9;
 $all_published = [];
 if ($conn) {
     $res = $conn->query("
-        SELECT b.*, u.name AS author_name
+        SELECT b.*, COALESCE(NULLIF(TRIM(b.author_name), ''), u.name) AS resolved_author_name
         FROM blogs b
         LEFT JOIN users u ON u.user_id = b.author_id
         WHERE b.status = 'published'
@@ -25,7 +25,7 @@ if ($conn) {
     if ($res) {
         while ($row = $res->fetch_assoc()) {
             $row['cat_slug']     = gfx_blog_slugify((string)($row['category'] ?: 'General'));
-            $row['author_clean'] = trim((string)($row['author_name'] ?? '')) ?: 'Graphicafix Team';
+            $row['author_clean'] = trim((string)($row['resolved_author_name'] ?? '')) ?: 'Graphicafix Team';
             $row['read_mins']    = !empty($row['reading_time']) ? intval($row['reading_time']) : gfx_blog_reading_time((string)($row['content'] ?? ''));
             $row['tags_list']    = gfx_blog_parse_tags($row['tags'] ?? '');
             $row['excerpt_clean']= gfx_blog_excerpt($row['excerpt'] ?? '', (string)($row['content'] ?? ''), 155);

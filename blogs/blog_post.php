@@ -21,7 +21,7 @@ if ($is_legacy_query && $slug !== '') {
 $blog = null;
 if ($conn) {
     $stmt = $conn->prepare("
-        SELECT b.*, u.name AS author_name
+        SELECT b.*, COALESCE(NULLIF(TRIM(b.author_name), ''), u.name) AS resolved_author_name
         FROM blogs b
         LEFT JOIN users u ON u.user_id = b.author_id
         WHERE b.slug = ? AND b.status = 'published'
@@ -75,7 +75,7 @@ if ($conn) {
 }
 
 // ── Prepare Display & SEO Variables (BEFORE header.php) ─────────────────────
-$author_name   = trim((string)($blog['author_name'] ?? '')) ?: 'Graphicafix Team';
+$author_name   = trim((string)($blog['resolved_author_name'] ?? '')) ?: 'Graphicafix Team';
 $author_init   = strtoupper(mb_substr($author_name, 0, 1));
 $category      = trim((string)($blog['category'] ?? '')) ?: 'General';
 $cat_slug      = gfx_blog_slugify($category);
@@ -210,7 +210,8 @@ if ($conn) {
     }
 
     $rel_stmt = $conn->prepare("
-        SELECT b.id, b.title, b.slug, b.category, b.excerpt, b.content, b.image, b.image_alt, b.reading_time, b.published_at, b.created_at, u.name AS author_name
+        SELECT b.id, b.title, b.slug, b.category, b.excerpt, b.content, b.image, b.image_alt, b.reading_time, b.published_at, b.created_at,
+               COALESCE(NULLIF(TRIM(b.author_name), ''), u.name) AS resolved_author_name
         FROM blogs b
         LEFT JOIN users u ON u.user_id = b.author_id
         WHERE b.status = 'published' AND b.id != ?
@@ -409,7 +410,7 @@ include __DIR__ . '/../templates/header.php';
                 $r_url     = gfx_blog_url($rel['slug']);
                 $r_img     = gfx_blog_image_url($rel['image'] ?? '');
                 $r_alt     = !empty($rel['image_alt']) ? $rel['image_alt'] : $rel['title'];
-                $r_author  = trim((string)($rel['author_name'] ?? '')) ?: 'Graphicafix Team';
+                $r_author  = trim((string)($rel['resolved_author_name'] ?? '')) ?: 'Graphicafix Team';
                 $r_init    = strtoupper(mb_substr($r_author, 0, 1));
                 $r_mins    = !empty($rel['reading_time']) ? intval($rel['reading_time']) : gfx_blog_reading_time((string)($rel['content'] ?? ''));
                 $r_excerpt = gfx_blog_excerpt($rel['excerpt'] ?? '', (string)($rel['content'] ?? ''), 125);

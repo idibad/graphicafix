@@ -16,6 +16,11 @@ if (empty($_SESSION['blog_csrf_token'])) {
 $csrf_token = $_SESSION['blog_csrf_token'];
 
 $categories = gfx_blog_categories();
+$author_options = [];
+$ao_res = $conn->query("SELECT user_id, name FROM users WHERE LOWER(TRIM(COALESCE(status, 'active'))) = 'active' AND role NOT IN ('student', 'client', 'client_sub') ORDER BY name ASC");
+if ($ao_res) {
+    while ($r = $ao_res->fetch_assoc()) { $author_options[] = $r; }
+}
 $is_edit    = false;
 $error      = '';
 $success    = '';
@@ -32,6 +37,8 @@ $blog = [
     'meta_description' => '',
     'meta_keywords'    => '',
     'tags'             => '',
+    'author_id'        => intval($user_id),
+    'author_name'      => '',
     'is_featured'      => 0,
     'status'           => 'draft',
 ];
@@ -51,6 +58,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $meta_desc   = trim((string)($_POST['meta_description'] ?? ''));
     $meta_keys   = trim((string)($_POST['meta_keywords'] ?? ''));
     $tags        = trim((string)($_POST['tags'] ?? ''));
+    $author_id   = intval($_POST['author_id'] ?? $user_id);
+    if ($author_id <= 0) $author_id = intval($user_id);
+    $author_name = trim((string)($_POST['author_name'] ?? ''));
     $is_featured = !empty($_POST['is_featured']) ? 1 : 0;
 
     $blog = array_merge($blog, [
@@ -64,6 +74,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'meta_description' => $meta_desc,
         'meta_keywords'    => $meta_keys,
         'tags'             => $tags,
+        'author_id'        => $author_id,
+        'author_name'      => $author_name,
         'is_featured'      => $is_featured,
         'status'           => $status,
     ]);
@@ -91,17 +103,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $excerpt = gfx_blog_excerpt('', $content, 160);
             }
             $published_at = ($status === 'published') ? date('Y-m-d H:i:s') : null;
-            $author_id    = intval($user_id);
 
             $stmt = $conn->prepare("
                 INSERT INTO blogs
-                    (title, slug, category, excerpt, content, image, image_alt, meta_title, meta_description, meta_keywords, tags, reading_time, is_featured, author_id, status, published_at, created_at, updated_at)
+                    (title, slug, category, excerpt, content, image, image_alt, meta_title, meta_description, meta_keywords, tags, reading_time, is_featured, author_id, author_name, status, published_at, created_at, updated_at)
                 VALUES
-                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
             ");
             if ($stmt) {
                 $stmt->bind_param(
-                    "sssssssssssiiiss",
+                    "sssssssssssiiisss",
                     $title,
                     $slug,
                     $category,
@@ -116,6 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $reading_time,
                     $is_featured,
                     $author_id,
+                    $author_name,
                     $status,
                     $published_at
                 );
