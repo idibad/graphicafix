@@ -1,156 +1,139 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/blog_helper.php';
 
-$is_admin = ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin');
-if (!$is_admin) {
-    echo "Access Denied.";
+$allowed_roles = ['super_admin', 'superadmin', 'admin', 'manager'];
+if (!in_array($role, $allowed_roles, true)) {
+    header("Location: index.php?error=unauthorized");
     exit;
 }
 
-$error = '';
-$success = '';
+ensure_blog_schema($conn);
+
+if (empty($_SESSION['blog_csrf_token'])) {
+    $_SESSION['blog_csrf_token'] = bin2hex(random_bytes(24));
+}
+$csrf_token = $_SESSION['blog_csrf_token'];
+
+$categories = gfx_blog_categories();
+$is_edit    = false;
+$error      = '';
+$success    = '';
+
+$blog = [
+    'title'            => '',
+    'slug'             => '',
+    'category'         => $categories[0],
+    'excerpt'          => '',
+    'content'          => '',
+    'image'            => '',
+    'image_alt'        => '',
+    'meta_title'       => '',
+    'meta_description' => '',
+    'meta_keywords'    => '',
+    'tags'             => '',
+    'is_featured'      => 0,
+    'status'           => 'draft',
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $title = trim($_POST['title'] ?? '');
-    // generate slug from title
-    $slug = strtolower(trim(preg_replace('/[^A-Za-z0-9-]+/', '-', $title)));
-    
-    // check slug uniqueness
-    $check = $conn->prepare("SELECT id FROM blogs WHERE slug = ?");
-    $check->bind_param("s", $slug);
-    $check->execute();
-    if ($check->get_result()->num_rows > 0) {
-        $slug = $slug . '-' . time();
-    }
-    
-    $category = trim($_POST['category'] ?? '');
-    $excerpt = trim($_POST['excerpt'] ?? '');
-    $content = trim($_POST['content'] ?? '');
-    $status = trim($_POST['status'] ?? 'draft');
-    $author_id = $user_id;
+    $req_token = (string)($_POST['csrf_token'] ?? '');
 
-    // Handle Image Upload
-    $image_path = '';
-    if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-        $upload_dir = '../images/uploads/blogs/';
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
-        
-        $filename = time() . '_' . preg_replace("/[^a-zA-Z0-9.]/", "", basename($_FILES['image']['name']));
-        $target_file = $upload_dir . $filename;
-        
-        if (move_uploaded_file($_FILES['image']['tmp_name'], $target_file)) {
-            $image_path = 'assets/images/uploads/blogs/' . $filename;
-        }
-    }
+    $title       = trim((string)($_POST['title'] ?? ''));
+    $raw_slug    = trim((string)($_POST['slug'] ?? ''));
+    $category    = trim((string)($_POST['category'] ?? $categories[0]));
+    $excerpt     = trim((string)($_POST['excerpt'] ?? ''));
+    $raw_content = (string)($_POST['content'] ?? '');
+    $content     = gfx_blog_sanitize_html($raw_content);
+    $status      = ($_POST['status'] ?? '') === 'published' ? 'published' : 'draft';
+    $image_alt   = trim((string)($_POST['image_alt'] ?? ''));
+    $meta_title  = trim((string)($_POST['meta_title'] ?? ''));
+    $meta_desc   = trim((string)($_POST['meta_description'] ?? ''));
+    $meta_keys   = trim((string)($_POST['meta_keywords'] ?? ''));
+    $tags        = trim((string)($_POST['tags'] ?? ''));
+    $is_featured = !empty($_POST['is_featured']) ? 1 : 0;
 
-    if (empty($title) || empty($content)) {
-        $error = "Title and Content are required.";
+    $blog = array_merge($blog, [
+        'title'            => $title,
+        'slug'             => $raw_slug,
+        'category'         => $category,
+        'excerpt'          => $excerpt,
+        'content'          => $content,
+        'image_alt'        => $image_alt,
+        'meta_title'       => $meta_title,
+        'meta_description' => $meta_desc,
+        'meta_keywords'    => $meta_keys,
+        'tags'             => $tags,
+        'is_featured'      => $is_featured,
+        'status'           => $status,
+    ]);
+
+    if (!hash_equals($csrf_token, $req_token)) {
+        $error = 'Invalid security token. Please refresh and try again.';
+    } elseif ($title === '' || (trim(strip_tags($content)) === '' && stripos($content, '<img') === false)) {
+        $error = 'Article title and content are required.';
     } else {
-        $stmt = $conn->prepare("INSERT INTO blogs (title, slug, category, excerpt, content, image, author_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
-        $stmt->bind_param("ssssssis", $title, $slug, $category, $excerpt, $content, $image_path, $author_id, $status);
-        
-        if ($stmt->execute()) {
-            $success = "Blog post created successfully!";
-            echo "<script>setTimeout(() => { window.location.href = 'manage_blogs.php'; }, 1500);</script>";
-        } else {
-            $error = "Database Error: " . $stmt->error;
+        $slug         = gfx_blog_unique_slug($conn, $raw_slug !== '' ? $raw_slug : $title);
+        $reading_time = gfx_blog_reading_time($content);
+        $image_path   = '';
+
+        if (isset($_FILES['image']) && ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = gfx_blog_handle_image_upload($_FILES['image'], 'blogs', $image_alt !== '' ? $image_alt : $slug);
+            if (!$upload['success']) {
+                $error = $upload['error'];
+            } else {
+                $image_path = $upload['path'];
+            }
+        }
+
+        if ($error === '') {
+            if ($excerpt === '') {
+                $excerpt = gfx_blog_excerpt('', $content, 160);
+            }
+            $published_at = ($status === 'published') ? date('Y-m-d H:i:s') : null;
+            $author_id    = intval($user_id);
+
+            $stmt = $conn->prepare("
+                INSERT INTO blogs
+                    (title, slug, category, excerpt, content, image, image_alt, meta_title, meta_description, meta_keywords, tags, reading_time, is_featured, author_id, status, published_at, created_at, updated_at)
+                VALUES
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+            ");
+            if ($stmt) {
+                $stmt->bind_param(
+                    "sssssssssssiiiss",
+                    $title,
+                    $slug,
+                    $category,
+                    $excerpt,
+                    $content,
+                    $image_path,
+                    $image_alt,
+                    $meta_title,
+                    $meta_desc,
+                    $meta_keys,
+                    $tags,
+                    $reading_time,
+                    $is_featured,
+                    $author_id,
+                    $status,
+                    $published_at
+                );
+                if ($stmt->execute()) {
+                    $new_id = intval($stmt->insert_id);
+                    $stmt->close();
+                    header("Location: edit_blog.php?id=" . $new_id . "&created=1");
+                    exit;
+                } else {
+                    $error = 'Database error: ' . $stmt->error;
+                    $stmt->close();
+                }
+            } else {
+                $error = 'Database error: ' . $conn->error;
+            }
         }
     }
 }
-?>
 
-<div class="height-100">
-    <div class="projects-container">
-        
-        <div class="page-header" style="margin-bottom: 24px;">
-            <a href="manage_blogs.php" style="color: #666; text-decoration: none; margin-bottom: 10px; display: inline-block;">&larr; Back to Blogs</a>
-            <h1>Create New Blog</h1>
-        </div>
-
-        <?php if($error): ?>
-            <div style="background: #fee2e2; color: #ef4444; padding: 12px 20px; border-radius: 8px; margin-bottom: 20px;">
-                <i class="fas fa-exclamation-circle"></i> <?= $error ?>
-            </div>
-        <?php endif; ?>
-        <?php if($success): ?>
-            <div style="background: #d1fae5; color: #10b981; padding: 12px 20px; border-radius: 8px; margin-bottom: 20px;">
-                <i class="fas fa-check-circle"></i> <?= $success ?>
-            </div>
-        <?php endif; ?>
-
-        <div class="main-card" style="padding: 30px;">
-            <form method="POST" enctype="multipart/form-data" id="blogForm">
-                
-                <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 20px;">
-                    <div class="form-group">
-                        <label>Blog Title <span class="required">*</span></label>
-                        <input type="text" name="title" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Category</label>
-                        <select name="category">
-                            <option value="Graphic Design">Graphic Design</option>
-                            <option value="Web Design">Web Design</option>
-                            <option value="Branding">Branding</option>
-                            <option value="Marketing">Marketing</option>
-                            <option value="Tips & Tricks">Tips & Tricks</option>
-                            <option value="UI/UX Design">UI/UX Design</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom: 20px;">
-                    <label>Short Excerpt (Summary)</label>
-                    <textarea name="excerpt" rows="2"></textarea>
-                </div>
-
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-                    <div class="form-group">
-                        <label>Featured Image</label>
-                        <input type="file" name="image" accept="image/*">
-                    </div>
-                    <div class="form-group">
-                        <label>Status</label>
-                        <select name="status">
-                            <option value="published">Published</option>
-                            <option value="draft" selected>Draft</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom: 20px;">
-                    <label>Content <span class="required">*</span></label>
-                    <!-- Quill container -->
-                    <div id="editor" style="height: 400px;"></div>
-                    <input type="hidden" name="content" id="hiddenContent">
-                </div>
-
-                <div style="text-align: right; margin-top: 30px;">
-                    <button type="submit" class="btn btn-primary"><i class="fas fa-save" style="margin-right: 6px;"></i> Save Blog Post</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script>
-    var quill = new Quill('#editor', {
-        theme: 'snow',
-        modules: {
-            toolbar: [
-                [{ 'header': [2, 3, 4, false] }],
-                ['bold', 'italic', 'underline', 'strike'],
-                [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                ['link', 'image', 'video', 'blockquote', 'code-block'],
-                [{ 'color': [] }, { 'background': [] }],
-                ['clean']
-            ]
-        }
-    });
-
-    document.getElementById('blogForm').onsubmit = function() {
-        document.getElementById('hiddenContent').value = quill.root.innerHTML;
-    };
-</script>
-
-<?php include('dashboard_footer.php'); ?>
+include __DIR__ . '/_blog_editor_form.php';
+include 'dashboard_footer.php';

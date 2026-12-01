@@ -1,998 +1,403 @@
-<?php require_once __DIR__ . '/../core/config.php';
-include __DIR__ . '/../templates/header.php'; ?>
-
-<style>
-:root {
-    --primary: #024442;
-    --accent: #e8c97a;
-}
-
-/* ── Hero ──────────────────────────────────────────────────── */
-.blog-hero {
-    background: var(--primary);
-    padding: clamp(3.5rem, 8vw, 6rem) 0 clamp(2.5rem, 6vw, 4rem);
-    text-align: center;
-    position: relative;
-    overflow: hidden;
-}
-
-.blog-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
-    background-size: 48px 48px;
-    pointer-events: none;
-}
-
-.blog-hero-label {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .2em;
-    text-transform: uppercase;
-    color: var(--accent);
-    border: 1px solid rgba(182, 247, 99, 0.35); /* Using accent with opacity */
-    border-radius: 100px;
-    padding: .28rem .9rem;
-    margin-bottom: 1.1rem;
-}
-
-.blog-hero h1 {
-    font-size: clamp(2rem, 5vw, 3.2rem);
-    font-weight: 800;
-    color: #fff;
-    margin-bottom: .75rem;
-    line-height: 1.15;
-}
-
-.blog-hero h1 span { color: var(--accent); }
-
-.blog-hero p {
-    font-size: clamp(.95rem, 2vw, 1.1rem);
-    color: rgba(255,255,255,.65);
-    max-width: 520px;
-    margin: 0 auto;
-    line-height: 1.65;
-}
-
-/* ── Search & Filter bar ───────────────────────────────────── */
-.blog-toolbar {
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid #ebebeb;
-    padding: 1.1rem 0;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-}
-
-.blog-toolbar-inner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-.blog-search {
-    flex: 1;
-    min-width: 200px;
-    position: relative;
-}
-
-.blog-search input {
-    width: 100%;
-    padding: 10px 16px 10px 40px;
-    border: 1px solid #e0e0e0;
-    border-radius: 8px;
-    font-size: 14px;
-    outline: none;
-    transition: all .3s;
-    background: #f9f9f9;
-}
-
-.blog-search input:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 3px rgba(2, 68, 66, 0.1); }
-
-.blog-search-icon {
-    position: absolute;
-    left: 13px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: #aaa;
-    font-size: 15px;
-    pointer-events: none;
-}
-
-.blog-filter-btns {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    padding-bottom: 2px;
-    -ms-overflow-style: none;  
-    scrollbar-width: none;  
-}
-
-.blog-filter-btns::-webkit-scrollbar { display: none; }
-
-.blog-filter-btn {
-    background: transparent;
-    border: 1px solid #e0e0e0;
-    padding: 8px 16px;
-    border-radius: 100px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #555;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: all .3s;
-}
-
-.blog-filter-btn:hover {
-    background: #f5f5f5;
-    border-color: #d0d0d0;
-}
-
-.blog-filter-btn.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
-    box-shadow: 0 4px 10px rgba(2, 68, 66, 0.2);
-}
-
-/* ── Layout & Cards ────────────────────────────────────────── */
-.blog-main {
-    padding: 3rem 0 5rem;
-    background: #fafafa;
-}
-
-.blog-section-label {
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--primary);
-    margin-bottom: 1.5rem;
-    padding-bottom: .5rem;
-    border-bottom: 2px solid #eaeaea;
-    position: relative;
-}
-
-.blog-section-label::after {
-    content: '';
-    position: absolute;
-    bottom: -2px;
-    left: 0;
-    width: 60px;
-    height: 2px;
-    background: var(--accent);
-}
-
-/* Featured Card */
-.blog-featured {
-    margin-bottom: 3rem;
-}
-
-.blog-featured-card {
-    display: grid;
-    grid-template-columns: 1.1fr .9fr;
-    background: #fff;
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 4px 24px rgba(0,0,0,.04);
-    transition: transform .3s, box-shadow .3s;
-    border: 1px solid #f0f0f0;
-}
-
-.blog-featured-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 32px rgba(0,0,0,.08);
-}
-
-.blog-featured-img {
-    position: relative;
-    overflow: hidden;
-}
-
-.blog-featured-img img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform .6s ease;
-}
-
-.blog-featured-card:hover .blog-featured-img img {
-    transform: scale(1.05);
-}
-
-.blog-featured-body {
-    padding: clamp(1.5rem, 4vw, 2.5rem);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 14px;
-}
-
-.blog-featured-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .15em;
-    text-transform: uppercase;
-    color: #024442;
-}
-
-.blog-featured-label::before {
-    content: '';
-    display: inline-block;
-    width: 18px;
-    height: 2px;
-    background: #e8c97a;
-    border-radius: 2px;
-}
-
-.blog-featured-card h2 {
-    font-size: clamp(1.2rem, 2.5vw, 1.65rem);
-    font-weight: 800;
-    color: #111;
-    line-height: 1.3;
-    margin: 0;
-}
-
-.blog-featured-card h2 a {
-    color: inherit;
-    text-decoration: none;
-    transition: color .2s;
-}
-
-.blog-featured-card h2 a:hover { color: #024442; }
-
-.blog-featured-excerpt {
-    font-size: 15px;
-    color: #666;
-    line-height: 1.7;
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-.blog-featured-meta {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 13px;
-    color: #999;
-    flex-wrap: wrap;
-}
-
-.blog-featured-meta span { display: flex; align-items: center; gap: 5px; }
-
-.blog-read-more {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 22px;
-    background: #024442;
-    color: #fff;
-    font-size: 14px;
-    font-weight: 600;
-    border-radius: 7px;
-    text-decoration: none;
-    width: fit-content;
-    transition: background .25s, transform .2s;
-}
-
-.blog-read-more:hover { background: #01796f; transform: translateX(2px); color: #fff; }
-
-/* ── Section label ─────────────────────────────────────────── */
-.blog-section-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .18em;
-    text-transform: uppercase;
-    color: #024442;
-    margin-bottom: 1.25rem;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.blog-section-label::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: #e5e7eb;
-}
-
-/* ── Post grid ─────────────────────────────────────────────── */
-.blog-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 24px;
-}
-
-@media (max-width: 991px) { .blog-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 575px) { .blog-grid { grid-template-columns: 1fr; } }
-
-/* ── Post card ─────────────────────────────────────────────── */
-.blog-card {
-    background: #fff;
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid #ebebeb;
-    display: flex;
-    flex-direction: column;
-    transition: box-shadow .25s, transform .25s;
-}
-
-.blog-card:hover {
-    box-shadow: 0 8px 32px rgba(2,68,66,.1);
-    transform: translateY(-3px);
-}
-
-.blog-card-img {
-    position: relative;
-    overflow: hidden;
-    aspect-ratio: 16/9;
-}
-
-.blog-card-img img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform .4s ease;
-}
-
-.blog-card:hover .blog-card-img img { transform: scale(1.05); }
-
-.blog-card-category {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    background: #024442;
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: .1em;
-    text-transform: uppercase;
-    padding: 4px 10px;
-    border-radius: 100px;
-}
-
-.blog-card-body {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    flex: 1;
-}
-
-.blog-card-body h3 {
-    font-size: 16px;
-    font-weight: 700;
-    color: #111;
-    line-height: 1.4;
-    margin: 0;
-}
-
-.blog-card-body h3 a {
-    color: inherit;
-    text-decoration: none;
-    transition: color .2s;
-}
-
-.blog-card-body h3 a:hover { color: #024442; }
-
-.blog-card-excerpt {
-    font-size: 13.5px;
-    color: #777;
-    line-height: 1.65;
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    flex: 1;
-}
-
-.blog-card-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 20px;
-    border-top: 1px solid #f0f0f0;
-    font-size: 12px;
-    color: #aaa;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.blog-card-author {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.blog-card-avatar {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: #024442;
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.blog-card-read {
-    font-size: 12px;
-    color: #024442;
-    font-weight: 600;
-    text-decoration: none;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    transition: gap .2s;
-}
-
-.blog-card-read:hover { gap: 7px; color: #024442; }
-
-/* ── Sidebar ───────────────────────────────────────────────── */
-.blog-sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-}
-
-.sidebar-widget {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 12px;
-    padding: 22px;
-}
-
-.sidebar-widget-title {
-    font-size: 13px;
-    font-weight: 800;
-    color: #024442;
-    text-transform: uppercase;
-    letter-spacing: .12em;
-    margin-bottom: 16px;
-    padding-bottom: 10px;
-    border-bottom: 2px solid #e8c97a;
-    display: inline-block;
-}
-
-/* Categories list */
-.sidebar-categories { list-style: none; padding: 0; margin: 0; }
-.sidebar-categories li {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 9px 0;
-    border-bottom: 1px solid #f5f5f5;
-    font-size: 14px;
-    color: #444;
-    cursor: pointer;
-    transition: color .2s;
-}
-.sidebar-categories li:last-child { border-bottom: none; }
-.sidebar-categories li:hover { color: #024442; }
-.sidebar-cat-count {
-    background: #f0f5f4;
-    color: #024442;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 100px;
-}
-
-/* Popular posts */
-.sidebar-post {
-    display: flex;
-    gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid #f5f5f5;
-    text-decoration: none;
-}
-.sidebar-post:last-child { border-bottom: none; }
-.sidebar-post-img {
-    width: 60px;
-    height: 60px;
-    border-radius: 8px;
-    object-fit: cover;
-    flex-shrink: 0;
-}
-.sidebar-post-info { display: flex; flex-direction: column; gap: 4px; }
-.sidebar-post-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: #111;
-    line-height: 1.4;
-    transition: color .2s;
-}
-.sidebar-post:hover .sidebar-post-title { color: #024442; }
-.sidebar-post-date { font-size: 11px; color: #aaa; }
-
-/* Tags */
-.sidebar-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.sidebar-tag {
-    padding: 5px 13px;
-    border: 1px solid #e0e0e0;
-    border-radius: 100px;
-    font-size: 12px;
-    color: #555;
-    cursor: pointer;
-    transition: all .2s;
-    text-decoration: none;
-}
-.sidebar-tag:hover { background: #024442; color: #fff; border-color: #024442; }
-
-/* Newsletter widget */
-.sidebar-newsletter p {
-    font-size: 13.5px;
-    color: #666;
-    line-height: 1.6;
-    margin-bottom: 14px;
-}
-.sidebar-newsletter input {
-    width: 100%;
-    padding: 10px 14px;
-    border: 1px solid #e0e0e0;
-    border-radius: 7px;
-    font-size: 14px;
-    outline: none;
-    margin-bottom: 9px;
-    transition: border-color .2s;
-}
-.sidebar-newsletter input:focus { border-color: #024442; }
-.sidebar-newsletter-btn {
-    width: 100%;
-    padding: 10px;
-    background: #024442;
-    color: #fff;
-    font-size: 14px;
-    font-weight: 600;
-    border: none;
-    border-radius: 7px;
-    cursor: pointer;
-    transition: background .25s;
-}
-.sidebar-newsletter-btn:hover { background: #01796f; }
-
-/* ── Pagination ────────────────────────────────────────────── */
-.blog-pagination {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-top: clamp(2rem, 5vw, 3rem);
-    flex-wrap: wrap;
-}
-
-.page-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 8px;
-    border: 1.5px solid #e0e0e0;
-    background: #fff;
-    font-size: 14px;
-    font-weight: 600;
-    color: #555;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all .2s;
-    text-decoration: none;
-}
-
-.page-btn:hover,
-.page-btn.active {
-    background: #024442;
-    border-color: #024442;
-    color: #fff;
-}
-
-.page-btn.disabled {
-    opacity: .4;
-    pointer-events: none;
-}
-
-/* ── CTA Banner ────────────────────────────────────────────── */
-.blog-cta {
-    background: #024442;
-    padding: clamp(3rem, 7vw, 5rem) 0;
-    text-align: center;
-    position: relative;
-    overflow: hidden;
-}
-
-.blog-cta::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
-    background-size: 48px 48px;
-    pointer-events: none;
-}
-
-.blog-cta h2 {
-    font-size: clamp(1.5rem, 4vw, 2.4rem);
-    font-weight: 800;
-    color: #fff;
-    margin-bottom: .75rem;
-}
-
-.blog-cta h2 span { color: #e8c97a; }
-
-.blog-cta p {
-    color: rgba(255,255,255,.65);
-    font-size: clamp(.95rem, 2vw, 1.05rem);
-    margin-bottom: 1.75rem;
-    max-width: 480px;
-    margin-left: auto;
-    margin-right: auto;
-}
-
-.blog-cta-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 13px 30px;
-    background: #e8c97a;
-    color: #024442;
-    font-size: 15px;
-    font-weight: 700;
-    border-radius: 8px;
-    text-decoration: none;
-    transition: background .25s, transform .2s;
-}
-
-.blog-cta-btn:hover {
-    background: #f0d98a;
-    transform: translateY(-2px);
-    color: #024442;
-}
-
-/* ── Responsive fixes ──────────────────────────────────────── */
-@media (max-width: 991px) {
-    .blog-featured-card {
-        grid-template-columns: 1fr;
-    }
-    .blog-featured-img {
-        aspect-ratio: 16/7;
+<?php
+require_once __DIR__ . '/../core/config.php';
+require_once __DIR__ . '/../core/blog_helper.php';
+
+ensure_blog_schema($conn);
+
+// ── Filters & Pagination ─────────────────────────────────────────────────────
+$active_cat_slug = isset($_GET['category']) ? gfx_blog_slugify((string)$_GET['category']) : '';
+$active_tag_slug = isset($_GET['tag']) ? gfx_blog_slugify((string)$_GET['tag']) : '';
+$search_query    = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
+$current_page    = max(1, intval($_GET['page'] ?? 1));
+$per_page        = 9;
+
+// Fetch all published posts once so category counts, featured spotlight,
+// search, and pagination stay 100% accurate and fast.
+$all_published = [];
+if ($conn) {
+    $res = $conn->query("
+        SELECT b.*, u.name AS author_name
+        FROM blogs b
+        LEFT JOIN users u ON u.user_id = b.author_id
+        WHERE b.status = 'published'
+        ORDER BY COALESCE(b.published_at, b.created_at) DESC, b.id DESC
+    ");
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $row['cat_slug']     = gfx_blog_slugify((string)($row['category'] ?: 'General'));
+            $row['author_clean'] = trim((string)($row['author_name'] ?? '')) ?: 'Graphicafix Team';
+            $row['read_mins']    = !empty($row['reading_time']) ? intval($row['reading_time']) : gfx_blog_reading_time((string)($row['content'] ?? ''));
+            $row['tags_list']    = gfx_blog_parse_tags($row['tags'] ?? '');
+            $row['excerpt_clean']= gfx_blog_excerpt($row['excerpt'] ?? '', (string)($row['content'] ?? ''), 155);
+            $row['date_ts']      = strtotime((string)(!empty($row['published_at']) ? $row['published_at'] : $row['created_at']));
+            $all_published[]     = $row;
+        }
     }
 }
 
-@media (max-width: 767px) {
-    .blog-toolbar-inner {
-        flex-direction: column;
-        align-items: stretch;
+// Build dynamic category counts from real published posts
+$cat_counts = [];
+$cat_labels = [];
+foreach ($all_published as $p) {
+    $cs = $p['cat_slug'];
+    if (!isset($cat_counts[$cs])) {
+        $cat_counts[$cs] = 0;
+        $cat_labels[$cs] = $p['category'] ?: 'General';
     }
-    .blog-filter-btns {
-        justify-content: center;
-    }
+    $cat_counts[$cs]++;
 }
-</style>
 
-<!-- ── Hero ─────────────────────────────────────────────────── -->
-<section class="blog-hero">
-    <div class="container position-relative">
-        <div class="blog-hero-label">Our Blog</div>
-        <h1>Insights, Ideas & <span>Creative Tips</span></h1>
-        <p>Stay updated with the latest trends in graphic design, branding, web development, and digital marketing.</p>
+$active_cat_label = $active_cat_slug !== '' ? ($cat_labels[$active_cat_slug] ?? ucwords(str_replace('-', ' ', $active_cat_slug))) : '';
+$active_tag_label = $active_tag_slug !== '' ? ucwords(str_replace('-', ' ', $active_tag_slug)) : '';
+
+// Filter published articles
+$filtered = array_values(array_filter($all_published, static function ($p) use ($active_cat_slug, $active_tag_slug, $search_query) {
+    if ($active_cat_slug !== '' && $p['cat_slug'] !== $active_cat_slug) {
+        return false;
+    }
+    if ($active_tag_slug !== '') {
+        $matched_tag = false;
+        foreach ($p['tags_list'] as $t) {
+            if (gfx_blog_slugify($t) === $active_tag_slug) {
+                $matched_tag = true;
+                break;
+            }
+        }
+        if (!$matched_tag) return false;
+    }
+    if ($search_query !== '') {
+        $haystack = strtolower($p['title'] . ' ' . $p['excerpt_clean'] . ' ' . ($p['category'] ?? '') . ' ' . ($p['tags'] ?? ''));
+        if (strpos($haystack, strtolower($search_query)) === false) {
+            return false;
+        }
+    }
+    return true;
+}));
+
+// Pick Featured Spotlight on unfiltered page 1 when multiple posts exist
+$is_unfiltered = ($active_cat_slug === '' && $active_tag_slug === '' && $search_query === '');
+$featured_post = null;
+$grid_source   = $filtered;
+
+if ($is_unfiltered && $current_page === 1 && count($filtered) > 1) {
+    $feat_idx = 0;
+    foreach ($filtered as $idx => $p) {
+        if (!empty($p['is_featured'])) {
+            $feat_idx = $idx;
+            break;
+        }
+    }
+    $featured_post = $filtered[$feat_idx];
+    unset($grid_source[$feat_idx]);
+    $grid_source = array_values($grid_source);
+}
+
+$total_grid   = count($grid_source);
+$total_pages  = max(1, (int)ceil($total_grid / $per_page));
+if ($current_page > $total_pages) {
+    $current_page = $total_pages;
+}
+$offset     = ($current_page - 1) * $per_page;
+$page_posts = array_slice($grid_source, $offset, $per_page);
+
+// ── Dynamic SEO Metadata & JSON-LD Schema (BEFORE header.php) ───────────────
+if ($active_cat_label !== '') {
+    $page_title       = $active_cat_label . ' Articles | Graphicafix Blog';
+    $meta_description = 'Explore ' . $active_cat_label . ' guides, strategies, and practical insights from the Graphicafix team.';
+    $canonical_url    = 'https://graphicafix.com/blogs/category/' . rawurlencode($active_cat_slug);
+} elseif ($active_tag_label !== '') {
+    $page_title       = '#' . $active_tag_label . ' Articles | Graphicafix Blog';
+    $meta_description = 'Read Graphicafix blog articles tagged with ' . $active_tag_label . '.';
+    $canonical_url    = 'https://graphicafix.com/blogs/tag/' . rawurlencode($active_tag_slug);
+} else {
+    $page_title       = 'Blog & Insights | Branding, Web, Software & AI – Graphicafix';
+    $meta_description = 'Read articles, guides, and insights from Graphicafix on branding, UI/UX design, web development, custom software, digital marketing, and AI automation.';
+    $canonical_url    = 'https://graphicafix.com/blogs';
+}
+if ($current_page > 1) {
+    $page_title    .= ' (Page ' . $current_page . ')';
+    $canonical_url .= '?page=' . $current_page;
+}
+if ($search_query !== '') {
+    $robots_meta = 'noindex, follow';
+}
+
+$schema_items = [];
+$pos = 1;
+foreach (array_slice($filtered, 0, 12) as $sp) {
+    $schema_items[] = [
+        '@type'    => 'ListItem',
+        'position' => $pos++,
+        'url'      => gfx_blog_canonical_url($sp['slug']),
+        'name'     => $sp['title'],
+    ];
+}
+$extra_schema_json = json_encode([
+    '@type'           => 'Blog',
+    '@id'             => 'https://graphicafix.com/blogs#blog',
+    'name'            => 'Graphicafix Blog',
+    'url'             => 'https://graphicafix.com/blogs',
+    'description'     => $meta_description,
+    'publisher'       => ['@id' => 'https://graphicafix.com/#organization'],
+    'mainEntityOfPage'=> [
+        '@type'           => 'ItemList',
+        'itemListElement' => $schema_items,
+    ],
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+include __DIR__ . '/../templates/header.php';
+?>
+
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/blogs.css?v=<?= time() ?>">
+
+<!-- ── Clean Light Editorial Hero ────────────────────────────────────────── -->
+<section class="gb-hero">
+    <div class="container">
+        <div class="gb-hero-inner">
+            <span class="gb-eyebrow"><i class="fas fa-pen-nib"></i> Graphicafix Journal</span>
+            <h1>Insights, Guides &amp; <span class="gb-highlight">Creative Craft</span></h1>
+            <p>Practical perspectives on branding, web engineering, UI/UX, software architecture, digital growth, and AI automation.</p>
+        </div>
     </div>
 </section>
 
-<!-- ── Toolbar ───────────────────────────────────────────────── -->
-<div class="blog-toolbar">
+<!-- ── Sticky Filter & Search Bar ────────────────────────────────────────── -->
+<div class="gb-toolbar">
     <div class="container">
-        <div class="blog-toolbar-inner">
-            <div class="blog-search">
-                <span class="blog-search-icon">🔍</span>
-                <input type="text" id="blogSearch" placeholder="Search articles..." oninput="filterPosts()">
-            </div>
-            <div class="blog-filter-btns">
-                <button class="blog-filter-btn active" onclick="filterCategory(this, 'all')">All</button>
-                <button class="blog-filter-btn" onclick="filterCategory(this, 'branding')">Branding</button>
-                <button class="blog-filter-btn" onclick="filterCategory(this, 'web design')">Web Design</button>
-                <button class="blog-filter-btn" onclick="filterCategory(this, 'graphic design')">Graphic Design</button>
-                <button class="blog-filter-btn" onclick="filterCategory(this, 'marketing')">Marketing</button>
-                <button class="blog-filter-btn" onclick="filterCategory(this, 'tips')">Tips & Tricks</button>
-            </div>
+        <div class="gb-toolbar-row">
+            <nav class="gb-cats" aria-label="Blog categories">
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>"
+                   class="gb-cat-btn <?= ($active_cat_slug === '' && $active_tag_slug === '') ? 'active' : '' ?>">
+                    All Articles
+                    <span class="gb-cat-count"><?= count($all_published) ?></span>
+                </a>
+                <?php foreach ($cat_counts as $c_slug => $c_count): ?>
+                    <a href="<?= htmlspecialchars(gfx_blogs_index_url(['category' => $c_slug])) ?>"
+                       class="gb-cat-btn <?= ($active_cat_slug === $c_slug) ? 'active' : '' ?>">
+                        <?= htmlspecialchars($cat_labels[$c_slug]) ?>
+                        <span class="gb-cat-count"><?= $c_count ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+
+            <form method="GET" action="<?= htmlspecialchars(gfx_blogs_index_url()) ?>" class="gb-search-form" role="search">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="search"
+                       name="q"
+                       id="publicBlogSearch"
+                       class="gb-search-input"
+                       value="<?= htmlspecialchars($search_query) ?>"
+                       placeholder="Search articles..."
+                       aria-label="Search blog articles">
+            </form>
         </div>
     </div>
 </div>
 
-<!-- ── Main ──────────────────────────────────────────────────── -->
-<section class="blog-main">
+<!-- ── Main Clean Blogs Showcase ─────────────────────────────────────────── -->
+<main class="gb-main">
     <div class="container">
-        <div class="row g-4">
 
-            <!-- Posts column -->
-            <div class="col-12 col-lg-8">
+        <?php if (!$is_unfiltered): ?>
+            <div class="gb-active-filter-bar">
+                <span>
+                    Showing <strong><?= count($filtered) ?></strong>
+                    <?= count($filtered) === 1 ? 'article' : 'articles' ?>
+                    <?php if ($active_cat_label !== ''): ?> in <strong><?= htmlspecialchars($active_cat_label) ?></strong><?php endif; ?>
+                    <?php if ($active_tag_label !== ''): ?> tagged <strong>#<?= htmlspecialchars($active_tag_label) ?></strong><?php endif; ?>
+                    <?php if ($search_query !== ''): ?> matching &ldquo;<strong><?= htmlspecialchars($search_query) ?></strong>&rdquo;<?php endif; ?>
+                </span>
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>" class="gb-clear-filter">
+                    <i class="fas fa-times me-1"></i> Clear filter
+                </a>
+            </div>
+        <?php endif; ?>
 
-                <!-- Featured post -->
-                <div class="blog-featured">
-                    <div class="blog-section-label">Featured Post</div>
-                    <?php
-                    $featured_stmt = $conn->query("SELECT * FROM blogs WHERE status = 'published' ORDER BY created_at DESC LIMIT 1");
-                    if($featured_stmt && $featured_stmt->num_rows > 0):
-                        $featured = $featured_stmt->fetch_assoc();
-                        $featured_img = !empty($featured['image']) ? htmlspecialchars($featured['image']) : "https://placehold.co/700x420/024442/ffffff?text=" . urlencode($featured['category']);
-                    ?>
-                    <div class="blog-featured-card" data-category="<?= strtolower(str_replace(' ', '-', $featured['category'])) ?>">
-                        <div class="blog-featured-img">
-                            <img src="<?= $featured_img ?>" alt="<?= htmlspecialchars($featured['title']) ?>">
-                        </div>
-                        <div class="blog-featured-body">
-                            <div class="blog-featured-label"><?= htmlspecialchars($featured['category']) ?></div>
-                            <h2><a href="blog_post.php?slug=<?= $featured['slug'] ?>"><?= htmlspecialchars($featured['title']) ?></a></h2>
-                            <p class="blog-featured-excerpt"><?= htmlspecialchars($featured['excerpt']) ?></p>
-                            <div class="blog-featured-meta">
-                                <span><i class="far fa-calendar-alt"></i> <?= date('F d, Y', strtotime($featured['created_at'])) ?></span>
-                                <span><i class="far fa-eye"></i> <?= $featured['views'] ?> views</span>
-                            </div>
-                            <a href="blog_post.php?slug=<?= $featured['slug'] ?>" class="blog-read-more">Read Article →</a>
-                        </div>
-                    </div>
+        <!-- Featured Spotlight (Page 1, Unfiltered) -->
+        <?php if ($featured_post):
+            $f_url = gfx_blog_url($featured_post['slug']);
+            $f_img = gfx_blog_image_url($featured_post['image'] ?? '');
+            $f_alt = !empty($featured_post['image_alt']) ? $featured_post['image_alt'] : $featured_post['title'];
+        ?>
+        <section class="gb-featured" aria-label="Featured article">
+            <article class="gb-featured-card">
+                <a href="<?= htmlspecialchars($f_url) ?>" class="gb-featured-media" aria-label="<?= htmlspecialchars($featured_post['title']) ?>">
+                    <?php if ($f_img !== ''): ?>
+                        <img src="<?= htmlspecialchars($f_img) ?>" alt="<?= htmlspecialchars($f_alt) ?>">
                     <?php else: ?>
-                        <p style="color: #666;">No featured post available.</p>
+                        <div class="gb-media-fallback">
+                            <i class="fas fa-feather-alt"></i>
+                            <span><?= htmlspecialchars($featured_post['category'] ?: 'Featured') ?></span>
+                        </div>
                     <?php endif; ?>
-                </div>
-
-                <!-- All posts grid -->
-                <div class="blog-section-label">Latest Articles</div>
-                <div class="blog-grid" id="blogGrid">
-
-                    <?php
-                    $posts = [];
-                    $stmt = $conn->query("SELECT b.*, u.name as author_name FROM blogs b LEFT JOIN users u ON u.user_id = b.author_id WHERE b.status = 'published' ORDER BY b.created_at DESC");
-                    if ($stmt) {
-                        while($row = $stmt->fetch_assoc()) {
-                            $posts[] = [
-                                'id' => $row['id'],
-                                'slug' => $row['slug'],
-                                'title' => $row['title'],
-                                'excerpt' => $row['excerpt'],
-                                'category' => $row['category'],
-                                'cat_slug' => strtolower(str_replace(' ', '-', $row['category'])),
-                                'date' => date('M d, Y', strtotime($row['created_at'])),
-                                'author' => $row['author_name'] ? $row['author_name'] : 'Admin',
-                                'image' => $row['image']
-                            ];
-                        }
-                    } else {
-                        // Error fallback if table doesn't exist yet
-                        echo "<!-- DB Error: " . htmlspecialchars($conn->error) . " -->";
-                    }
-                    ?>
-
-                    <?php foreach ($posts as $post):
-                        $initial = strtoupper(substr($post['author'], 0, 1));
-                        $img_src = !empty($post['image']) ? htmlspecialchars($post['image']) : "https://placehold.co/600x340/024442/ffffff?text=" . urlencode($post['category']);
-                    ?>
-                    <div class="blog-card" data-category="<?= htmlspecialchars($post['cat_slug']) ?>" data-title="<?= strtolower(htmlspecialchars($post['title'])) ?>">
-                        <div class="blog-card-img">
-                            <img src="<?= $img_src ?>"
-                                 alt="<?= htmlspecialchars($post['title']) ?>"
-                                 loading="lazy">
-                            <span class="blog-card-category"><?= htmlspecialchars($post['category']) ?></span>
-                        </div>
-                        <div class="blog-card-body">
-                            <h3><a href="blog_post.php?slug=<?= $post['slug'] ?>"><?= htmlspecialchars($post['title']) ?></a></h3>
-                            <p class="blog-card-excerpt"><?= htmlspecialchars($post['excerpt']) ?></p>
-                        </div>
-                        <div class="blog-card-footer">
-                            <div class="blog-card-author">
-                                <div class="blog-card-avatar"><?= $initial ?></div>
-                                <span><?= htmlspecialchars($post['author']) ?> · <?= $post['date'] ?></span>
-                            </div>
-                            <a href="blog_post.php?slug=<?= $post['slug'] ?>" class="blog-card-read">
-                                Read <span>→</span>
-                            </a>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-
-                </div>
-
-                <!-- No results message -->
-                <div id="blogNoResults" style="display:none;text-align:center;padding:3rem 0;color:#999;font-size:15px;">
-                    <i class="far fa-frown"></i> No articles found. Try a different search or category.
-                </div>
-
-                <!-- Pagination -->
-                <div class="blog-pagination" id="blogPagination"></div>
-
-            </div>
-
-            <!-- Sidebar -->
-            <div class="col-12 col-lg-4">
-                <div class="blog-sidebar">
-
-                    <!-- Categories -->
-                    <div class="sidebar-widget">
-                        <div class="sidebar-widget-title">Categories</div>
-                        <ul class="sidebar-categories">
-                            <li onclick="filterCategory(null, 'branding')">
-                                <i class="fas fa-paint-brush"></i> Branding <span class="sidebar-cat-count">12</span>
-                            </li>
-                            <li onclick="filterCategory(null, 'web design')">
-                                <i class="fas fa-laptop-code"></i> Web Design <span class="sidebar-cat-count">8</span>
-                            </li>
-                            <li onclick="filterCategory(null, 'graphic design')">
-                                <i class="fas fa-pencil-alt"></i> Graphic Design <span class="sidebar-cat-count">10</span>
-                            </li>
-                            <li onclick="filterCategory(null, 'marketing')">
-                                <i class="fas fa-bullhorn"></i> Marketing <span class="sidebar-cat-count">6</span>
-                            </li>
-                            <li onclick="filterCategory(null, 'tips')">
-                                <i class="fas fa-lightbulb"></i> Tips & Tricks <span class="sidebar-cat-count">9</span>
-                            </li>
-                        </ul>
-                    </div>
-
-                    <!-- Popular posts -->
-                    <div class="sidebar-widget">
-                        <div class="sidebar-widget-title">Popular Posts</div>
-                        <?php
-                        $popular_stmt = $conn->query("SELECT id, title, slug, image, created_at, category FROM blogs WHERE status = 'published' ORDER BY views DESC LIMIT 3");
-                        if ($popular_stmt && $popular_stmt->num_rows > 0):
-                            while ($pop = $popular_stmt->fetch_assoc()):
-                                $pop_img = !empty($pop['image']) ? htmlspecialchars($pop['image']) : "https://placehold.co/60x60/024442/ffffff?text=" . urlencode(substr($pop['category'], 0, 1));
-                        ?>
-                        <a href="blog_post.php?slug=<?= $pop['slug'] ?>" class="sidebar-post">
-                            <img src="<?= $pop_img ?>" class="sidebar-post-img" alt="Post">
-                            <div class="sidebar-post-info">
-                                <div class="sidebar-post-title"><?= htmlspecialchars($pop['title']) ?></div>
-                                <div class="sidebar-post-date"><i class="far fa-calendar-alt"></i> <?= date('M d, Y', strtotime($pop['created_at'])) ?></div>
-                            </div>
+                </a>
+                <div class="gb-featured-body">
+                    <div class="gb-featured-badges">
+                        <span class="gb-badge-featured">Featured</span>
+                        <a href="<?= htmlspecialchars(gfx_blogs_index_url(['category' => $featured_post['cat_slug']])) ?>" class="gb-badge-cat">
+                            <?= htmlspecialchars($featured_post['category'] ?: 'General') ?>
                         </a>
-                        <?php 
-                            endwhile; 
-                        else:
-                            echo "<p style='color:#888; font-size:14px;'>No popular posts yet.</p>";
-                        endif; 
-                        ?>
                     </div>
-
-                    <!-- Newsletter -->
-                    <div class="sidebar-widget sidebar-newsletter">
-                        <div class="sidebar-widget-title">Newsletter</div>
-                        <p>Get the latest design tips and creative insights delivered to your inbox every week.</p>
-                        <input type="text" placeholder="Your name">
-                        <input type="email" placeholder="Your email address">
-                        <button class="sidebar-newsletter-btn"><i class="far fa-envelope"></i> Subscribe Now</button>
+                    <h2><a href="<?= htmlspecialchars($f_url) ?>"><?= htmlspecialchars($featured_post['title']) ?></a></h2>
+                    <p class="gb-featured-excerpt"><?= htmlspecialchars($featured_post['excerpt_clean']) ?></p>
+                    <div class="gb-meta-strip">
+                        <span><i class="far fa-user"></i> <?= htmlspecialchars($featured_post['author_clean']) ?></span>
+                        <span class="gb-meta-dot" aria-hidden="true"></span>
+                        <span><i class="far fa-calendar"></i> <?= date('M j, Y', $featured_post['date_ts']) ?></span>
+                        <span class="gb-meta-dot" aria-hidden="true"></span>
+                        <span><i class="far fa-clock"></i> <?= $featured_post['read_mins'] ?> min read</span>
                     </div>
-
-                    <!-- Tags -->
-                    <div class="sidebar-widget">
-                        <div class="sidebar-widget-title">Tags</div>
-                        <div class="sidebar-tags">
-                            <a href="#" class="sidebar-tag">Logo Design</a>
-                            <a href="#" class="sidebar-tag">Branding</a>
-                            <a href="#" class="sidebar-tag">Typography</a>
-                            <a href="#" class="sidebar-tag">Color Theory</a>
-                            <a href="#" class="sidebar-tag">Web Design</a>
-                            <a href="#" class="sidebar-tag">UI/UX</a>
-                            <a href="#" class="sidebar-tag">Packaging</a>
-                            <a href="#" class="sidebar-tag">Social Media</a>
-                            <a href="#" class="sidebar-tag">SEO</a>
-                            <a href="#" class="sidebar-tag">Marketing</a>
-                        </div>
-                    </div>
-
+                    <a href="<?= htmlspecialchars($f_url) ?>" class="gb-read-btn">
+                        Read Article <i class="fas fa-arrow-right"></i>
+                    </a>
                 </div>
+            </article>
+        </section>
+        <?php endif; ?>
+
+        <!-- All Articles Clean Grid -->
+        <?php if (!empty($page_posts)): ?>
+            <div class="gb-section-head">
+                <h2 class="gb-section-title">
+                    <?= $active_cat_label !== '' ? htmlspecialchars($active_cat_label) : ($featured_post ? 'All Articles' : 'Published Articles') ?>
+                </h2>
+                <span class="gb-section-count" id="visiblePostCount">
+                    <?= count($filtered) ?> <?= count($filtered) === 1 ? 'Article' : 'Articles' ?>
+                </span>
             </div>
 
+            <div class="gb-grid" id="publicBlogGrid">
+                <?php foreach ($page_posts as $post):
+                    $p_url     = gfx_blog_url($post['slug']);
+                    $p_img     = gfx_blog_image_url($post['image'] ?? '');
+                    $p_alt     = !empty($post['image_alt']) ? $post['image_alt'] : $post['title'];
+                    $p_initial = strtoupper(mb_substr($post['author_clean'], 0, 1));
+                ?>
+                <article class="gb-card" data-search="<?= htmlspecialchars(strtolower($post['title'] . ' ' . $post['excerpt_clean'] . ' ' . ($post['category'] ?? ''))) ?>">
+                    <a href="<?= htmlspecialchars($p_url) ?>" class="gb-card-media" aria-label="<?= htmlspecialchars($post['title']) ?>">
+                        <?php if ($p_img !== ''): ?>
+                            <img src="<?= htmlspecialchars($p_img) ?>" alt="<?= htmlspecialchars($p_alt) ?>" loading="lazy">
+                        <?php else: ?>
+                            <div class="gb-media-fallback">
+                                <i class="far fa-newspaper"></i>
+                                <span><?= htmlspecialchars($post['category'] ?: 'Article') ?></span>
+                            </div>
+                        <?php endif; ?>
+                        <span class="gb-card-cat"><?= htmlspecialchars($post['category'] ?: 'General') ?></span>
+                    </a>
+
+                    <div class="gb-card-body">
+                        <div class="gb-card-meta-top">
+                            <span><?= date('M j, Y', $post['date_ts']) ?></span>
+                            <span class="gb-meta-dot" aria-hidden="true"></span>
+                            <span><?= $post['read_mins'] ?> min read</span>
+                        </div>
+                        <h3><a href="<?= htmlspecialchars($p_url) ?>"><?= htmlspecialchars($post['title']) ?></a></h3>
+                        <p class="gb-card-excerpt"><?= htmlspecialchars($post['excerpt_clean']) ?></p>
+                    </div>
+
+                    <div class="gb-card-footer">
+                        <div class="gb-author-mini">
+                            <span class="gb-avatar" aria-hidden="true"><?= htmlspecialchars($p_initial) ?></span>
+                            <span><?= htmlspecialchars($post['author_clean']) ?></span>
+                        </div>
+                        <a href="<?= htmlspecialchars($p_url) ?>" class="gb-card-link">
+                            Read <i class="fas fa-arrow-right"></i>
+                        </a>
+                    </div>
+                </article>
+                <?php endforeach; ?>
+            </div>
+
+            <!-- Live Search Empty Helper -->
+            <div id="liveSearchEmpty" class="gb-empty" style="display:none; margin-top:24px;">
+                <div class="gb-empty-icon"><i class="fas fa-search"></i></div>
+                <h3>No matching articles on this page</h3>
+                <p>Press Enter to search across all published articles, or clear your search.</p>
+            </div>
+
+            <!-- SEO-Crawlable Pagination -->
+            <?php if ($total_pages > 1):
+                $base_params = [];
+                if ($active_cat_slug !== '') $base_params['category'] = $active_cat_slug;
+                if ($active_tag_slug !== '') $base_params['tag'] = $active_tag_slug;
+                if ($search_query !== '')    $base_params['q'] = $search_query;
+            ?>
+            <nav class="gb-pagination" aria-label="Blog pagination">
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url(array_merge($base_params, ['page' => max(1, $current_page - 1)]))) ?>"
+                   class="gb-page-link <?= $current_page <= 1 ? 'disabled' : '' ?>"
+                   rel="prev" aria-label="Previous page">
+                    <i class="fas fa-chevron-left"></i>
+                </a>
+
+                <?php for ($p = 1; $p <= $total_pages; $p++): ?>
+                    <a href="<?= htmlspecialchars(gfx_blogs_index_url(array_merge($base_params, ['page' => $p]))) ?>"
+                       class="gb-page-link <?= $p === $current_page ? 'active' : '' ?>"
+                       <?= $p === $current_page ? 'aria-current="page"' : '' ?>>
+                        <?= $p ?>
+                    </a>
+                <?php endfor; ?>
+
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url(array_merge($base_params, ['page' => min($total_pages, $current_page + 1)]))) ?>"
+                   class="gb-page-link <?= $current_page >= $total_pages ? 'disabled' : '' ?>"
+                   rel="next" aria-label="Next page">
+                    <i class="fas fa-chevron-right"></i>
+                </a>
+            </nav>
+            <?php endif; ?>
+
+        <?php elseif (!$featured_post): ?>
+            <div class="gb-empty">
+                <div class="gb-empty-icon"><i class="far fa-newspaper"></i></div>
+                <h3><?= $is_unfiltered ? 'Articles coming soon' : 'No articles found' ?></h3>
+                <p><?= $is_unfiltered
+                    ? 'We are preparing fresh guides on design, software engineering, and digital growth.'
+                    : 'Try another keyword or browse all published articles.' ?></p>
+                <?php if (!$is_unfiltered): ?>
+                    <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>" class="gb-read-btn">
+                        View All Articles
+                    </a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+    </div>
+</main>
+
+<!-- ── Clean CTA Band ────────────────────────────────────────────────────── -->
+<section class="gb-cta">
+    <div class="container">
+        <div class="gb-cta-inner">
+            <h2>Have a project in mind? Let&rsquo;s <span>build it right.</span></h2>
+            <p>From brand identity and high-converting websites to custom software and AI automation, our team is ready to help.</p>
+            <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="gb-cta-btn">
+                <i class="fas fa-star"></i> Request a Project
+            </a>
         </div>
     </div>
 </section>
 
-<!-- ── CTA Banner ─────────────────────────────────────────────── -->
-<section class="blog-cta">
-    <div class="container position-relative">
-        <h2>Ready to Transform Your <span>Brand?</span></h2>
-        <p>Let's work together to create something extraordinary. Get a free quote today.</p>
-        <a href="index.php#request" class="blog-cta-btn"><i class="fas fa-magic"></i> Request a Project</a>
-    </div>
-</section>
-
 <script>
-let activeCategory = 'all';
-let currentPage = 1;
-const perPage = 6;
+(function() {
+    const searchInput = document.getElementById('publicBlogSearch');
+    const grid = document.getElementById('publicBlogGrid');
+    if (!searchInput || !grid) return;
 
-function filterCategory(btn, category) {
-    activeCategory = category;
-    currentPage = 1;
-
-    // Update active button state in toolbar
-    document.querySelectorAll('.blog-filter-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-    else {
-        // Called from sidebar — activate matching toolbar button
-        document.querySelectorAll('.blog-filter-btn').forEach(b => {
-            if (b.getAttribute('onclick')?.includes(`'${category}'`)) b.classList.add('active');
+    searchInput.addEventListener('input', function() {
+        const q = this.value.trim().toLowerCase();
+        const cards = grid.querySelectorAll('.gb-card');
+        let shown = 0;
+        cards.forEach(card => {
+            const match = q === '' || (card.dataset.search || '').includes(q);
+            card.style.display = match ? '' : 'none';
+            if (match) shown++;
         });
-    }
-
-    filterPosts(true);
-    // Smooth scroll to grid
-    document.getElementById('blogGrid').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function renderPagination(totalItems) {
-    const container = document.getElementById('blogPagination');
-    if (!container) return;
-    const totalPages = Math.ceil(totalItems / perPage);
-    if (totalPages <= 1) {
-        container.style.display = 'none';
-        container.innerHTML = '';
-        return;
-    }
-    container.style.display = 'flex';
-    let html = '';
-    html += `<a href="javascript:void(0)" class="page-btn ${currentPage <= 1 ? 'disabled' : ''}" onclick="changePage(${currentPage - 1})">←</a>`;
-    for (let p = 1; p <= totalPages; p++) {
-        html += `<a href="javascript:void(0)" class="page-btn ${p === currentPage ? 'active' : ''}" onclick="changePage(${p})">${p}</a>`;
-    }
-    html += `<a href="javascript:void(0)" class="page-btn ${currentPage >= totalPages ? 'disabled' : ''}" onclick="changePage(${currentPage + 1})">→</a>`;
-    container.innerHTML = html;
-}
-
-function changePage(page) {
-    currentPage = page;
-    filterPosts(false);
-    document.getElementById('blogGrid').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function filterPosts(resetPage = true) {
-    if (resetPage) currentPage = 1;
-    const search  = document.getElementById('blogSearch').value.toLowerCase().trim();
-    const cards   = Array.from(document.querySelectorAll('#blogGrid .blog-card'));
-    
-    const matching = cards.filter(card => {
-        const cat   = card.dataset.category || '';
-        const title = card.dataset.title    || '';
-        const catMatch   = activeCategory === 'all' || cat === activeCategory;
-        const searchMatch = search === '' || title.includes(search);
-        return catMatch && searchMatch;
-    });
-
-    const totalPages = Math.ceil(matching.length / perPage);
-    if (currentPage > totalPages) currentPage = Math.max(1, totalPages);
-
-    const startIndex = (currentPage - 1) * perPage;
-    const endIndex = startIndex + perPage;
-
-    cards.forEach(card => {
-        const isMatch = matching.includes(card);
-        const matchIndex = matching.indexOf(card);
-        if (isMatch && matchIndex >= startIndex && matchIndex < endIndex) {
-            card.style.display = '';
-        } else {
-            card.style.display = 'none';
+        const emptyEl = document.getElementById('liveSearchEmpty');
+        if (emptyEl) {
+            emptyEl.style.display = (cards.length > 0 && shown === 0) ? 'block' : 'none';
         }
     });
-
-    document.getElementById('blogNoResults').style.display = matching.length === 0 ? 'block' : 'none';
-    renderPagination(matching.length);
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    filterPosts(true);
-});
+})();
 </script>
 
 <?php include __DIR__ . '/../templates/footer.php'; ?>

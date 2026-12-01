@@ -97,6 +97,24 @@ if (isset($conn) && $conn instanceof mysqli) {
             'description' => 'Explore detailed case studies and digital project deliverables by Graphicafix, spanning branding, custom software, and website development.',
             'keywords'    => 'Client case study, digital solutions project, branding portfolio, software development showcase',
             'canonical'   => 'https://graphicafix.com/portfolio'
+        ],
+        'onboard' => [
+            'title'       => 'Startup & Brand Launch Package | Quick Onboarding – Graphicafix',
+            'description' => 'Launch or rebrand your startup faster with Graphicafix\'s all-in-one package: Branding/Rebranding, General Website, Social Media Launch Kit, and SEO & 30-Day Support.',
+            'keywords'    => 'startup package, branding and website package, rebranding package, startup launch bundle, client onboarding, Graphicafix',
+            'canonical'   => 'https://graphicafix.com/onboard'
+        ],
+        'blogs' => [
+            'title'       => 'Blog & Insights | Design, Web, Software & AI – Graphicafix',
+            'description' => 'Read articles, guides, and insights from Graphicafix on branding, UI/UX, web development, custom software, digital marketing, and AI automation.',
+            'keywords'    => 'Graphicafix blog, branding tips, web development insights, digital marketing articles, UI UX design blog, AI automation guides',
+            'canonical'   => 'https://graphicafix.com/blogs'
+        ],
+        'blog_post' => [
+            'title'       => 'Article | Graphicafix Blog',
+            'description' => 'Read the latest insights and practical guides from Graphicafix.',
+            'keywords'    => 'Graphicafix blog, digital agency insights, branding, web design, software development',
+            'canonical'   => 'https://graphicafix.com/blogs'
         ]
     ];
 
@@ -154,6 +172,25 @@ if (isset($conn) && $conn instanceof mysqli) {
     <meta property="og:url" content="<?= htmlspecialchars($resolved_og_url) ?>">
     <meta property="og:image" content="<?= htmlspecialchars($resolved_og_image) ?>">
     <meta property="og:locale" content="en_US">
+    <?php if ($resolved_og_type === 'article' && !empty($article_meta) && is_array($article_meta)): ?>
+        <?php if (!empty($article_meta['published_time'])): ?>
+        <meta property="article:published_time" content="<?= htmlspecialchars($article_meta['published_time']) ?>">
+        <?php endif; ?>
+        <?php if (!empty($article_meta['modified_time'])): ?>
+        <meta property="article:modified_time" content="<?= htmlspecialchars($article_meta['modified_time']) ?>">
+        <?php endif; ?>
+        <?php if (!empty($article_meta['section'])): ?>
+        <meta property="article:section" content="<?= htmlspecialchars($article_meta['section']) ?>">
+        <?php endif; ?>
+        <?php if (!empty($article_meta['author'])): ?>
+        <meta property="article:author" content="<?= htmlspecialchars($article_meta['author']) ?>">
+        <?php endif; ?>
+        <?php if (!empty($article_meta['tags']) && is_array($article_meta['tags'])): ?>
+            <?php foreach ($article_meta['tags'] as $og_tag): ?>
+            <meta property="article:tag" content="<?= htmlspecialchars($og_tag) ?>">
+            <?php endforeach; ?>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <!-- Twitter / X Meta Tags -->
     <meta name="twitter:card" content="summary_large_image">
@@ -239,6 +276,8 @@ if (isset($conn) && $conn instanceof mysqli) {
           "areaServed": ["Pakistan", "United Kingdom", "United States", "Global"],
           "openingHours": "Mo-Fr 09:00-18:00"
         }
+        <?php elseif (!empty($custom_breadcrumb_json)): ?>
+        <?= $custom_breadcrumb_json ?>
         <?php else: ?>
         {
           "@type": "BreadcrumbList",
@@ -295,8 +334,10 @@ if (isset($conn) && $conn instanceof mysqli) {
 
                 const isHomeCurrent = (currentFile === "home" || currentFile === "graphicafix" || currentFile === "index" || currentPath === "" || currentPath === "/graphicafix");
                 const isHomeLink = (linkFile === "home" || linkFile === "graphicafix" || linkFile === "index" || linkPath === "" || linkPath === "/graphicafix");
+                const isBlogCurrent = /(?:^|\/)(?:blog|blogs|blog_post)(?:\/|$)/i.test(currentPath);
+                const isBlogLink = (linkFile === "blogs" || linkFile === "blog");
 
-                if ((isHomeCurrent && isHomeLink) || (currentFile && currentFile === linkFile)) {
+                if ((isHomeCurrent && isHomeLink) || (isBlogCurrent && isBlogLink) || (currentFile && currentFile === linkFile)) {
                     link.classList.add("active");
                 } else {
                     link.classList.remove("active");
@@ -376,7 +417,7 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
         list-style: none;
         margin: 0;
         padding: 0;
-        gap: 2.2rem;
+        gap: 1.65rem;
         align-items: center;
     }
     .navbar-menu .nav-link {
@@ -708,6 +749,21 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
     }
 
     /* ── RESPONSIVE BREAKPOINT ── */
+    @media (max-width: 1199.98px) and (min-width: 992px) {
+        .navbar-menu {
+            gap: 1.15rem;
+        }
+        .navbar-menu .nav-link {
+            font-size: 14px;
+            white-space: nowrap;
+        }
+        .navbar-actions .btn-primary,
+        .navbar-actions .btn-secondary {
+            padding: 8px 16px;
+            font-size: 13.5px;
+            white-space: nowrap;
+        }
+    }
     @media (max-width: 991.98px) {
         .navbar-menu,
         .navbar-actions {
@@ -744,7 +800,9 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
             <ul class="navbar-menu">
                 <li><a href="<?= BASE_URL ?>" class="nav-link">Home</a></li>
                 <li><a href="<?= BASE_URL ?>services" class="nav-link">Services</a></li>
+                <li><a href="<?= BASE_URL ?>onboard" class="nav-link">Packages</a></li>
                 <li><a href="<?= BASE_URL ?>portfolio" class="nav-link">Portfolio</a></li>
+                <li><a href="<?= BASE_URL ?>blogs" class="nav-link">Blogs</a></li>
                 <li><a href="<?= BASE_URL ?>career" class="nav-link">Career</a></li>
                 <?php if (!empty($has_active_courses)): ?>
                 <li class="animated-beat"><a href="<?= BASE_URL ?>courses" class="nav-link">Courses</a></li>
@@ -777,7 +835,7 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
     <div class="mobile-backdrop" id="mobileBackdrop"></div>
 
     <!-- Mobile Menu Dropdown -->
-    <div class="mobile-menu" id="mobileMenu" aria-hidden="true">
+    <div class="mobile-menu" id="mobileMenu" aria-hidden="true" role="navigation" aria-label="Mobile Navigation">
         <div class="mobile-menu-container">
             <ul class="mobile-nav-list">
                 <li>
@@ -793,8 +851,20 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
                     </a>
                 </li>
                 <li>
+                    <a href="<?= BASE_URL ?>onboard" class="mobile-nav-link">
+                        <span class="link-label"><i class="fas fa-gift me-2"></i>Packages <span class="mobile-badge-pulse">New</span></span>
+                        <i class="fas fa-chevron-right link-arrow"></i>
+                    </a>
+                </li>
+                <li>
                     <a href="<?= BASE_URL ?>portfolio" class="mobile-nav-link">
                         <span class="link-label"><i class="fas fa-briefcase me-2"></i>Portfolio</span>
+                        <i class="fas fa-chevron-right link-arrow"></i>
+                    </a>
+                </li>
+                <li>
+                    <a href="<?= BASE_URL ?>blogs" class="mobile-nav-link">
+                        <span class="link-label"><i class="fas fa-newspaper me-2"></i>Blogs</span>
                         <i class="fas fa-chevron-right link-arrow"></i>
                     </a>
                 </li>
@@ -831,12 +901,12 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
                     <i class="fas fa-star me-2" style="color: #B6F763;"></i> Request Project
                 </a>
                 <a href="<?= BASE_URL ?><?= $isLoggedIn ? 'admin/' : 'admin/login.php'; ?>" class="mobile-btn-secondary">
-                    <i class="fas fa-user-circle me-2"></i> <?= $isLoggedIn ? 'Dashboard' : 'Client Login'; ?>
+                    <i class="fas fa-sign-in-alt me-2"></i> <?= $isLoggedIn ? 'Dashboard' : 'Login'; ?>
                 </a>
             </div>
 
             <div class="mobile-menu-footer">
-                <a href="https://wa.me/+923454568986" target="_blank" class="mobile-footer-pill">
+                <a href="https://wa.me/+923454568986" target="_blank" rel="noopener noreferrer" class="mobile-footer-pill">
                     <i class="fab fa-whatsapp me-1 text-success"></i> +92 345 4568986
                 </a>
                 <span class="mobile-footer-tag">Crafted with precision</span>

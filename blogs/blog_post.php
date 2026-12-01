@@ -1,884 +1,548 @@
-<?php 
+<?php
 require_once __DIR__ . '/../core/config.php';
-include __DIR__ . '/../templates/header.php';
+require_once __DIR__ . '/../core/blog_helper.php';
 
-$slug = isset($_GET['slug']) ? trim($_GET['slug']) : '';
-if (empty($slug)) {
-    echo "<script>window.location.href='blogs.php';</script>";
+ensure_blog_schema($conn);
+
+$slug = isset($_GET['slug']) ? trim((string)$_GET['slug']) : '';
+if ($slug === '') {
+    header('Location: ' . gfx_blogs_index_url(), true, 301);
     exit;
 }
 
-$stmt = $conn->prepare("SELECT b.*, u.name as author_name FROM blogs b LEFT JOIN users u ON u.user_id = b.author_id WHERE b.slug = ? AND b.status = 'published'");
-if ($stmt) {
-    $stmt->bind_param("s", $slug);
-    $stmt->execute();
-    $blog = $stmt->get_result()->fetch_assoc();
-} else {
-    $blog = null;
+// Canonical 301 redirect from legacy URLs (/blog_post?slug=... or /blogs/<slug>) to /blog/<slug>
+$req_uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+$is_legacy_query = (strpos($req_uri, 'blog_post') !== false) || (!empty($_GET['canonical_redirect']));
+if ($is_legacy_query && $slug !== '') {
+    header('Location: ' . gfx_blog_url($slug), true, 301);
+    exit;
 }
 
+$blog = null;
+if ($conn) {
+    $stmt = $conn->prepare("
+        SELECT b.*, u.name AS author_name
+        FROM blogs b
+        LEFT JOIN users u ON u.user_id = b.author_id
+        WHERE b.slug = ? AND b.status = 'published'
+        LIMIT 1
+    ");
+    if ($stmt) {
+        $stmt->bind_param("s", $slug);
+        $stmt->execute();
+        $blog = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+    }
+}
+
+// ── 404 Handling if Article Not Found ────────────────────────────────────────
 if (!$blog) {
-    echo "<div style='text-align:center; padding:100px 0; font-size:24px; color:#666;'>Blog post not found.</div>";
+    http_response_code(404);
+    $page_title       = 'Article Not Found | Graphicafix Blog';
+    $meta_description = 'The article you requested could not be found. Browse all published Graphicafix blog posts.';
+    $robots_meta      = 'noindex, nofollow';
+    $canonical_url    = 'https://graphicafix.com/blogs';
+
+    include __DIR__ . '/../templates/header.php';
+    ?>
+    <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/blogs.css?v=<?= time() ?>">
+    <main class="gb-main" style="padding-top:148px;">
+        <div class="container" style="max-width:680px;">
+            <div class="gb-empty">
+                <div class="gb-empty-icon"><i class="far fa-compass"></i></div>
+                <h3>Article not found</h3>
+                <p>This blog post may have been moved, renamed, or unpublished.</p>
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>" class="gb-read-btn">
+                    <i class="fas fa-arrow-left"></i> Back to All Articles
+                </a>
+            </div>
+        </div>
+    </main>
+    <?php
     include __DIR__ . '/../templates/footer.php';
     exit;
 }
 
-// Increment views
-$update_views = $conn->prepare("UPDATE blogs SET views = views + 1 WHERE id = ?");
-if ($update_views) {
-    $update_views->bind_param("i", $blog['id']);
-    $update_views->execute();
-}
-
-$img_src = !empty($blog['image']) ? htmlspecialchars($blog['image']) : "https://placehold.co/1200x600/024442/ffffff?text=" . urlencode($blog['category']);
-
-// Related posts
-$related_stmt = $conn->prepare("SELECT title, slug, category, created_at FROM blogs WHERE category = ? AND id != ? AND status = 'published' ORDER BY created_at DESC LIMIT 3");
-$related = [];
-if ($related_stmt) {
-    $related_stmt->bind_param("si", $blog['category'], $blog['id']);
-    $related_stmt->execute();
-    $related_result = $related_stmt->get_result();
-    while ($row = $related_result->fetch_assoc()) {
-        $related[] = $row;
+// ── Increment Views Safely ───────────────────────────────────────────────────
+if ($conn) {
+    $v_stmt = $conn->prepare("UPDATE blogs SET views = COALESCE(views, 0) + 1 WHERE id = ?");
+    if ($v_stmt) {
+        $v_stmt->bind_param("i", $blog['id']);
+        $v_stmt->execute();
+        $v_stmt->close();
+        $blog['views'] = intval($blog['views'] ?? 0) + 1;
     }
 }
+
+// ── Prepare Display & SEO Variables (BEFORE header.php) ─────────────────────
+$author_name   = trim((string)($blog['author_name'] ?? '')) ?: 'Graphicafix Team';
+$author_init   = strtoupper(mb_substr($author_name, 0, 1));
+$category      = trim((string)($blog['category'] ?? '')) ?: 'General';
+$cat_slug      = gfx_blog_slugify($category);
+$content_html  = gfx_blog_sanitize_html((string)($blog['content'] ?? ''));
+$excerpt_clean = gfx_blog_excerpt($blog['excerpt'] ?? '', $content_html, 160);
+$read_mins     = !empty($blog['reading_time']) ? intval($blog['reading_time']) : gfx_blog_reading_time($content_html);
+$tags_list     = gfx_blog_parse_tags($blog['tags'] ?? '');
+$word_count    = str_word_count(strip_tags($content_html));
+
+$pub_raw       = !empty($blog['published_at']) ? $blog['published_at'] : $blog['created_at'];
+$mod_raw       = !empty($blog['updated_at']) ? $blog['updated_at'] : $pub_raw;
+$pub_ts        = strtotime((string)$pub_raw) ?: time();
+$mod_ts        = strtotime((string)$mod_raw) ?: $pub_ts;
+$pub_iso       = date('c', $pub_ts);
+$mod_iso       = date('c', $mod_ts);
+
+$cover_url     = gfx_blog_image_url($blog['image'] ?? '');
+$cover_abs     = gfx_blog_image_url($blog['image'] ?? '', true);
+$cover_alt     = trim((string)($blog['image_alt'] ?? '')) ?: $blog['title'];
+
+$canonical_url = gfx_blog_canonical_url($blog['slug']);
+$share_url     = $canonical_url;
+
+$page_title       = !empty($blog['meta_title']) ? trim($blog['meta_title']) : ($blog['title'] . ' | Graphicafix Blog');
+$meta_description = !empty($blog['meta_description']) ? trim($blog['meta_description']) : $excerpt_clean;
+$meta_keywords    = !empty($blog['meta_keywords'])
+    ? trim($blog['meta_keywords'])
+    : implode(', ', array_filter(array_merge([$category], $tags_list, ['Graphicafix'])));
+
+$og_type          = 'article';
+$og_title         = $page_title;
+$og_description   = $meta_description;
+$og_url           = $canonical_url;
+if ($cover_abs !== '') {
+    $og_image = $cover_abs;
+}
+
+$article_meta = [
+    'published_time' => $pub_iso,
+    'modified_time'  => $mod_iso,
+    'section'        => $category,
+    'author'         => $author_name,
+    'tags'           => $tags_list,
+];
+
+// 3-level SEO BreadcrumbList JSON-LD
+$custom_breadcrumb_json = json_encode([
+    '@type'           => 'BreadcrumbList',
+    '@id'             => $canonical_url . '#breadcrumb',
+    'itemListElement' => [
+        [
+            '@type'    => 'ListItem',
+            'position' => 1,
+            'name'     => 'Home',
+            'item'     => 'https://graphicafix.com/',
+        ],
+        [
+            '@type'    => 'ListItem',
+            'position' => 2,
+            'name'     => 'Blogs',
+            'item'     => 'https://graphicafix.com/blogs',
+        ],
+        [
+            '@type'    => 'ListItem',
+            'position' => 3,
+            'name'     => $blog['title'],
+            'item'     => $canonical_url,
+        ],
+    ],
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+// BlogPosting Schema.org JSON-LD
+$blog_posting_schema = [
+    '@type'            => 'BlogPosting',
+    '@id'              => $canonical_url . '#article',
+    'headline'         => $blog['title'],
+    'description'      => $meta_description,
+    'url'              => $canonical_url,
+    'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $canonical_url],
+    'datePublished'    => $pub_iso,
+    'dateModified'     => $mod_iso,
+    'articleSection'   => $category,
+    'wordCount'        => $word_count,
+    'author'           => [
+        '@type' => 'Person',
+        'name'  => $author_name,
+    ],
+    'publisher'        => [
+        '@id' => 'https://graphicafix.com/#organization',
+    ],
+];
+if ($cover_abs !== '') {
+    $blog_posting_schema['image'] = [$cover_abs];
+}
+if (!empty($tags_list)) {
+    $blog_posting_schema['keywords'] = implode(', ', $tags_list);
+}
+$extra_schema_json = json_encode($blog_posting_schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+// ── Fetch Prev / Next & Related Articles ─────────────────────────────────────
+$prev_post = null;
+$next_post = null;
+$related   = [];
+
+if ($conn) {
+    $prev_stmt = $conn->prepare("
+        SELECT title, slug FROM blogs
+        WHERE status = 'published' AND id != ?
+          AND COALESCE(published_at, created_at) <= ?
+        ORDER BY COALESCE(published_at, created_at) DESC, id DESC
+        LIMIT 1
+    ");
+    if ($prev_stmt) {
+        $prev_stmt->bind_param("is", $blog['id'], $pub_raw);
+        $prev_stmt->execute();
+        $prev_post = $prev_stmt->get_result()->fetch_assoc();
+        $prev_stmt->close();
+    }
+
+    $next_stmt = $conn->prepare("
+        SELECT title, slug FROM blogs
+        WHERE status = 'published' AND id != ?
+          AND COALESCE(published_at, created_at) > ?
+        ORDER BY COALESCE(published_at, created_at) ASC, id ASC
+        LIMIT 1
+    ");
+    if ($next_stmt) {
+        $next_stmt->bind_param("is", $blog['id'], $pub_raw);
+        $next_stmt->execute();
+        $next_post = $next_stmt->get_result()->fetch_assoc();
+        $next_stmt->close();
+    }
+
+    $rel_stmt = $conn->prepare("
+        SELECT b.id, b.title, b.slug, b.category, b.excerpt, b.content, b.image, b.image_alt, b.reading_time, b.published_at, b.created_at, u.name AS author_name
+        FROM blogs b
+        LEFT JOIN users u ON u.user_id = b.author_id
+        WHERE b.status = 'published' AND b.id != ?
+        ORDER BY (b.category = ?) DESC, COALESCE(b.published_at, b.created_at) DESC
+        LIMIT 3
+    ");
+    if ($rel_stmt) {
+        $rel_stmt->bind_param("is", $blog['id'], $category);
+        $rel_stmt->execute();
+        $rel_res = $rel_stmt->get_result();
+        while ($row = $rel_res->fetch_assoc()) {
+            $related[] = $row;
+        }
+        $rel_stmt->close();
+    }
+}
+
+include __DIR__ . '/../templates/header.php';
 ?>
 
-<style>
-:root {
-    --primary: #024442;
-    --accent: #e8c97a;
-}
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/blogs.css?v=<?= time() ?>">
 
-/* ── Post Hero ─────────────────────────────────────────────── */
-.post-hero {
-    background: var(--primary);
-    padding: clamp(3rem, 7vw, 5rem) 0 0;
-    position: relative;
-    overflow: hidden;
-}
+<!-- Subtle Top Reading Progress Bar -->
+<div class="gb-read-progress" id="gbReadProgress" aria-hidden="true"></div>
 
-.post-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
-    background-size: 48px 48px;
-    pointer-events: none;
-}
-
-.post-breadcrumb {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    color: rgba(255,255,255,.5);
-    margin-bottom: 1.25rem;
-    flex-wrap: wrap;
-}
-
-.post-breadcrumb a {
-    color: rgba(255,255,255,.55);
-    text-decoration: none;
-    transition: color .2s;
-}
-
-.post-breadcrumb a:hover { color: var(--accent); }
-.post-breadcrumb span   { color: rgba(255,255,255,.25); }
-
-.post-category-badge {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .15em;
-    text-transform: uppercase;
-    color: var(--primary);
-    background: var(--accent);
-    padding: .3rem .9rem;
-    border-radius: 100px;
-    margin-bottom: 1rem;
-}
-
-.post-hero-title {
-    font-size: clamp(1.6rem, 4.5vw, 2.8rem);
-    font-weight: 800;
-    color: #fff;
-    line-height: 1.2;
-    max-width: 780px;
-    margin-bottom: 1.25rem;
-}
-
-.post-hero-meta {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    font-size: 13.5px;
-    color: rgba(255,255,255,.6);
-    flex-wrap: wrap;
-    padding-bottom: clamp(1.5rem, 4vw, 2.5rem);
-}
-
-.post-hero-meta span {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.post-hero-meta .divider {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: rgba(255,255,255,.25);
-}
-
-/* Thumbnail sits at the bottom of hero, overlapping into content */
-.post-thumbnail-wrap {
-    position: relative;
-    margin-top: 0;
-}
-
-.post-thumbnail-wrap img {
-    width: 100%;
-    max-height: 480px;
-    object-fit: cover;
-    border-radius: 14px 14px 0 0;
-    display: block;
-}
-
-/* ── Main layout ───────────────────────────────────────────── */
-.post-body-section {
-    background: #f9f9f9;
-    padding: clamp(2.5rem, 6vw, 4rem) 0;
-}
-
-/* ── Article content ───────────────────────────────────────── */
-.post-content-card {
-    background: #fff;
-    border-radius: 0 0 14px 14px;
-    border: 1px solid #ebebeb;
-    border-top: none;
-    padding: clamp(1.75rem, 5vw, 3rem);
-    margin-bottom: 24px;
-}
-
-.post-content-card h2 {
-    font-size: clamp(1.15rem, 2.5vw, 1.45rem);
-    font-weight: 800;
-    color: #024442;
-    margin: 2rem 0 .85rem;
-    padding-left: 14px;
-    border-left: 3px solid #e8c97a;
-}
-
-.post-content-card h2:first-child { margin-top: 0; }
-
-.post-content-card p {
-    font-size: 16px;
-    color: #444;
-    line-height: 1.8;
-    margin-bottom: 1.15rem;
-}
-
-.post-content-card ul,
-.post-content-card ol {
-    padding-left: 1.4rem;
-    margin-bottom: 1.25rem;
-}
-
-.post-content-card li {
-    font-size: 15.5px;
-    color: #444;
-    line-height: 1.75;
-    margin-bottom: .4rem;
-}
-
-.post-content-card blockquote {
-    background: #f0f5f4;
-    border-left: 4px solid #024442;
-    border-radius: 0 8px 8px 0;
-    padding: 18px 22px;
-    margin: 1.75rem 0;
-    font-size: 16px;
-    font-style: italic;
-    color: #333;
-    line-height: 1.7;
-}
-
-.post-content-card img {
-    width: 100%;
-    border-radius: 10px;
-    margin: 1.5rem 0;
-    display: block;
-}
-
-/* ── Tags & Share ──────────────────────────────────────────── */
-.post-footer-card {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 12px;
-    padding: 22px 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-    margin-bottom: 24px;
-}
-
-.post-tags {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.post-tag-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: #888;
-    text-transform: uppercase;
-    letter-spacing: .1em;
-}
-
-.post-tag {
-    padding: 5px 13px;
-    border: 1px solid #e0e0e0;
-    border-radius: 100px;
-    font-size: 12px;
-    color: #555;
-    text-decoration: none;
-    transition: all .2s;
-}
-
-.post-tag:hover { background: #024442; color: #fff; border-color: #024442; }
-
-.post-share {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.post-share-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: #888;
-    text-transform: uppercase;
-    letter-spacing: .1em;
-}
-
-.share-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    border: 1px solid #e0e0e0;
-    background: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    cursor: pointer;
-    text-decoration: none;
-    transition: all .2s;
-    color: #555;
-}
-
-.share-btn:hover { background: #024442; color: #fff; border-color: #024442; }
-
-/* ── Author card ───────────────────────────────────────────── */
-.post-author-card {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 12px;
-    padding: 24px;
-    display: flex;
-    gap: 18px;
-    align-items: flex-start;
-    margin-bottom: 24px;
-}
-
-.post-author-avatar {
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    background: #024442;
-    color: #fff;
-    font-size: 24px;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.post-author-info h4 {
-    font-size: 15px;
-    font-weight: 800;
-    color: #111;
-    margin-bottom: 3px;
-}
-
-.post-author-role {
-    font-size: 12px;
-    color: #024442;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: .1em;
-    margin-bottom: 8px;
-}
-
-.post-author-bio {
-    font-size: 14px;
-    color: #666;
-    line-height: 1.65;
-    margin: 0;
-}
-
-/* ── Navigation (prev/next) ────────────────────────────────── */
-.post-nav {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    margin-bottom: 24px;
-}
-
-@media (max-width: 575px) { .post-nav { grid-template-columns: 1fr; } }
-
-.post-nav-item {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 12px;
-    padding: 18px 20px;
-    text-decoration: none;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    transition: box-shadow .2s, transform .2s, border-color .2s;
-}
-
-.post-nav-item:hover {
-    box-shadow: 0 6px 24px rgba(2,68,66,.1);
-    transform: translateY(-2px);
-    border-color: #024442;
-}
-
-.post-nav-item.next { text-align: right; }
-
-.post-nav-direction {
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: .15em;
-    color: #aaa;
-}
-
-.post-nav-title {
-    font-size: 14px;
-    font-weight: 700;
-    color: #024442;
-    line-height: 1.4;
-}
-
-/* ── Related posts ─────────────────────────────────────────── */
-.post-related {
-    margin-bottom: 0;
-}
-
-.post-section-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .18em;
-    text-transform: uppercase;
-    color: #024442;
-    margin-bottom: 1.25rem;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.post-section-label::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: #e5e7eb;
-}
-
-.related-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 20px;
-}
-
-@media (max-width: 767px) { .related-grid { grid-template-columns: 1fr; } }
-@media (max-width: 991px) and (min-width: 768px) { .related-grid { grid-template-columns: repeat(2, 1fr); } }
-
-.related-card {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 10px;
-    overflow: hidden;
-    text-decoration: none;
-    display: flex;
-    flex-direction: column;
-    transition: box-shadow .2s, transform .2s;
-}
-
-.related-card:hover {
-    box-shadow: 0 6px 24px rgba(2,68,66,.1);
-    transform: translateY(-3px);
-}
-
-.related-card-img {
-    aspect-ratio: 16/9;
-    overflow: hidden;
-}
-
-.related-card-img img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform .35s;
-}
-
-.related-card:hover .related-card-img img { transform: scale(1.05); }
-
-.related-card-body {
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    flex: 1;
-}
-
-.related-card-cat {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: .12em;
-    text-transform: uppercase;
-    color: #024442;
-}
-
-.related-card-title {
-    font-size: 14px;
-    font-weight: 700;
-    color: #111;
-    line-height: 1.4;
-    margin: 0;
-}
-
-.related-card-meta {
-    font-size: 12px;
-    color: #aaa;
-    margin-top: auto;
-    padding-top: 8px;
-}
-
-/* ── Sidebar ───────────────────────────────────────────────── */
-.sidebar-widget {
-    background: #fff;
-    border: 1px solid #ebebeb;
-    border-radius: 12px;
-    padding: 22px;
-    margin-bottom: 24px;
-}
-
-.sidebar-widget:last-child { margin-bottom: 0; }
-
-.sidebar-widget-title {
-    font-size: 13px;
-    font-weight: 800;
-    color: #024442;
-    text-transform: uppercase;
-    letter-spacing: .12em;
-    margin-bottom: 16px;
-    padding-bottom: 10px;
-    border-bottom: 2px solid #e8c97a;
-    display: inline-block;
-}
-
-/* Table of contents */
-.toc-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    counter-reset: toc;
-}
-
-.toc-list li {
-    counter-increment: toc;
-    padding: 8px 0;
-    border-bottom: 1px solid #f5f5f5;
-    font-size: 13.5px;
-}
-
-.toc-list li:last-child { border-bottom: none; }
-
-.toc-list a {
-    color: #444;
-    text-decoration: none;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    transition: color .2s;
-    line-height: 1.4;
-}
-
-.toc-list a::before {
-    content: counter(toc) ".";
-    color: #024442;
-    font-weight: 700;
-    font-size: 12px;
-    flex-shrink: 0;
-    margin-top: 1px;
-}
-
-.toc-list a:hover { color: #024442; }
-
-/* Sidebar post list */
-.sidebar-post {
-    display: flex;
-    gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid #f5f5f5;
-    text-decoration: none;
-}
-
-.sidebar-post:last-child { border-bottom: none; }
-
-.sidebar-post-img {
-    width: 56px;
-    height: 56px;
-    border-radius: 8px;
-    object-fit: cover;
-    flex-shrink: 0;
-}
-
-.sidebar-post-info { display: flex; flex-direction: column; gap: 4px; }
-
-.sidebar-post-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: #111;
-    line-height: 1.4;
-    transition: color .2s;
-}
-
-.sidebar-post:hover .sidebar-post-title { color: #024442; }
-.sidebar-post-date { font-size: 11px; color: #aaa; }
-
-/* CTA widget */
-.sidebar-cta-widget {
-    background: #024442;
-    border-color: #024442;
-    text-align: center;
-}
-
-.sidebar-cta-widget .sidebar-widget-title { color: #e8c97a; border-bottom-color: rgba(232,201,122,.4); }
-
-.sidebar-cta-widget p {
-    font-size: 13.5px;
-    color: rgba(255,255,255,.7);
-    line-height: 1.6;
-    margin-bottom: 16px;
-}
-
-.sidebar-cta-btn {
-    display: inline-block;
-    width: 100%;
-    padding: 11px;
-    background: #e8c97a;
-    color: #024442;
-    font-size: 14px;
-    font-weight: 700;
-    border-radius: 7px;
-    text-decoration: none;
-    text-align: center;
-    transition: background .25s;
-}
-
-.sidebar-cta-btn:hover { background: #f0d98a; color: #024442; }
-
-/* Tags */
-.sidebar-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-
-.sidebar-tag {
-    padding: 5px 12px;
-    border: 1px solid #e0e0e0;
-    border-radius: 100px;
-    font-size: 12px;
-    color: #555;
-    text-decoration: none;
-    transition: all .2s;
-}
-
-.sidebar-tag:hover { background: #024442; color: #fff; border-color: #024442; }
-
-/* ── Progress bar ──────────────────────────────────────────── */
-.read-progress {
-    position: fixed;
-    top: 0;
-    left: 0;
-    height: 3px;
-    background: linear-gradient(90deg, #024442, #e8c97a);
-    z-index: 9999;
-    width: 0%;
-    transition: width .1s linear;
-}
-</style>
-
-<!-- Reading progress bar -->
-<div class="read-progress" id="readProgress"></div>
-
-<!-- ── Post Hero ──────────────────────────────────────────────── -->
-<section class="post-hero">
-    <div class="container position-relative">
-        <div class="post-breadcrumb">
-            <a href="index.php">Home</a>
-            <span>/</span>
-            <a href="blog.php">Blog</a>
-            <span>/</span>
-            <span style="color:rgba(255,255,255,.7);"><?= htmlspecialchars($post['category']) ?></span>
-        </div>
-
-        <span class="post-category-badge"><?= htmlspecialchars($post['category']) ?></span>
-
-        <h1 class="post-hero-title"><?= htmlspecialchars($post['title']) ?></h1>
-
-        <div class="post-hero-meta">
-            <span>✍️ <?= htmlspecialchars($blog['author_name'] ? $blog['author_name'] : 'Admin') ?></span>
-            <div class="divider"></div>
-            <span>📅 <?= date('M d, Y', strtotime($blog['created_at'])) ?></span>
-            <div class="divider"></div>
-            <span>👁 <?= $blog['views'] ?> views</span>
-        </div>
-
-        <div class="post-thumbnail-wrap">
-            <img src="<?= $img_src ?>" alt="<?= htmlspecialchars($blog['title']) ?>">
-        </div>
-    </div>
-</section>
-
-<!-- ── Body ──────────────────────────────────────────────────── -->
-<section class="post-body-section">
+<!-- ── Clean Editorial Article Header ────────────────────────────────────── -->
+<header class="gb-article-header">
     <div class="container">
-        <div class="row g-4">
+        <div class="gb-article-head-wrap">
+            <nav class="gb-breadcrumb" aria-label="Breadcrumb">
+                <a href="<?= BASE_URL ?>">Home</a>
+                <span class="sep" aria-hidden="true">/</span>
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>">Blogs</a>
+                <span class="sep" aria-hidden="true">/</span>
+                <a href="<?= htmlspecialchars(gfx_blogs_index_url(['category' => $cat_slug])) ?>" class="current">
+                    <?= htmlspecialchars($category) ?>
+                </a>
+            </nav>
 
-            <!-- Main content -->
-            <div class="col-12 col-lg-8">
+            <a href="<?= htmlspecialchars(gfx_blogs_index_url(['category' => $cat_slug])) ?>" class="gb-badge-cat">
+                <?= htmlspecialchars($category) ?>
+            </a>
 
-                <!-- Article -->
-                <div class="post-content-card" id="postContent">
-                    <?= $blog['content'] ?>
+            <h1 class="gb-article-title"><?= htmlspecialchars($blog['title']) ?></h1>
+
+            <?php if (!empty($blog['excerpt'])): ?>
+                <p class="gb-article-lead"><?= htmlspecialchars($blog['excerpt']) ?></p>
+            <?php endif; ?>
+
+            <div class="gb-article-meta-bar">
+                <div class="gb-author-block">
+                    <span class="gb-avatar" aria-hidden="true"><?= htmlspecialchars($author_init) ?></span>
+                    <div>
+                        <div class="gb-author-name"><?= htmlspecialchars($author_name) ?></div>
+                        <div class="gb-author-sub">
+                            <time datetime="<?= htmlspecialchars($pub_iso) ?>"><?= date('F j, Y', $pub_ts) ?></time>
+                        </div>
+                    </div>
                 </div>
+
+                <div class="gb-meta-strip">
+                    <span><i class="far fa-clock"></i> <?= $read_mins ?> min read</span>
+                    <span class="gb-meta-dot" aria-hidden="true"></span>
+                    <span><i class="far fa-eye"></i> <?= number_format(intval($blog['views'] ?? 0)) ?> views</span>
+                </div>
+            </div>
+        </div>
+
+        <?php if ($cover_url !== ''): ?>
+        <div class="gb-cover-wrap">
+            <figure class="gb-cover-figure">
+                <img src="<?= htmlspecialchars($cover_url) ?>" alt="<?= htmlspecialchars($cover_alt) ?>">
+            </figure>
+        </div>
+        <?php endif; ?>
+    </div>
+</header>
+
+<!-- ── Article Body & Optional Sticky TOC ────────────────────────────────── -->
+<section class="gb-article-section">
+    <div class="container">
+        <div class="gb-article-grid" id="gbArticleGrid">
+
+            <!-- Main Reading Column -->
+            <div>
+                <article class="gb-prose" id="gbArticleBody">
+                    <?= $content_html ?>
+                </article>
 
                 <!-- Tags & Share -->
-                <div class="post-footer-card">
-                    <div class="post-tags">
-                        <span class="post-tag-label">Category:</span>
-                        <a href="blogs.php?category=<?= urlencode(strtolower(str_replace(' ', '-', $blog['category']))) ?>" class="post-tag"><?= htmlspecialchars($blog['category']) ?></a>
-                    </div>
-                    <div class="post-share">
-                        <span class="post-share-label">Share:</span>
-                        <a class="share-btn" href="https://www.facebook.com/sharer/sharer.php?u=<?= urlencode('https://graphicafix.com/blog_post.php?slug=' . $blog['slug']) ?>" target="_blank" title="Share on Facebook">𝑓</a>
-                        <a class="share-btn" href="https://twitter.com/intent/tweet?url=<?= urlencode('https://graphicafix.com/blog_post.php?slug=' . $blog['slug']) ?>&text=<?= urlencode($blog['title']) ?>" target="_blank" title="Share on Twitter">𝕏</a>
-                        <a class="share-btn" href="https://www.linkedin.com/shareArticle?mini=true&url=<?= urlencode('https://graphicafix.com/blog_post.php?slug=' . $blog['slug']) ?>" target="_blank" title="Share on LinkedIn">in</a>
-                        <button class="share-btn" onclick="copyLink()" title="Copy link">🔗</button>
-                    </div>
-                </div>
-
-                <!-- Author -->
-                <div class="post-author-card">
-                    <div class="post-author-avatar"><?= strtoupper(substr($blog['author_name'] ? $blog['author_name'] : 'A', 0, 1)) ?></div>
-                    <div class="post-author-info">
-                        <h4><?= htmlspecialchars($blog['author_name'] ? $blog['author_name'] : 'Graphicafix Admin') ?></h4>
-                        <div class="post-author-role">Creative Design Agency</div>
-                        <p class="post-author-bio">Graphicafix is a full-service creative agency specializing in branding, graphic design, web development, and digital marketing. We help businesses build meaningful identities and stand out in a crowded market.</p>
-                    </div>
-                </div>
-
-                <!-- Prev / Next -->
-                <?php
-                // Fetch previous post
-                $prev_stmt = $conn->prepare("SELECT title, slug FROM blogs WHERE created_at < ? AND status = 'published' ORDER BY created_at DESC LIMIT 1");
-                $prev_stmt->bind_param("s", $blog['created_at']);
-                $prev_stmt->execute();
-                $prev_post = $prev_stmt->get_result()->fetch_assoc();
-
-                // Fetch next post
-                $next_stmt = $conn->prepare("SELECT title, slug FROM blogs WHERE created_at > ? AND status = 'published' ORDER BY created_at ASC LIMIT 1");
-                $next_stmt->bind_param("s", $blog['created_at']);
-                $next_stmt->execute();
-                $next_post = $next_stmt->get_result()->fetch_assoc();
-                ?>
-                <div class="post-nav">
-                    <?php if($prev_post): ?>
-                    <a href="blog_post.php?slug=<?= $prev_post['slug'] ?>" class="post-nav-item prev">
-                        <span class="post-nav-direction">← Previous Post</span>
-                        <span class="post-nav-title"><?= htmlspecialchars($prev_post['title']) ?></span>
-                    </a>
-                    <?php else: ?>
-                    <div class="post-nav-item prev" style="opacity:0.5; pointer-events:none;">
-                        <span class="post-nav-direction">← Previous Post</span>
-                        <span class="post-nav-title">None</span>
-                    </div>
-                    <?php endif; ?>
-                    
-                    <?php if($next_post): ?>
-                    <a href="blog_post.php?slug=<?= $next_post['slug'] ?>" class="post-nav-item next">
-                        <span class="post-nav-direction">Next Post →</span>
-                        <span class="post-nav-title"><?= htmlspecialchars($next_post['title']) ?></span>
-                    </a>
-                    <?php else: ?>
-                    <div class="post-nav-item next" style="opacity:0.5; pointer-events:none;">
-                        <span class="post-nav-direction">Next Post →</span>
-                        <span class="post-nav-title">None</span>
-                    </div>
-                    <?php endif; ?>
-                </div>
-
-                <!-- Related posts -->
-                <div class="post-related">
-                    <div class="post-section-label">Related Articles</div>
-                    <?php if(count($related) > 0): ?>
-                    <div class="related-grid">
-                        <?php foreach ($related as $rel): ?>
-                        <a href="blog_post.php?slug=<?= $rel['slug'] ?>" class="related-card">
-                            <div class="related-card-img">
-                                <img src="https://placehold.co/600x340/024442/ffffff?text=<?= urlencode($rel['category']) ?>"
-                                     alt="<?= htmlspecialchars($rel['title']) ?>" loading="lazy">
-                            </div>
-                            <div class="related-card-body">
-                                <div class="related-card-cat"><?= htmlspecialchars($rel['category']) ?></div>
-                                <div class="related-card-title"><?= htmlspecialchars($rel['title']) ?></div>
-                                <div class="related-card-meta">📅 <?= date('M d, Y', strtotime($rel['created_at'])) ?></div>
-                            </div>
+                <div class="gb-article-footer">
+                    <div class="gb-tags-list">
+                        <a href="<?= htmlspecialchars(gfx_blogs_index_url(['category' => $cat_slug])) ?>" class="gb-tag-pill">
+                            <?= htmlspecialchars($category) ?>
                         </a>
+                        <?php foreach ($tags_list as $tag): ?>
+                            <a href="<?= htmlspecialchars(gfx_blogs_index_url(['tag' => gfx_blog_slugify($tag)])) ?>" class="gb-tag-pill">
+                                #<?= htmlspecialchars($tag) ?>
+                            </a>
                         <?php endforeach; ?>
                     </div>
-                    <?php else: ?>
-                        <p style="color:#888; font-size:14px;">No related articles found.</p>
-                    <?php endif; ?>
-                </div>
 
-            </div>
-
-            <!-- Sidebar -->
-            <div class="col-12 col-lg-4">
-
-                <!-- Table of Contents -->
-                <div class="sidebar-widget">
-                    <div class="sidebar-widget-title">Table of Contents</div>
-                    <ul class="toc-list" id="dynamicToc">
-                        <!-- Filled by JS -->
-                    </ul>
-                </div>
-
-                <!-- CTA -->
-                <div class="sidebar-widget sidebar-cta-widget">
-                    <div class="sidebar-widget-title">Work With Us</div>
-                    <p>Ready to build a brand identity that truly stands out? Let's create something extraordinary together.</p>
-                    <a href="index.php#request" class="sidebar-cta-btn">✨ Request a Project</a>
-                </div>
-
-                <!-- Popular posts -->
-                <div class="sidebar-widget">
-                    <div class="sidebar-widget-title">Popular Posts</div>
-                    <?php
-                    $popular_stmt = $conn->query("SELECT id, title, slug, image, created_at, category FROM blogs WHERE status = 'published' ORDER BY views DESC LIMIT 3");
-                    if ($popular_stmt->num_rows > 0):
-                        while ($pop = $popular_stmt->fetch_assoc()):
-                            $pop_img = !empty($pop['image']) ? htmlspecialchars($pop['image']) : "https://placehold.co/56x56/024442/ffffff?text=" . urlencode(substr($pop['category'], 0, 1));
-                    ?>
-                    <a href="blog_post.php?slug=<?= $pop['slug'] ?>" class="sidebar-post">
-                        <img src="<?= $pop_img ?>" class="sidebar-post-img" alt="Post">
-                        <div class="sidebar-post-info">
-                            <div class="sidebar-post-title"><?= htmlspecialchars($pop['title']) ?></div>
-                            <div class="sidebar-post-date">📅 <?= date('M d, Y', strtotime($pop['created_at'])) ?></div>
-                        </div>
-                    </a>
-                    <?php 
-                        endwhile; 
-                    else:
-                        echo "<p style='color:#888; font-size:14px;'>No popular posts yet.</p>";
-                    endif; 
-                    ?>
-                </div>
-
-                <!-- Tags -->
-                <div class="sidebar-widget">
-                    <div class="sidebar-widget-title">Tags</div>
-                    <div class="sidebar-tags">
-                        <a href="#" class="sidebar-tag">Logo Design</a>
-                        <a href="#" class="sidebar-tag">Branding</a>
-                        <a href="#" class="sidebar-tag">Typography</a>
-                        <a href="#" class="sidebar-tag">Color Theory</a>
-                        <a href="#" class="sidebar-tag">Web Design</a>
-                        <a href="#" class="sidebar-tag">UI/UX</a>
-                        <a href="#" class="sidebar-tag">Packaging</a>
-                        <a href="#" class="sidebar-tag">Marketing</a>
+                    <div class="gb-share-group">
+                        <span class="gb-share-label">Share</span>
+                        <a class="gb-share-btn"
+                           href="https://www.linkedin.com/sharing/share-offsite/?url=<?= urlencode($share_url) ?>"
+                           target="_blank" rel="noopener noreferrer" title="Share on LinkedIn" aria-label="Share on LinkedIn">
+                            <i class="fab fa-linkedin-in"></i>
+                        </a>
+                        <a class="gb-share-btn"
+                           href="https://twitter.com/intent/tweet?url=<?= urlencode($share_url) ?>&amp;text=<?= urlencode($blog['title']) ?>"
+                           target="_blank" rel="noopener noreferrer" title="Share on X" aria-label="Share on X">
+                            <i class="fab fa-twitter"></i>
+                        </a>
+                        <a class="gb-share-btn"
+                           href="https://www.facebook.com/sharer/sharer.php?u=<?= urlencode($share_url) ?>"
+                           target="_blank" rel="noopener noreferrer" title="Share on Facebook" aria-label="Share on Facebook">
+                            <i class="fab fa-facebook-f"></i>
+                        </a>
+                        <a class="gb-share-btn"
+                           href="https://wa.me/?text=<?= urlencode($blog['title'] . ' — ' . $share_url) ?>"
+                           target="_blank" rel="noopener noreferrer" title="Share on WhatsApp" aria-label="Share on WhatsApp">
+                            <i class="fab fa-whatsapp"></i>
+                        </a>
+                        <button type="button" class="gb-share-btn" id="copyArticleLinkBtn" title="Copy article link" aria-label="Copy article link">
+                            <i class="fas fa-link"></i>
+                        </button>
                     </div>
                 </div>
 
+                <!-- Author Card -->
+                <div class="gb-author-card">
+                    <span class="gb-avatar" aria-hidden="true"><?= htmlspecialchars($author_init) ?></span>
+                    <div>
+                        <h4><?= htmlspecialchars($author_name) ?></h4>
+                        <div class="gb-author-role">Graphicafix Editorial Team</div>
+                        <p class="gb-author-bio">We share practical lessons from real branding, web engineering, software development, digital marketing, and AI automation projects built at Graphicafix.</p>
+                    </div>
+                </div>
+
+                <!-- Previous / Next Navigation -->
+                <?php if ($prev_post || $next_post): ?>
+                <nav class="gb-post-nav" aria-label="Article navigation">
+                    <?php if ($prev_post): ?>
+                        <a href="<?= htmlspecialchars(gfx_blog_url($prev_post['slug'])) ?>" class="gb-nav-card prev">
+                            <span class="gb-nav-dir"><i class="fas fa-arrow-left me-1"></i> Previous Article</span>
+                            <span class="gb-nav-title"><?= htmlspecialchars($prev_post['title']) ?></span>
+                        </a>
+                    <?php else: ?>
+                        <div></div>
+                    <?php endif; ?>
+
+                    <?php if ($next_post): ?>
+                        <a href="<?= htmlspecialchars(gfx_blog_url($next_post['slug'])) ?>" class="gb-nav-card next">
+                            <span class="gb-nav-dir">Next Article <i class="fas fa-arrow-right ms-1"></i></span>
+                            <span class="gb-nav-title"><?= htmlspecialchars($next_post['title']) ?></span>
+                        </a>
+                    <?php endif; ?>
+                </nav>
+                <?php endif; ?>
             </div>
+
+            <!-- Minimalist Sticky TOC Rail (Auto-hidden if article has < 2 headings) -->
+            <aside class="gb-toc-rail" id="gbTocRail" aria-label="Table of contents">
+                <div class="gb-toc-box" id="gbTocBox">
+                    <div class="gb-toc-title">On this page</div>
+                    <ul class="gb-toc-list" id="gbTocList"></ul>
+                </div>
+
+                <div class="gb-toc-cta">
+                    <h4>Need help with your brand or product?</h4>
+                    <p>Let our design and engineering team turn your ideas into a fast, polished digital product.</p>
+                    <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal">
+                        <i class="fas fa-star"></i> Request a Project
+                    </a>
+                </div>
+            </aside>
+
         </div>
     </div>
 </section>
 
+<!-- ── Related Articles ──────────────────────────────────────────────────── -->
+<?php if (!empty($related)): ?>
+<section class="gb-related-section" aria-label="Related articles">
+    <div class="container">
+        <div class="gb-section-head">
+            <h2 class="gb-section-title">Continue Reading</h2>
+            <a href="<?= htmlspecialchars(gfx_blogs_index_url()) ?>" class="gb-card-link">
+                All Articles <i class="fas fa-arrow-right"></i>
+            </a>
+        </div>
+
+        <div class="gb-grid">
+            <?php foreach ($related as $rel):
+                $r_url     = gfx_blog_url($rel['slug']);
+                $r_img     = gfx_blog_image_url($rel['image'] ?? '');
+                $r_alt     = !empty($rel['image_alt']) ? $rel['image_alt'] : $rel['title'];
+                $r_author  = trim((string)($rel['author_name'] ?? '')) ?: 'Graphicafix Team';
+                $r_init    = strtoupper(mb_substr($r_author, 0, 1));
+                $r_mins    = !empty($rel['reading_time']) ? intval($rel['reading_time']) : gfx_blog_reading_time((string)($rel['content'] ?? ''));
+                $r_excerpt = gfx_blog_excerpt($rel['excerpt'] ?? '', (string)($rel['content'] ?? ''), 125);
+                $r_date    = strtotime((string)(!empty($rel['published_at']) ? $rel['published_at'] : $rel['created_at'])) ?: time();
+            ?>
+            <article class="gb-card">
+                <a href="<?= htmlspecialchars($r_url) ?>" class="gb-card-media" aria-label="<?= htmlspecialchars($rel['title']) ?>">
+                    <?php if ($r_img !== ''): ?>
+                        <img src="<?= htmlspecialchars($r_img) ?>" alt="<?= htmlspecialchars($r_alt) ?>" loading="lazy">
+                    <?php else: ?>
+                        <div class="gb-media-fallback">
+                            <i class="far fa-newspaper"></i>
+                            <span><?= htmlspecialchars($rel['category'] ?: 'Article') ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <span class="gb-card-cat"><?= htmlspecialchars($rel['category'] ?: 'General') ?></span>
+                </a>
+                <div class="gb-card-body">
+                    <div class="gb-card-meta-top">
+                        <span><?= date('M j, Y', $r_date) ?></span>
+                        <span class="gb-meta-dot" aria-hidden="true"></span>
+                        <span><?= $r_mins ?> min read</span>
+                    </div>
+                    <h3><a href="<?= htmlspecialchars($r_url) ?>"><?= htmlspecialchars($rel['title']) ?></a></h3>
+                    <p class="gb-card-excerpt"><?= htmlspecialchars($r_excerpt) ?></p>
+                </div>
+                <div class="gb-card-footer">
+                    <div class="gb-author-mini">
+                        <span class="gb-avatar" aria-hidden="true"><?= htmlspecialchars($r_init) ?></span>
+                        <span><?= htmlspecialchars($r_author) ?></span>
+                    </div>
+                    <a href="<?= htmlspecialchars($r_url) ?>" class="gb-card-link">
+                        Read <i class="fas fa-arrow-right"></i>
+                    </a>
+                </div>
+            </article>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</section>
+<?php endif; ?>
+
 <script>
-// ── Reading progress bar ──────────────────────────────────────
-window.addEventListener('scroll', function () {
-    const content  = document.getElementById('postContent');
-    const progress = document.getElementById('readProgress');
-    if (!content || !progress) return;
+(function() {
+    // ── Reading Progress Bar ────────────────────────────────────────────────
+    const progressEl = document.getElementById('gbReadProgress');
+    const bodyEl     = document.getElementById('gbArticleBody');
+    if (progressEl && bodyEl) {
+        window.addEventListener('scroll', function() {
+            const top    = bodyEl.getBoundingClientRect().top + window.scrollY - 120;
+            const height = Math.max(1, bodyEl.offsetHeight - window.innerHeight * 0.45);
+            const pct    = Math.min(100, Math.max(0, ((window.scrollY - top) / height) * 100));
+            progressEl.style.width = pct + '%';
+        }, { passive: true });
+    }
 
-    const contentTop    = content.getBoundingClientRect().top + window.scrollY;
-    const contentHeight = content.offsetHeight;
-    const scrolled      = window.scrollY - contentTop;
-    const pct           = Math.min(100, Math.max(0, (scrolled / contentHeight) * 100));
-    progress.style.width = pct + '%';
-});
+    // ── Auto Table of Contents from H2 / H3 Headings ────────────────────────
+    const tocList = document.getElementById('gbTocList');
+    const tocRail = document.getElementById('gbTocRail');
+    const gridEl  = document.getElementById('gbArticleGrid');
 
-// ── Dynamic Table of Contents ─────────────────────────────────
-document.addEventListener('DOMContentLoaded', function() {
-    const headings = document.querySelectorAll('#postContent h2');
-    const tocList = document.getElementById('dynamicToc');
-    
-    if (headings.length > 0 && tocList) {
-        headings.forEach((heading, index) => {
-            const li = document.createElement('li');
-            const a = document.createElement('a');
-            a.href = '#';
-            a.textContent = heading.textContent;
-            a.onclick = function(e) {
-                e.preventDefault();
-                heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (bodyEl && tocList && tocRail && gridEl) {
+        const headings = Array.from(bodyEl.querySelectorAll('h2, h3')).filter(h => h.textContent.trim().length > 0);
+        if (headings.length < 2) {
+            tocRail.style.display = 'none';
+            gridEl.classList.add('no-toc');
+        } else {
+            const usedIds = {};
+            const tocLinks = [];
+            headings.forEach((h, idx) => {
+                let id = h.id || h.textContent.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('section-' + (idx + 1));
+                if (usedIds[id]) {
+                    usedIds[id]++;
+                    id = id + '-' + usedIds[id];
+                } else {
+                    usedIds[id] = 1;
+                }
+                h.id = id;
+
+                const li = document.createElement('li');
+                const a  = document.createElement('a');
+                a.href = '#' + id;
+                a.textContent = h.textContent.trim();
+                if (h.tagName.toLowerCase() === 'h3') a.classList.add('is-h3');
+                li.appendChild(a);
+                tocList.appendChild(li);
+                tocLinks.push({ id, el: h, link: a });
+            });
+
+            // Highlight active section on scroll
+            const onScrollToc = () => {
+                let current = tocLinks[0];
+                const scrollPos = window.scrollY + 130;
+                for (const item of tocLinks) {
+                    if (item.el.offsetTop <= scrollPos) {
+                        current = item;
+                    }
+                }
+                tocLinks.forEach(i => i.link.classList.toggle('active', i === current));
             };
-            li.appendChild(a);
-            tocList.appendChild(li);
+            window.addEventListener('scroll', onScrollToc, { passive: true });
+            onScrollToc();
+        }
+    }
+
+    // ── Copy Article Link Button ────────────────────────────────────────────
+    const copyBtn = document.getElementById('copyArticleLinkBtn');
+    if (copyBtn) {
+        copyBtn.addEventListener('click', function() {
+            const url = window.location.href;
+            const done = () => {
+                const orig = copyBtn.innerHTML;
+                copyBtn.innerHTML = '<i class="fas fa-check"></i>';
+                copyBtn.title = 'Link copied!';
+                setTimeout(() => {
+                    copyBtn.innerHTML = orig;
+                    copyBtn.title = 'Copy article link';
+                }, 1800);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(done).catch(() => {});
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = url;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                done();
+            }
         });
-    } else if (tocList) {
-        tocList.innerHTML = '<li style="color:#888;">No headings found.</li>';
     }
-});
-
-// ── Table of contents scroll ──────────────────────────────────
-function scrollToHeading(index) {
-    const headings = document.querySelectorAll('#postContent h2');
-    if (headings[index]) {
-        headings[index].scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    return false;
-}
-
-// ── Copy link ─────────────────────────────────────────────────
-function copyLink() {
-    navigator.clipboard.writeText(window.location.href).then(() => {
-        alert('Link copied to clipboard!');
-    });
-}
+})();
 </script>
 
 <?php include __DIR__ . '/../templates/footer.php'; ?>

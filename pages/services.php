@@ -639,6 +639,31 @@ $core_pillars = [
 </div>
 <?php endif; ?>
 
+<!-- ════════ STARTUP & BRAND LAUNCH PACKAGE BANNER ════════ -->
+<section style="background:#F8FAF8; padding:34px 0 0;">
+    <div class="container">
+        <div style="background:linear-gradient(135deg,#024442 0%,#01312f 100%); border-radius:22px; padding:28px 32px; color:#fff; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:20px; border:1px solid rgba(182,247,99,0.3); box-shadow:0 16px 36px rgba(2,68,66,0.14);">
+            <div style="max-width:680px;">
+                <span style="display:inline-flex; align-items:center; gap:7px; background:rgba(182,247,99,0.18); color:#B6F763; border:1px solid rgba(182,247,99,0.45); font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; padding:4px 12px; border-radius:999px; margin-bottom:10px;">
+                    <i class="fas fa-gift"></i> New Package &bull; Valid Dec 01 – Dec 20
+                </span>
+                <h3 style="font-size:1.45rem; font-weight:800; margin:0 0 6px; color:#fff;">
+                    Startup &amp; Brand Launch Package — <span style="color:#B6F763;">Grow Faster With Us</span>
+                </h3>
+                <p style="margin:0; font-size:0.9rem; color:rgba(255,255,255,0.82); line-height:1.6;">
+                    All-in-one bundle for startups &amp; brands: <strong>Branding / Rebranding</strong>, <strong>General Website</strong>, <strong>Social Media Launch Kit</strong>, and <strong>SEO &amp; 30-Day Support</strong>.
+                </p>
+            </div>
+            <div>
+                <a href="<?= BASE_URL ?>onboard" style="display:inline-flex; align-items:center; gap:10px; background:#B6F763; color:#024442; font-weight:700; font-size:14.5px; padding:13px 26px; border-radius:999px; text-decoration:none; white-space:nowrap; box-shadow:0 8px 20px rgba(0,0,0,0.2);">
+                    <span>View Package &amp; Onboard</span>
+                    <i class="fas fa-arrow-right"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- ════════ OVERVIEW & PILLAR NAVIGATION ════════ -->
 <section class="srv-overview">
     <div class="container">

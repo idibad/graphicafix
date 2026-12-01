@@ -32,12 +32,18 @@ DirectoryIndex index.php index.html courses.php blogs.php
     RewriteRule ^course_thank_you/?$ courses/course_thank_you.php [L,NC]
     RewriteRule ^manage_courses/?$ courses/manage_courses.php [L,NC]
 
-    # Blog Routes (Prevents /blogs/ folder from 404ing)
-    RewriteRule ^blogs/?$ blogs/blogs.php [L,NC]
-    RewriteRule ^blog_post/?$ blogs/blog_post.php [L,NC]
+    # Blog Routes (SEO-friendly URLs — must stay before directory check)
+    RewriteRule ^blogs/?$ blogs/blogs.php [L,NC,QSA]
+    RewriteRule ^blog/?$ blogs/blogs.php [L,NC,QSA]
+    RewriteRule ^blogs/category/([a-zA-Z0-9-]+)/?$ blogs/blogs.php?category=$1 [L,NC,QSA]
+    RewriteRule ^blogs/tag/([a-zA-Z0-9-]+)/?$ blogs/blogs.php?tag=$1 [L,NC,QSA]
+    RewriteRule ^blog/([a-zA-Z0-9-]+)/?$ blogs/blog_post.php?slug=$1 [L,NC,QSA]
+    RewriteRule ^blogs/(?!blogs\.php$|blog_post\.php$)([a-zA-Z0-9-]+)/?$ blogs/blog_post.php?slug=$1&canonical_redirect=1 [L,NC,QSA]
+    RewriteRule ^blog_post/?$ blogs/blog_post.php [L,NC,QSA]
 
     # Public Pages Routes
-    RewriteRule ^(about|career|contact|portfolio|privacy-policy|services|terms)/?$ pages/$1.php [L,NC]
+    RewriteRule ^(about|career|contact|onboard|portfolio|privacy-policy|services|terms)/?$ pages/$1.php [L,NC]
+    RewriteRule ^startup-package/?$ pages/onboard.php [L,NC]
     RewriteRule ^verify-employee/?$ pages/verify_employee.php [L,NC,QSA]
     RewriteRule ^verify/([a-zA-Z0-9_-]+)/?$ pages/verify_employee.php?id=$1 [L,NC,QSA]
 

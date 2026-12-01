@@ -194,6 +194,7 @@ $menus = [
                 ['title' => 'Client Inquiries',       'link' => 'messages.php',          'icon' => 'fas fa-address-book'],
                 ['title' => 'Client Reviews',         'link' => 'reviews.php',           'icon' => 'fas fa-star'],
                 ['title' => 'Client Questionnaires',  'link' => 'client_questionnaires.php','icon' => 'fas fa-clipboard-check'],
+                ['title' => 'Package Onboardings',    'link' => 'package_onboardings.php',  'icon' => 'fas fa-gift'],
             ]
         ],
         [
@@ -294,6 +295,7 @@ $menus = [
                 ['title' => 'CRM & Leads',          'link' => 'manage_leads.php',        'icon' => 'fas fa-filter'],
                 ['title' => 'Add Lead',             'link' => 'manage_leads.php?action=add', 'icon' => 'fas fa-user-tag'],
                 ['title' => 'Customer Reviews',     'link' => 'reviews.php',             'icon' => 'fas fa-star'],
+                ['title' => 'Package Onboardings',  'link' => 'package_onboardings.php', 'icon' => 'fas fa-gift'],
             ]
         ],
         [
@@ -314,6 +316,8 @@ $menus = [
             'link'  => '#',
             'icon'  => 'fas fa-bullhorn',
             'submenus' => [
+                ['title' => 'Company Blogs',          'link' => 'manage_blogs.php',      'icon' => 'fas fa-newspaper'],
+                ['title' => 'Write Blog',             'link' => 'create_blog.php',       'icon' => 'fas fa-plus-circle'],
                 ['title' => 'Official Correspondence', 'link' => 'correspondence.php',   'icon' => 'fas fa-envelope-open-text'],
                 ['title' => 'Newsletter & Announcements', 'link' => 'newsletter.php',    'icon' => 'fas fa-bullhorn'],
             ]
@@ -608,6 +612,7 @@ $menus = [
                 ['title' => 'Add Lead',             'link' => 'manage_leads.php?action=add', 'icon' => 'fas fa-user-tag'],
                 ['title' => 'Log Client Visit',     'link' => 'sales_visits.php?log=1',  'icon' => 'fas fa-plus-circle'],
                 ['title' => 'My Field Visits',      'link' => 'sales_visits.php',        'icon' => 'fas fa-list-alt'],
+                ['title' => 'Package Onboardings',  'link' => 'package_onboardings.php', 'icon' => 'fas fa-gift'],
                 ['title' => 'Client Reviews',       'link' => 'reviews.php',             'icon' => 'fas fa-star'],
             ]
         ],

@@ -61,6 +61,7 @@
                         <li><a href="<?= BASE_URL ?>"><i class="fas fa-chevron-right"></i> Home</a></li>
                         <li><a href="<?= BASE_URL ?>services"><i class="fas fa-chevron-right"></i> Services</a></li>
                         <li><a href="<?= BASE_URL ?>portfolio"><i class="fas fa-chevron-right"></i> Portfolio</a></li>
+                        <li><a href="<?= BASE_URL ?>blogs"><i class="fas fa-chevron-right"></i> Blogs</a></li>
                         <li><a href="<?= BASE_URL ?>about"><i class="fas fa-chevron-right"></i> About</a></li>
                         <li><a href="<?= BASE_URL ?>contact"><i class="fas fa-chevron-right"></i> Contact Us</a></li>
                     </ul>
