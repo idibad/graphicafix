@@ -135,4 +135,66 @@
     <changefreq>monthly</changefreq>
     <priority>0.70</priority>
   </url>
+
+  <!-- Blog Articles -->
+  <url>
+    <loc>https://graphicafix.com/blog/ai-workflow-automation-for-growing-businesses</loc>
+    <lastmod>2026-12-01T10:00:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/rebranding-vs-brand-refresh-guide-for-startups</loc>
+    <lastmod>2026-11-28T11:30:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/high-converting-ecommerce-architecture-core-web-vitals</loc>
+    <lastmod>2026-11-24T09:45:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/building-scalable-design-system-for-saas-teams</loc>
+    <lastmod>2026-11-20T14:15:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/technical-seo-and-ai-search-readiness-guide</loc>
+    <lastmod>2026-11-16T10:20:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/custom-software-vs-off-the-shelf-saas-build-or-buy</loc>
+    <lastmod>2026-11-12T16:00:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/packaging-design-retail-shelves-and-social-feeds</loc>
+    <lastmod>2026-11-08T12:10:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/b2b-service-websites-predictable-lead-engines</loc>
+    <lastmod>2026-11-04T09:30:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/rising-ad-costs-retention-funnels-first-party-data</loc>
+    <lastmod>2026-10-30T15:00:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://graphicafix.com/blog/practical-web-accessibility-checklist-modern-brands</loc>
+    <lastmod>2026-10-25T11:00:00+05:00</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.80</priority>
+  </url>
 </urlset>
