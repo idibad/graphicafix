@@ -38,66 +38,70 @@ $promo_window  = 'Dec 01 – Dec 20';
 
 $package_pillars = [
     [
+        'num'      => '01',
         'key'      => 'Branding / Rebranding',
-        'badge'    => 'Core Pillar 01',
+        'badge'    => 'Core Pillar',
         'icon'     => 'fa-palette',
         'title'    => 'Branding / Rebranding',
-        'subtitle' => 'Start fresh or refresh your identity to stand out.',
+        'subtitle' => 'Start fresh or elevate your existing identity to stand out with clarity.',
         'items'    => [
-            'Primary & secondary logo suite (multiple concepts & revisions)',
-            'Curated brand color palette & typography pairing',
-            'Concise Brand Style Guide for consistent usage',
-            'Business card, letterhead & brand stationery essentials',
+            'Primary & secondary logo suite with tailored concepts & revisions',
+            'Curated brand color palette & modern typography system',
+            'Concise Brand Style Guide for consistent omni-channel usage',
+            'Business card, letterhead & corporate stationery essentials',
             'Print-ready & web-ready vector source files (SVG, PNG, PDF)'
         ]
     ],
     [
+        'num'      => '02',
         'key'      => 'General Website',
-        'badge'    => 'Core Pillar 02',
+        'badge'    => 'Core Pillar',
         'icon'     => 'fa-laptop-code',
         'title'    => 'General Business Website',
-        'subtitle' => 'A fast, conversion-ready home for your brand online.',
+        'subtitle' => 'A fast, responsive, conversion-focused digital home for your brand.',
         'items'    => [
             'Custom responsive 5–7 page website (Home, About, Services, Contact & more)',
-            'Mobile-first modern UI/UX tailored to your new brand identity',
-            'Lead capture contact form & one-click WhatsApp chat integration',
-            'Performance optimization, SSL setup & clean semantic code',
-            'Smooth domain/hosting connection & live launch handover'
+            'Mobile-first modern UI/UX aligned with your brand identity',
+            'Lead-capture contact forms & direct WhatsApp chat integration',
+            'Speed optimization, SSL security setup & clean semantic code',
+            'Domain/hosting connection & smooth live launch handover'
         ]
     ],
     [
+        'num'      => '03',
         'key'      => 'Social Media Launch Kit',
-        'badge'    => 'Included Extra #1',
+        'badge'    => 'Included Bonus',
         'icon'     => 'fa-bullhorn',
         'title'    => 'Social Media Launch Kit',
-        'subtitle' => 'Show up looking sharp across every channel from day one.',
+        'subtitle' => 'Look cohesive across every social platform from day one.',
         'items'    => [
             'Matching profile avatars & cover banners (Instagram, Facebook, LinkedIn)',
             '6 custom branded launch post & story templates',
-            'Cohesive Instagram highlight covers & visual grid direction',
+            'Cohesive Instagram highlight covers & feed grid direction',
             'Editable source templates so your team can post effortlessly'
         ]
     ],
     [
+        'num'      => '04',
         'key'      => 'SEO, Analytics & 30-Day Support',
-        'badge'    => 'Included Extra #2',
+        'badge'    => 'Included Bonus',
         'icon'     => 'fa-rocket',
-        'title'    => 'SEO, Analytics & 30-Day Launch Support',
-        'subtitle' => 'Built to be found on Google and backed after launch.',
+        'title'    => 'SEO, Analytics & 30-Day Support',
+        'subtitle' => 'Engineered to be discovered on Google and backed after go-live.',
         'items'    => [
-            'Foundational on-page SEO (meta titles, descriptions, sitemap & schema)',
+            'Foundational on-page SEO (meta tags, sitemap & Schema.org markup)',
             'Google Analytics & Google Search Console integration',
             'Google Business Profile setup checklist & launch guidance',
-            '30 days of priority post-launch technical support & minor tweaks'
+            '30 days of priority post-launch technical support & tweaks'
         ]
     ]
 ];
 
 $optional_addons = [
-    'E-Commerce / Online Store'     => 'Product catalog, cart & payment gateway integration',
-    'AI Chatbot / WhatsApp Auto'    => '24/7 automated lead qualification & instant FAQs',
-    'Pitch Deck / Company Profile'  => 'Investor-ready or client-ready branded PDF deck',
-    'Monthly Social / Ad Management'=> 'Ongoing content calendar & paid growth campaigns'
+    'E-Commerce / Online Store'      => 'Product catalog, cart & payment gateway integration',
+    'AI Chatbot / WhatsApp Auto'     => '24/7 automated lead qualification & instant FAQs',
+    'Pitch Deck / Company Profile'   => 'Investor-ready or client-ready branded PDF deck',
+    'Monthly Social / Ad Management' => 'Ongoing content calendar & paid growth campaigns'
 ];
 
 // ── Handle Form Submission ───────────────────────────────────────────────────
@@ -105,7 +109,6 @@ $error_msg = '';
 $submission_success = false;
 $submitted_data = null;
 
-// Preserve sticky form values on validation error
 $old = [
     'brand_stage'   => 'new_brand',
     'full_name'     => '',
@@ -115,7 +118,7 @@ $old = [
     'industry'      => '',
     'existing_link' => '',
     'timeline'      => '2-4 Weeks',
-    'budget_range'  => 'Let\'s Discuss',
+    'budget_range'  => "Let's Discuss",
     'project_brief' => '',
     'included'      => array_column($package_pillars, 'key'),
     'addons'        => []
@@ -134,7 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
     $industry      = $clean($_POST['industry'] ?? '');
     $existing_link = trim((string)($_POST['existing_link'] ?? ''));
     $timeline      = $clean($_POST['timeline'] ?? '2-4 Weeks');
-    $budget_range  = $clean($_POST['budget_range'] ?? 'Let\'s Discuss');
+    $budget_range  = $clean($_POST['budget_range'] ?? "Let's Discuss");
     $project_brief = $clean($_POST['project_brief'] ?? '');
 
     $raw_included = is_array($_POST['included_items'] ?? null) ? $_POST['included_items'] : [];
@@ -162,7 +165,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
         'addons'        => $selected_addons
     ];
 
-    // Anti-Spam Security Shield Verification
     $spam_check = gfx_verify_form_submission($conn, 'startup_onboard', [
         'name'        => $full_name,
         'company'     => $brand_name,
@@ -198,7 +200,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
     } elseif (mb_strlen($project_brief) < 10) {
         $error_msg = 'Please share a quick sentence or two about your brand and goals (at least 10 characters).';
     } else {
-        // Optional file upload
         $attachment_path = null;
         if (!empty($_FILES['brand_file']['name']) && $_FILES['brand_file']['error'] === UPLOAD_ERR_OK) {
             $file = $_FILES['brand_file'];
@@ -261,7 +262,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
                 if ($stmt->execute()) {
                     $stmt->close();
 
-                    // Build plain-text summary (avoid raw http:// in project_requests to stay clear of legacy auto-spam regex)
                     $stage_label = $brand_stage === 'rebrand' ? 'Rebranding Existing Brand' : 'New Brand / Startup';
                     $summary_lines = [
                         $project_brief,
@@ -284,7 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
                     }
                     $summary_text = implode("\n", $summary_lines);
 
-                    // Sync into project_requests if table exists
+                    // Sync into project_requests
                     $pr_check = @$conn->query("SHOW TABLES LIKE 'project_requests'");
                     if ($pr_check && $pr_check->num_rows > 0) {
                         $pr_stmt = $conn->prepare("
@@ -311,7 +311,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
                         }
                     }
 
-                    // Sync into CRM leads table if it exists
+                    // Sync into CRM leads
                     $lead_check = @$conn->query("SHOW TABLES LIKE 'leads'");
                     if ($lead_check && $lead_check->num_rows > 0) {
                         $l_stmt = $conn->prepare("
@@ -336,7 +336,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_onboard'])) {
                         }
                     }
 
-                    // Send email notifications (non-blocking)
+                    // Send email notifications
                     if (file_exists(__DIR__ . '/../core/notification_mailer.php')) {
                         require_once __DIR__ . '/../core/notification_mailer.php';
                         if (function_exists('notifyInboundProjectLead')) {
@@ -386,814 +386,965 @@ include __DIR__ . '/../templates/header.php';
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
 <style>
-.onb-page {
-    font-family: 'Poppins', Helvetica, Arial, sans-serif;
-    background: #F8FAF8;
-    color: #111827;
-}
-.onb-page * {
+.pkg-page * {
     font-family: 'Poppins', Helvetica, Arial, sans-serif;
 }
 
-/* ── Hero Section ── */
-.onb-hero {
+/* ── HERO SECTION (Aligned with Services / About / Contact) ── */
+.pkg-hero {
+    background: var(--primary);
+    padding: 135px 0 72px;
     position: relative;
-    background: linear-gradient(135deg, #024442 0%, #01312f 58%, #024442 100%);
-    padding: 132px 0 82px;
     overflow: hidden;
     color: #ffffff;
 }
-.onb-hero::before {
+.pkg-hero::before {
     content: '';
     position: absolute;
     inset: 0;
     background-image:
-        radial-gradient(circle at 82% 24%, rgba(182, 247, 99, 0.22) 0%, transparent 46%),
-        radial-gradient(circle at 12% 85%, rgba(182, 247, 99, 0.12) 0%, transparent 45%),
-        linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+        radial-gradient(circle at 80% 35%, rgba(182, 247, 99, 0.14) 0%, transparent 50%),
+        radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+    background-size: 100% 100%, 30px 30px;
+    opacity: 0.7;
     pointer-events: none;
 }
-.onb-hero-inner {
+.pkg-hero-inner {
     position: relative;
     z-index: 2;
 }
-.onb-promo-pill {
+.pkg-eyebrow {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    background: rgba(182, 247, 99, 0.16);
-    border: 1px solid rgba(182, 247, 99, 0.45);
-    color: #B6F763;
-    padding: 7px 18px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    margin-bottom: 22px;
+    gap: 8px;
+    background: rgba(182, 247, 99, 0.1);
+    border: 1px solid rgba(182, 247, 99, 0.28);
+    color: var(--accent);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 6px 16px;
+    border-radius: 30px;
+    margin-bottom: 18px;
 }
-.onb-promo-dot {
-    width: 8px;
-    height: 8px;
+.pkg-eyebrow-dot {
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: #B6F763;
+    background: var(--accent);
     box-shadow: 0 0 0 0 rgba(182, 247, 99, 0.7);
-    animation: onbPulse 2s infinite;
+    animation: pkgPulse 2s infinite;
 }
-@keyframes onbPulse {
-    0% { box-shadow: 0 0 0 0 rgba(182, 247, 99, 0.7); }
-    70% { box-shadow: 0 0 0 9px rgba(182, 247, 99, 0); }
+@keyframes pkgPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(182, 247, 99, 0.7); }
+    70%  { box-shadow: 0 0 0 8px rgba(182, 247, 99, 0); }
     100% { box-shadow: 0 0 0 0 rgba(182, 247, 99, 0); }
 }
-.onb-hero-title {
-    font-size: clamp(2.15rem, 4.4vw, 3.6rem);
+.pkg-hero-title {
+    font-size: clamp(2.1rem, 4.2vw, 3.35rem);
     font-weight: 800;
-    line-height: 1.12;
-    letter-spacing: -0.03em;
-    margin-bottom: 18px;
     color: #ffffff;
+    line-height: 1.14;
+    letter-spacing: -0.025em;
+    margin-bottom: 16px;
 }
-.onb-hero-title span {
-    color: #B6F763;
+.pkg-hero-title span {
+    color: var(--accent);
 }
-.onb-hero-sub {
-    font-size: 1.03rem;
+.pkg-hero-sub {
+    font-size: 1.02rem;
+    font-weight: 300;
+    color: rgba(255, 255, 255, 0.8);
+    max-width: 590px;
     line-height: 1.72;
-    color: rgba(255, 255, 255, 0.84);
-    max-width: 570px;
-    margin-bottom: 26px;
+    margin-bottom: 24px;
 }
-.onb-hero-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
+.pkg-hero-highlights {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    gap: 10px 26px;
     margin-bottom: 30px;
 }
-.onb-hero-chip {
+.pkg-hero-hl-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.92);
+}
+.pkg-hero-hl-item i {
+    color: var(--accent);
+    font-size: 0.8rem;
+}
+.pkg-hero-actions {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.pkg-btn-primary {
+    background: var(--accent);
+    color: var(--primary) !important;
+    font-weight: 700;
+    padding: 12px 28px;
+    border-radius: 50px;
+    text-decoration: none !important;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #f8fafc;
-    padding: 8px 14px;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 0.88rem;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.onb-hero-chip i {
-    color: #B6F763;
-}
-.onb-hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    align-items: center;
-}
-.onb-btn-lime {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    background: #B6F763;
-    color: #024442 !important;
-    font-weight: 700;
-    font-size: 15px;
-    padding: 14px 30px;
-    border-radius: 999px;
-    text-decoration: none !important;
-    border: 2px solid #B6F763;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
-    transition: all 0.25s ease;
-}
-.onb-btn-lime:hover {
-    background: #c7fb82;
+.pkg-btn-primary:hover {
     transform: translateY(-2px);
-    box-shadow: 0 14px 30px rgba(182, 247, 99, 0.3);
+    box-shadow: 0 8px 24px rgba(182, 247, 99, 0.32);
+    color: var(--primary) !important;
 }
-.onb-btn-ghost {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    background: rgba(255, 255, 255, 0.08);
+.pkg-btn-secondary {
+    background: transparent;
     color: #ffffff !important;
-    font-weight: 600;
-    font-size: 15px;
-    padding: 14px 26px;
-    border-radius: 999px;
-    text-decoration: none !important;
     border: 1.5px solid rgba(255, 255, 255, 0.3);
-    transition: all 0.25s ease;
+    font-weight: 600;
+    padding: 12px 26px;
+    border-radius: 50px;
+    text-decoration: none !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.88rem;
+    transition: all 0.2s ease;
 }
-.onb-btn-ghost:hover {
-    background: rgba(255, 255, 255, 0.16);
-    border-color: #B6F763;
-    transform: translateY(-2px);
+.pkg-btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: #ffffff;
+    color: #ffffff !important;
 }
-.onb-btn-ghost i {
-    color: #B6F763;
+.pkg-btn-secondary i {
+    color: var(--accent);
 }
 
-/* Poster visual card */
-.onb-poster-wrap {
+/* Poster Frame (Clean & Minimal) */
+.pkg-poster-wrap {
     position: relative;
-    max-width: 410px;
+    max-width: 375px;
     margin: 0 auto;
 }
-.onb-poster-card {
-    background: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(182, 247, 99, 0.35);
-    border-radius: 24px;
-    padding: 12px;
-    box-shadow: 0 28px 60px rgba(0, 0, 0, 0.35);
-    backdrop-filter: blur(8px);
+.pkg-poster-frame {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 22px;
+    padding: 10px;
+    box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.onb-poster-card img {
+.pkg-poster-frame:hover {
+    transform: translateY(-4px);
+}
+.pkg-poster-frame img {
     width: 100%;
     height: auto;
-    border-radius: 16px;
-    display: block;
-}
-.onb-poster-float {
-    position: absolute;
-    bottom: -16px;
-    left: 20px;
-    right: 20px;
-    background: #ffffff;
-    color: #024442;
     border-radius: 14px;
-    padding: 12px 18px;
-    box-shadow: 0 14px 32px rgba(2, 68, 66, 0.22);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 12.5px;
-}
-.onb-poster-float strong {
     display: block;
-    font-size: 13.5px;
-    color: #024442;
 }
-.onb-poster-float span {
-    color: #475569;
-}
-.onb-poster-tag {
-    background: #024442;
-    color: #B6F763;
-    font-weight: 700;
-    font-size: 11px;
-    padding: 5px 11px;
+.pkg-poster-pill {
+    position: absolute;
+    top: -12px;
+    right: 18px;
+    background: var(--accent);
+    color: var(--primary);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    padding: 5px 14px;
     border-radius: 999px;
-    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
 }
 
-/* ── Package Deliverables Section ── */
-.onb-section {
-    padding: 82px 0;
+/* ── LIME PROMO TICKER STRIP (Signature Graphicafix Motif) ── */
+.pkg-ticker-strip {
+    background: var(--accent);
+    overflow: hidden;
+    border-bottom: 1px solid rgba(2, 68, 66, 0.08);
 }
-.onb-eyebrow {
+.pkg-ticker-track {
+    display: flex;
+    width: max-content;
+    animation: pkgTickerScroll 34s linear infinite;
+}
+.pkg-ticker-strip:hover .pkg-ticker-track {
+    animation-play-state: paused;
+}
+@keyframes pkgTickerScroll {
+    0%   { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+}
+.pkg-ticker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 28px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--primary);
+    border-right: 1px solid rgba(2, 68, 66, 0.12);
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.pkg-ticker-chip .chip-tag {
+    background: var(--primary);
+    color: var(--accent);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    padding: 2px 9px;
+    border-radius: 20px;
+}
+
+/* ── EDITORIAL SECTION HEADERS (Aligned with index.php) ── */
+.pkg-pill-badge {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: #024442;
-    background: rgba(182, 247, 99, 0.45);
-    padding: 6px 14px;
+    padding: 6px 16px;
+    background: #ffffff;
+    border: 1px solid rgba(2, 68, 66, 0.12);
     border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--primary);
     margin-bottom: 14px;
+    box-shadow: 0 2px 8px rgba(2, 68, 66, 0.04);
 }
-.onb-heading {
-    font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+.pkg-pill-badge .pill-dot {
+    width: 7px;
+    height: 7px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 6px rgba(182, 247, 99, 0.9);
+}
+.pkg-section-title {
+    font-size: clamp(1.85rem, 3.4vw, 2.65rem);
     font-weight: 800;
-    color: #024442;
-    letter-spacing: -0.025em;
+    color: #111111;
+    letter-spacing: -0.03em;
+    line-height: 1.18;
     margin-bottom: 12px;
 }
-.onb-sub {
-    color: #475569;
-    font-size: 0.98rem;
+.pkg-hl {
+    position: relative;
+    display: inline-block;
+    color: var(--primary);
+    z-index: 1;
+}
+.pkg-hl::after {
+    content: '';
+    position: absolute;
+    left: -3%;
+    bottom: 0.08em;
+    width: 106%;
+    height: 0.3em;
+    background: var(--accent);
+    z-index: -1;
+    border-radius: 3px;
+}
+.pkg-section-sub {
+    font-size: 0.96rem;
+    font-weight: 300;
+    color: #555555;
     line-height: 1.7;
-    max-width: 650px;
+    max-width: 620px;
 }
 
-.onb-pillar-card {
+/* ── DELIVERABLES SECTION (Matching index.php .service-clean-card) ── */
+.pkg-deliverables {
+    background: #F8FAF8;
+    padding: 85px 0 80px;
+    border-bottom: 1px solid #e8e8e8;
+}
+.pkg-pillar-card {
+    position: relative;
     background: #ffffff;
-    border: 1.5px solid rgba(2, 68, 66, 0.09);
-    border-radius: 20px;
-    padding: 28px;
+    border: 1px solid rgba(2, 68, 66, 0.09);
+    border-radius: 22px;
+    padding: 32px 28px 28px;
     height: 100%;
-    transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: 0 6px 24px rgba(2, 68, 66, 0.04);
     display: flex;
     flex-direction: column;
+    box-shadow: 0 4px 20px -2px rgba(2, 68, 66, 0.04);
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease, border-color 0.3s ease;
+    overflow: hidden;
 }
-.onb-pillar-card:hover {
-    transform: translateY(-4px);
-    border-color: #024442;
-    box-shadow: 0 18px 38px rgba(2, 68, 66, 0.11);
+.pkg-pillar-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3.5px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.3s ease;
 }
-.onb-pillar-top {
+.pkg-pillar-card:hover {
+    transform: translateY(-6px);
+    border-color: rgba(2, 68, 66, 0.22);
+    box-shadow: 0 20px 42px -10px rgba(2, 68, 66, 0.11);
+}
+.pkg-pillar-card:hover::before {
+    opacity: 1;
+}
+.pkg-card-num {
+    position: absolute;
+    top: 24px;
+    right: 26px;
+    font-family: monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: rgba(2, 68, 66, 0.24);
+    letter-spacing: 1px;
+}
+.pkg-card-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 14px;
     margin-bottom: 18px;
 }
-.onb-pillar-icon {
-    width: 52px;
-    height: 52px;
+.pkg-icon-box {
+    width: 54px;
+    height: 54px;
     border-radius: 14px;
-    background: #024442;
-    color: #B6F763;
+    background: rgba(182, 247, 99, 0.2);
+    color: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
+    font-size: 1.2rem;
     flex-shrink: 0;
+    transition: all 0.3s ease;
 }
-.onb-pillar-badge {
-    font-size: 11px;
+.pkg-pillar-card:hover .pkg-icon-box {
+    background: var(--primary);
+    color: var(--accent);
+    transform: scale(1.06);
+}
+.pkg-tag-chip {
+    display: inline-block;
+    font-size: 0.66rem;
     font-weight: 700;
+    letter-spacing: 1.2px;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 5px 12px;
-    border-radius: 999px;
-    background: rgba(2, 68, 66, 0.07);
-    color: #024442;
+    padding: 4px 11px;
+    border-radius: 20px;
+    background: rgba(2, 68, 66, 0.06);
+    color: var(--primary);
 }
-.onb-pillar-card.is-extra .onb-pillar-badge {
-    background: rgba(182, 247, 99, 0.45);
-    color: #024442;
+.pkg-pillar-card.is-bonus .pkg-tag-chip {
+    background: rgba(182, 247, 99, 0.35);
+    color: var(--primary);
 }
-.onb-pillar-title {
-    font-size: 1.22rem;
+.pkg-pillar-title {
+    font-size: 1.18rem;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--primary);
     margin-bottom: 6px;
+    letter-spacing: -0.015em;
 }
-.onb-pillar-subtitle {
-    font-size: 0.88rem;
-    color: #64748b;
+.pkg-pillar-sub {
+    font-size: 0.85rem;
+    font-weight: 300;
+    color: #666666;
+    line-height: 1.6;
     margin-bottom: 18px;
 }
-.onb-pillar-list {
+.pkg-check-list {
     list-style: none;
     padding: 0;
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
 }
-.onb-pillar-list li {
+.pkg-check-list li {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    font-size: 0.89rem;
-    color: #334155;
-    line-height: 1.5;
+    font-size: 0.84rem;
+    font-weight: 400;
+    color: #444444;
+    line-height: 1.55;
 }
-.onb-pillar-list li i {
-    color: #024442;
-    background: #B6F763;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10px;
-    margin-top: 2px;
+.pkg-check-list li i {
+    color: #10b981;
+    font-size: 0.82rem;
+    margin-top: 4px;
     flex-shrink: 0;
 }
 
-/* ── 3-Step Strip ── */
-.onb-steps-strip {
-    margin-top: 40px;
-    background: #024442;
-    color: #ffffff;
-    border-radius: 22px;
-    padding: 32px;
+/* ── PROCESS BOX (Identical to services.php .process-box) ── */
+.pkg-process-box {
+    margin-top: 38px;
+    background: #ffffff;
+    border: 1px solid #e5e9e2;
+    border-radius: 18px;
+    padding: 30px;
+    box-shadow: 0 4px 18px rgba(2, 68, 66, 0.03);
+}
+.pkg-process-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--primary);
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.pkg-process-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 24px;
 }
-.onb-step-item {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
+.pkg-process-step {
+    border-left: 2.5px solid var(--accent);
+    padding-left: 16px;
 }
-.onb-step-num {
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    background: #B6F763;
-    color: #024442;
-    font-weight: 800;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-.onb-step-item h4 {
-    font-size: 0.98rem;
+.pkg-process-step-name {
+    font-size: 0.9rem;
     font-weight: 700;
-    margin: 0 0 4px 0;
-    color: #ffffff;
+    color: var(--primary);
+    margin-bottom: 4px;
 }
-.onb-step-item p {
-    font-size: 0.84rem;
-    color: rgba(255, 255, 255, 0.78);
-    margin: 0;
+.pkg-process-step-desc {
+    font-size: 0.81rem;
+    font-weight: 300;
+    color: #666666;
     line-height: 1.55;
+    margin: 0;
 }
 
-/* ── Onboarding Form Section ── */
-.onb-form-section {
-    padding: 30px 0 96px;
+/* ── ONBOARDING SECTION (Aligned with contact.php + services.php) ── */
+.pkg-onboard-section {
+    padding: 85px 0 95px;
+    background: #ffffff;
 }
-.onb-summary-card {
-    background: #024442;
-    color: #ffffff;
-    border-radius: 22px;
-    padding: 30px;
+
+/* Featured Sticky Bundle Card (Matches services.php .pkg-card.featured) */
+.pkg-bundle-sidebar {
     position: sticky;
     top: 100px;
-    box-shadow: 0 20px 44px rgba(2, 68, 66, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
 }
-.onb-summary-card h3 {
-    font-size: 1.3rem;
+.pkg-featured-card {
+    background: var(--primary);
+    border: 1.5px solid var(--primary);
+    border-radius: 20px;
+    padding: 34px 26px 28px;
+    color: #ffffff;
+    position: relative;
+    box-shadow: 0 18px 44px rgba(2, 68, 66, 0.16);
+}
+.pkg-featured-pill {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--accent);
+    color: var(--primary);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    padding: 4px 14px;
+    border-radius: 20px;
+    white-space: nowrap;
+}
+.pkg-featured-card h3 {
+    font-size: 1.2rem;
     font-weight: 700;
     color: #ffffff;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
 }
-.onb-summary-sub {
-    font-size: 0.86rem;
-    color: rgba(255, 255, 255, 0.76);
-    margin-bottom: 20px;
+.pkg-featured-sub {
+    font-size: 0.82rem;
+    font-weight: 300;
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 18px;
 }
-.onb-summary-divider {
+.pkg-featured-divider {
     height: 1px;
-    background: rgba(255, 255, 255, 0.14);
-    margin: 18px 0;
+    background: rgba(255, 255, 255, 0.12);
+    margin: 16px 0;
 }
-.onb-summary-list {
+.pkg-featured-label {
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+}
+.pkg-featured-list {
     list-style: none;
     padding: 0;
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
 }
-.onb-summary-list li {
+.pkg-featured-list li {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 0.88rem;
-    color: #f1f5f9;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 0.83rem;
+    font-weight: 300;
+    color: rgba(255, 255, 255, 0.88);
+    line-height: 1.45;
 }
-.onb-summary-list li i {
-    color: #B6F763;
-    font-size: 13px;
+.pkg-featured-list li i {
+    color: var(--accent);
+    font-size: 0.78rem;
+    margin-top: 3px;
+    flex-shrink: 0;
 }
-.onb-summary-meta {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(182, 247, 99, 0.25);
-    border-radius: 14px;
-    padding: 14px 16px;
-    margin-top: 20px;
-    font-size: 0.84rem;
+.pkg-featured-meta {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-top: 18px;
+    font-size: 0.8rem;
 }
-.onb-summary-meta div {
+.pkg-featured-meta-row {
     display: flex;
-    align-items: center;
     justify-content: space-between;
+    align-items: center;
     padding: 4px 0;
+    color: rgba(255, 255, 255, 0.75);
 }
-.onb-summary-meta strong {
-    color: #B6F763;
+.pkg-featured-meta-row strong {
+    color: var(--accent);
+    font-weight: 600;
 }
-.onb-wa-direct {
+
+/* Contact Info Card (Matches contact.php .info-card) */
+.pkg-contact-card {
+    background: #ffffff;
+    border: 1px solid #ebebeb;
+    border-radius: 18px;
+    padding: 22px;
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    transition: all 0.28s ease;
+    box-shadow: 0 4px 16px rgba(2, 68, 66, 0.03);
+}
+.pkg-contact-card:hover {
+    border-color: var(--primary);
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(2, 68, 66, 0.07);
+}
+.pkg-contact-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: rgba(182, 247, 99, 0.18);
+    color: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    width: 100%;
-    margin-top: 18px;
-    padding: 12px 18px;
-    border-radius: 12px;
-    background: rgba(182, 247, 99, 0.14);
-    border: 1px solid rgba(182, 247, 99, 0.4);
-    color: #B6F763 !important;
-    font-weight: 600;
-    font-size: 0.88rem;
-    text-decoration: none !important;
-    transition: all 0.2s ease;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+    transition: background 0.25s ease;
 }
-.onb-wa-direct:hover {
-    background: #B6F763;
-    color: #024442 !important;
+.pkg-contact-card:hover .pkg-contact-icon {
+    background: var(--accent);
 }
-
-/* Main Form Card */
-.onb-form-card {
-    background: #ffffff;
-    border: 1.5px solid rgba(2, 68, 66, 0.1);
-    border-radius: 24px;
-    padding: 36px;
-    box-shadow: 0 14px 40px rgba(2, 68, 66, 0.06);
-}
-.onb-form-header {
-    margin-bottom: 28px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid #e2e8f0;
-}
-.onb-form-header h2 {
-    font-size: 1.6rem;
-    font-weight: 800;
-    color: #024442;
+.pkg-contact-body h4 {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--primary);
     margin-bottom: 6px;
 }
-.onb-form-header p {
-    font-size: 0.9rem;
-    color: #64748b;
-    margin: 0;
-}
-.onb-group-label {
-    font-size: 0.78rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    color: #024442;
-    margin: 24px 0 14px;
-    display: flex;
+.pkg-contact-body a {
+    display: inline-flex;
     align-items: center;
     gap: 8px;
+    font-size: 0.84rem;
+    color: #555555;
+    text-decoration: none;
+    margin-bottom: 4px;
 }
-.onb-group-label:first-of-type {
+.pkg-contact-body a:hover {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+/* Main Onboarding Form Card (Matches contact.php .form-wrapper) */
+.pkg-form-wrapper {
+    background: #ffffff;
+    border-radius: 24px;
+    padding: 40px;
+    box-shadow: 0 20px 50px rgba(2, 68, 66, 0.05);
+    border: 1px solid #ebebeb;
+}
+.pkg-form-head {
+    margin-bottom: 28px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #f0f0f0;
+}
+.pkg-form-head h3 {
+    font-size: 1.55rem;
+    font-weight: 800;
+    color: var(--primary);
+    margin-bottom: 6px;
+}
+.pkg-form-head p {
+    color: #666666;
+    font-size: 0.88rem;
+    font-weight: 300;
+    margin: 0;
+}
+.pkg-step-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.4px;
+    color: var(--primary);
+    margin: 26px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.pkg-step-label:first-of-type {
     margin-top: 0;
 }
-.onb-group-label span {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: #B6F763;
-    color: #024442;
+.pkg-step-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: rgba(182, 247, 99, 0.35);
+    color: var(--primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
+    font-size: 0.72rem;
     font-weight: 800;
 }
 
-/* Toggle Pills for Brand Stage */
-.onb-stage-grid {
+/* Brand Stage Selector */
+.pkg-stage-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;
-    margin-bottom: 18px;
+    margin-bottom: 20px;
 }
-.onb-stage-option {
+.pkg-stage-opt {
     position: relative;
     cursor: pointer;
     margin: 0;
 }
-.onb-stage-option input {
+.pkg-stage-opt input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
 }
-.onb-stage-box {
-    border: 1.5px solid #cbd5e1;
+.pkg-stage-box {
+    border: 1.5px solid #e5e7eb;
     border-radius: 14px;
     padding: 15px 16px;
     display: flex;
     align-items: center;
     gap: 12px;
-    background: #ffffff;
-    transition: all 0.2s ease;
+    background: #f9fafb;
+    transition: all 0.22s ease;
 }
-.onb-stage-box i {
+.pkg-stage-box i {
     width: 38px;
     height: 38px;
     border-radius: 10px;
-    background: rgba(2, 68, 66, 0.07);
-    color: #024442;
+    background: rgba(182, 247, 99, 0.2);
+    color: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
+    font-size: 0.95rem;
     flex-shrink: 0;
+    transition: all 0.22s ease;
 }
-.onb-stage-box strong {
+.pkg-stage-box strong {
     display: block;
-    font-size: 0.92rem;
-    color: #0f172a;
+    font-size: 0.88rem;
+    color: var(--primary);
 }
-.onb-stage-box small {
+.pkg-stage-box small {
     display: block;
-    font-size: 0.77rem;
-    color: #64748b;
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: #666666;
 }
-.onb-stage-option input:checked + .onb-stage-box {
-    border-color: #024442;
-    background: rgba(182, 247, 99, 0.16);
-    box-shadow: 0 6px 18px rgba(2, 68, 66, 0.08);
+.pkg-stage-opt input:checked + .pkg-stage-box {
+    border-color: var(--primary);
+    background: #ffffff;
+    box-shadow: 0 8px 20px rgba(2, 68, 66, 0.08);
 }
-.onb-stage-option input:checked + .onb-stage-box i {
-    background: #024442;
-    color: #B6F763;
+.pkg-stage-opt input:checked + .pkg-stage-box i {
+    background: var(--primary);
+    color: var(--accent);
 }
 
-/* Selectable Check Chips */
-.onb-check-grid {
+/* Selectable Deliverables & Add-ons */
+.pkg-check-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 10px;
 }
-.onb-check-card {
+.pkg-check-opt {
     position: relative;
     cursor: pointer;
     margin: 0;
 }
-.onb-check-card input {
+.pkg-check-opt input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
 }
-.onb-check-inner {
-    border: 1.5px solid #e2e8f0;
+.pkg-check-box-card {
+    border: 1.5px solid #e5e7eb;
     border-radius: 12px;
     padding: 12px 14px;
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    background: #f8fafc;
+    background: #f9fafb;
     transition: all 0.2s ease;
     height: 100%;
 }
-.onb-check-box {
-    width: 20px;
-    height: 20px;
+.pkg-check-tick {
+    width: 19px;
+    height: 19px;
     border-radius: 6px;
-    border: 1.5px solid #94a3b8;
+    border: 1.5px solid #cbd5e1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 10px;
+    font-size: 9px;
     color: transparent;
     background: #ffffff;
     margin-top: 2px;
     flex-shrink: 0;
     transition: all 0.2s ease;
 }
-.onb-check-card input:checked + .onb-check-inner {
-    border-color: #024442;
+.pkg-check-opt input:checked + .pkg-check-box-card {
+    border-color: var(--primary);
     background: #ffffff;
-    box-shadow: 0 4px 12px rgba(2, 68, 66, 0.07);
+    box-shadow: 0 4px 12px rgba(2, 68, 66, 0.06);
 }
-.onb-check-card input:checked + .onb-check-inner .onb-check-box {
-    background: #024442;
-    border-color: #024442;
-    color: #B6F763;
+.pkg-check-opt input:checked + .pkg-check-box-card .pkg-check-tick {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--accent);
 }
-.onb-check-title {
-    font-size: 0.87rem;
+.pkg-check-title {
+    font-size: 0.84rem;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--primary);
     display: block;
-    line-height: 1.3;
+    line-height: 1.35;
 }
-.onb-check-desc {
-    font-size: 0.75rem;
-    color: #64748b;
+.pkg-check-desc {
+    font-size: 0.74rem;
+    font-weight: 300;
+    color: #666666;
     display: block;
     margin-top: 2px;
     line-height: 1.4;
 }
 
-/* Inputs */
-.onb-field label {
+/* Inputs (Exact contact.php tokens) */
+.pkg-field label {
     display: block;
     font-size: 0.84rem;
     font-weight: 600;
-    color: #1e293b;
-    margin-bottom: 6px;
+    color: var(--primary);
+    margin-bottom: 7px;
 }
-.onb-field label .req {
-    color: #dc2626;
+.pkg-field label .req {
+    color: #ef4444;
 }
-.onb-input,
-.onb-select,
-.onb-textarea {
+.pkg-control {
     width: 100%;
-    padding: 12px 15px;
-    border: 1.5px solid #cbd5e1;
+    border: 1.5px solid #e5e7eb;
     border-radius: 12px;
+    padding: 13px 16px;
     font-size: 0.9rem;
-    color: #0f172a;
-    background: #ffffff;
+    color: #1f2937;
+    background: #f9fafb;
     transition: all 0.2s ease;
     outline: none;
 }
-.onb-input:focus,
-.onb-select:focus,
-.onb-textarea:focus {
-    border-color: #024442;
-    box-shadow: 0 0 0 3px rgba(2, 68, 66, 0.1);
+.pkg-control:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 4px rgba(2, 68, 66, 0.09);
+    background: #ffffff;
 }
-.onb-textarea {
+textarea.pkg-control {
     min-height: 112px;
     resize: vertical;
 }
-.onb-file-hint {
-    font-size: 0.76rem;
-    color: #64748b;
+.pkg-file-note {
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: #777777;
     margin-top: 5px;
 }
 
-.onb-submit-btn {
+/* Submit Button (Exact contact.php hover flip) */
+.pkg-submit-btn {
     width: 100%;
-    padding: 15px 28px;
-    border-radius: 999px;
-    background: #024442;
+    background: var(--primary);
     color: #ffffff;
     border: none;
-    font-size: 1rem;
+    padding: 14px 30px;
+    border-radius: 50px;
     font-weight: 700;
+    font-size: 0.95rem;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    box-shadow: 0 10px 26px rgba(2, 68, 66, 0.22);
-    transition: all 0.25s ease;
+    transition: all 0.22s ease;
 }
-.onb-submit-btn:hover {
-    background: #035a57;
+.pkg-submit-btn:hover {
+    background: var(--accent);
+    color: var(--primary);
     transform: translateY(-2px);
-    box-shadow: 0 14px 30px rgba(2, 68, 66, 0.3);
-}
-.onb-submit-btn i {
-    color: #B6F763;
+    box-shadow: 0 10px 24px rgba(2, 68, 66, 0.14);
 }
 
-.onb-alert-error {
-    background: #fef2f2;
+.pkg-alert-error {
+    background: #fee2e2;
     border: 1px solid #fecaca;
-    color: #b91c1c;
-    border-radius: 14px;
+    color: #dc2626;
+    border-radius: 12px;
     padding: 14px 18px;
     margin-bottom: 22px;
     font-size: 0.88rem;
+    font-weight: 500;
     display: flex;
     align-items: center;
     gap: 10px;
 }
 
 /* Success State */
-.onb-success-card {
+.pkg-success-box {
     background: #ffffff;
-    border: 2px solid #024442;
+    border: 1.5px solid var(--primary);
     border-radius: 24px;
     padding: 44px 36px;
     text-align: center;
-    box-shadow: 0 20px 50px rgba(2, 68, 66, 0.1);
+    box-shadow: 0 20px 50px rgba(2, 68, 66, 0.08);
 }
-.onb-success-icon {
-    width: 74px;
-    height: 74px;
+.pkg-success-icon {
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
-    background: #B6F763;
-    color: #024442;
+    background: var(--accent);
+    color: var(--primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 32px;
+    font-size: 28px;
     margin-bottom: 18px;
 }
-.onb-ref-pill {
+.pkg-ref-badge {
     display: inline-block;
-    background: #f1f5f9;
-    border: 1px dashed #024442;
-    color: #024442;
+    background: #f7f9f5;
+    border: 1px dashed var(--primary);
+    color: var(--primary);
     font-weight: 700;
-    padding: 8px 18px;
-    border-radius: 999px;
-    font-size: 0.9rem;
-    margin: 10px 0 22px;
+    padding: 7px 18px;
+    border-radius: 30px;
+    font-size: 0.86rem;
+    margin: 8px 0 22px;
 }
-.onb-success-summary {
+.pkg-success-list {
     text-align: left;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: #f7f9f5;
+    border: 1px solid #e8e8e8;
     border-radius: 16px;
-    padding: 20px;
-    margin: 0 auto 24px;
+    padding: 18px 20px;
+    margin: 0 auto 26px;
     max-width: 520px;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
 }
-.onb-success-summary div {
+.pkg-success-list div {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: 14px;
     padding: 7px 0;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e8e8e8;
 }
-.onb-success-summary div:last-child {
+.pkg-success-list div:last-child {
     border-bottom: none;
 }
 
 /* Responsive */
 @media (max-width: 991.98px) {
-    .onb-hero { padding: 112px 0 64px; }
-    .onb-poster-wrap { margin-top: 38px; }
-    .onb-steps-strip { grid-template-columns: 1fr; }
-    .onb-summary-card { position: static; margin-bottom: 24px; }
+    .pkg-hero { padding: 112px 0 56px; }
+    .pkg-poster-wrap { margin-top: 34px; }
+    .pkg-process-grid { grid-template-columns: 1fr; gap: 18px; }
+    .pkg-bundle-sidebar { position: static; margin-bottom: 24px; }
 }
 @media (max-width: 575.98px) {
-    .onb-stage-grid,
-    .onb-check-grid { grid-template-columns: 1fr; }
-    .onb-form-card { padding: 24px 18px; }
+    .pkg-hero-highlights,
+    .pkg-stage-grid,
+    .pkg-check-grid { grid-template-columns: 1fr; }
+    .pkg-form-wrapper { padding: 26px 20px; }
+    .pkg-deliverables,
+    .pkg-onboard-section { padding: 60px 0; }
 }
 </style>
 
-<div class="onb-page">
+<div class="pkg-page">
 
     <!-- ════════ HERO SECTION ════════ -->
-    <section class="onb-hero">
-        <div class="container onb-hero-inner">
+    <section class="pkg-hero">
+        <div class="container pkg-hero-inner">
             <div class="row align-items-center g-5">
                 <div class="col-lg-7" data-aos="fade-up">
-                    <div class="onb-promo-pill">
-                        <span class="onb-promo-dot"></span>
-                        <span>NEW PACKAGE &bull; Valid <?= htmlspecialchars($promo_window) ?></span>
+                    <div class="pkg-eyebrow">
+                        <span class="pkg-eyebrow-dot"></span>
+                        <span>New Package &bull; Valid <?= htmlspecialchars($promo_window) ?></span>
                     </div>
-                    <h1 class="onb-hero-title">
-                        Startup &amp; Brand <span>Launch Package</span>
+                    <h1 class="pkg-hero-title">
+                        Startup &amp; Brand<br><span>Launch Package</span>
                     </h1>
-                    <p class="onb-hero-sub">
-                        Everything a startup or growing brand needs to look unforgettable and go live fast — combining <strong>Branding / Rebranding</strong>, a custom <strong>General Website</strong>, a <strong>Social Media Launch Kit</strong>, and <strong>SEO &amp; 30-Day Support</strong> in one streamlined bundle.
+                    <p class="pkg-hero-sub">
+                        Everything a startup or growing brand needs to launch cleanly or rebrand with confidence — combining visual identity, a custom responsive website, social launch assets, and post-launch SEO support under one agile roof.
                     </p>
 
-                    <div class="onb-hero-chips">
-                        <span class="onb-hero-chip"><i class="fas fa-palette"></i> Branding / Rebranding</span>
-                        <span class="onb-hero-chip"><i class="fas fa-laptop-code"></i> General Website</span>
-                        <span class="onb-hero-chip"><i class="fas fa-bullhorn"></i> Social Media Launch Kit</span>
-                        <span class="onb-hero-chip"><i class="fas fa-rocket"></i> SEO &amp; 30-Day Support</span>
+                    <div class="pkg-hero-highlights">
+                        <div class="pkg-hero-hl-item"><i class="fas fa-check-circle"></i> Branding / Rebranding</div>
+                        <div class="pkg-hero-hl-item"><i class="fas fa-check-circle"></i> General Business Website</div>
+                        <div class="pkg-hero-hl-item"><i class="fas fa-check-circle"></i> Social Media Launch Kit</div>
+                        <div class="pkg-hero-hl-item"><i class="fas fa-check-circle"></i> SEO &amp; 30-Day Support</div>
                     </div>
 
-                    <div class="onb-hero-actions">
-                        <a href="#onboard-form" class="onb-btn-lime">
+                    <div class="pkg-hero-actions">
+                        <a href="#onboard-form" class="pkg-btn-primary">
                             <span>Start Quick Onboarding</span>
-                            <i class="fas fa-arrow-down"></i>
+                            <i class="fas fa-arrow-right"></i>
                         </a>
-                        <a href="https://wa.me/923454568986?text=<?= rawurlencode('Hi Graphicafix! I want to book the New Startup & Brand Launch Package (Dec 01 - Dec 20).') ?>"
-                           target="_blank" class="onb-btn-ghost">
+                        <a href="https://wa.me/923454568986?text=<?= rawurlencode('Hi Graphicafix! I want to book the Startup & Brand Launch Package (Dec 01 - Dec 20).') ?>"
+                           target="_blank" class="pkg-btn-secondary">
                             <i class="fab fa-whatsapp"></i>
                             <span>Message Us to Book</span>
                         </a>
@@ -1201,17 +1352,11 @@ include __DIR__ . '/../templates/header.php';
                 </div>
 
                 <div class="col-lg-5" data-aos="zoom-in">
-                    <div class="onb-poster-wrap">
-                        <div class="onb-poster-card">
+                    <div class="pkg-poster-wrap">
+                        <span class="pkg-poster-pill">Grow Faster With Us</span>
+                        <div class="pkg-poster-frame">
                             <img src="<?= BASE_URL ?>assets/images/packages/startup-launch-package.jpg"
                                  alt="Graphicafix New Startup and Brand Launch Package — Valid Dec 01 to Dec 20">
-                        </div>
-                        <div class="onb-poster-float">
-                            <div>
-                                <strong>Grow Faster With Us</strong>
-                                <span>Limited booking window: <?= htmlspecialchars($promo_window) ?></span>
-                            </div>
-                            <span class="onb-poster-tag">All-in-One</span>
                         </div>
                     </div>
                 </div>
@@ -1219,41 +1364,62 @@ include __DIR__ . '/../templates/header.php';
         </div>
     </section>
 
-    <!-- ════════ PACKAGE BREAKDOWN ════════ -->
-    <section class="onb-section" id="package-details">
+    <!-- ════════ LIME TICKER STRIP ════════ -->
+    <div class="pkg-ticker-strip">
+        <div class="pkg-ticker-track">
+            <?php
+            $ticker_items = [
+                ['NEW PACKAGE', 'Valid Dec 01 – Dec 20'],
+                ['CORE 01',     'Branding / Rebranding'],
+                ['CORE 02',     'General Business Website'],
+                ['BONUS 01',    'Social Media Launch Kit'],
+                ['BONUS 02',    'SEO, Analytics & 30-Day Support'],
+                ['BOOK NOW',    'WhatsApp: 0345 4568986']
+            ];
+            for ($rep = 0; $rep < 4; $rep++):
+                foreach ($ticker_items as $ti):
+            ?>
+            <div class="pkg-ticker-chip">
+                <span class="chip-tag"><?= htmlspecialchars($ti[0]) ?></span>
+                <span><?= htmlspecialchars($ti[1]) ?></span>
+            </div>
+            <?php endforeach; endfor; ?>
+        </div>
+    </div>
+
+    <!-- ════════ PACKAGE DELIVERABLES ════════ -->
+    <section class="pkg-deliverables" id="package-details">
         <div class="container">
-            <div class="row align-items-end mb-5">
-                <div class="col-lg-7">
-                    <span class="onb-eyebrow"><i class="fas fa-gift"></i> What's Inside The Package</span>
-                    <h2 class="onb-heading">4 Launch-Ready Pillars Under One Roof</h2>
-                    <p class="onb-sub mb-0">
-                        Built specifically for founders, startups, and brands ready to launch cleanly or rebrand with confidence — without juggling multiple freelancers.
-                    </p>
+            <div class="text-center mb-5" data-aos="fade-up">
+                <div class="pkg-pill-badge">
+                    <span class="pill-dot"></span>
+                    <span>All-in-One Launch Bundle</span>
                 </div>
-                <div class="col-lg-5 text-lg-end mt-3 mt-lg-0">
-                    <a href="#onboard-form" class="onb-btn-lime" style="padding: 12px 24px; font-size: 14px;">
-                        <span>Book This Package</span>
-                        <i class="fas fa-arrow-right"></i>
-                    </a>
-                </div>
+                <h2 class="pkg-section-title">
+                    4 Launch-Ready Pillars <span class="pkg-hl">Under One Roof</span>
+                </h2>
+                <p class="pkg-section-sub mx-auto mb-0">
+                    Designed for founders, startups, and brands that want a cohesive identity and high-performing website without juggling multiple agencies.
+                </p>
             </div>
 
             <div class="row g-4">
                 <?php foreach ($package_pillars as $idx => $pillar): ?>
                 <div class="col-lg-6" data-aos="fade-up" data-aos-delay="<?= $idx * 60 ?>">
-                    <div class="onb-pillar-card <?= $idx >= 2 ? 'is-extra' : '' ?>">
-                        <div class="onb-pillar-top">
-                            <div class="onb-pillar-icon">
+                    <div class="pkg-pillar-card <?= $idx >= 2 ? 'is-bonus' : '' ?>">
+                        <span class="pkg-card-num"><?= htmlspecialchars($pillar['num']) ?></span>
+                        <div class="pkg-card-head">
+                            <div class="pkg-icon-box">
                                 <i class="fas <?= htmlspecialchars($pillar['icon']) ?>"></i>
                             </div>
-                            <span class="onb-pillar-badge"><?= htmlspecialchars($pillar['badge']) ?></span>
+                            <span class="pkg-tag-chip"><?= htmlspecialchars($pillar['badge']) ?></span>
                         </div>
-                        <h3 class="onb-pillar-title"><?= htmlspecialchars($pillar['title']) ?></h3>
-                        <p class="onb-pillar-subtitle"><?= htmlspecialchars($pillar['subtitle']) ?></p>
-                        <ul class="onb-pillar-list">
+                        <h3 class="pkg-pillar-title"><?= htmlspecialchars($pillar['title']) ?></h3>
+                        <p class="pkg-pillar-sub"><?= htmlspecialchars($pillar['subtitle']) ?></p>
+                        <ul class="pkg-check-list">
                             <?php foreach ($pillar['items'] as $item): ?>
                             <li>
-                                <i class="fas fa-check"></i>
+                                <i class="fas fa-check-circle"></i>
                                 <span><?= htmlspecialchars($item) ?></span>
                             </li>
                             <?php endforeach; ?>
@@ -1263,84 +1429,117 @@ include __DIR__ . '/../templates/header.php';
                 <?php endforeach; ?>
             </div>
 
-            <!-- 3-Step Onboarding Flow -->
-            <div class="onb-steps-strip" data-aos="fade-up">
-                <div class="onb-step-item">
-                    <div class="onb-step-num">01</div>
-                    <div>
-                        <h4>2-Minute Onboarding</h4>
-                        <p>Fill out the simple brief below with your brand details and goals.</p>
-                    </div>
+            <!-- Delivery Process Row (Exact services.php pattern) -->
+            <div class="pkg-process-box" data-aos="fade-up">
+                <div class="pkg-process-title">
+                    <i class="fas fa-stream"></i>
+                    <span>Simple 3-Step Onboarding &amp; Delivery Flow</span>
                 </div>
-                <div class="onb-step-item">
-                    <div class="onb-step-num">02</div>
-                    <div>
-                        <h4>Discovery &amp; Kickoff Call</h4>
-                        <p>We connect within 24 hours via WhatsApp or call to lock scope &amp; timeline.</p>
+                <div class="pkg-process-grid">
+                    <div class="pkg-process-step">
+                        <div class="pkg-process-step-name">1. Quick 2-Minute Brief</div>
+                        <p class="pkg-process-step-desc">Complete the lightweight onboarding form below with your brand stage, scope, and goals.</p>
                     </div>
-                </div>
-                <div class="onb-step-item">
-                    <div class="onb-step-num">03</div>
-                    <div>
-                        <h4>Design, Build &amp; Launch</h4>
-                        <p>We craft your brand identity, website, and launch kit ready for growth.</p>
+                    <div class="pkg-process-step">
+                        <div class="pkg-process-step-name">2. Discovery Call Within 24h</div>
+                        <p class="pkg-process-step-desc">We connect on WhatsApp or call to finalize your creative direction, timeline, and offer slot.</p>
+                    </div>
+                    <div class="pkg-process-step">
+                        <div class="pkg-process-step-name">3. Design, Build &amp; Go Live</div>
+                        <p class="pkg-process-step-desc">We craft your brand identity, website, and launch kit — delivered with 30 days of support.</p>
                     </div>
                 </div>
             </div>
         </div>
     </section>
 
-    <!-- ════════ SIMPLE ONBOARDING FORM ════════ -->
-    <section class="onb-form-section" id="onboard-form">
+    <!-- ════════ ONBOARDING FORM SECTION ════════ -->
+    <section class="pkg-onboard-section" id="onboard-form">
         <div class="container">
+            <div class="text-center mb-5" data-aos="fade-up">
+                <div class="pkg-pill-badge">
+                    <span class="pill-dot"></span>
+                    <span>Quick Client Onboarding</span>
+                </div>
+                <h2 class="pkg-section-title">
+                    Reserve Your <span class="pkg-hl">Launch Package</span>
+                </h2>
+                <p class="pkg-section-sub mx-auto mb-0">
+                    Share a few quick details below — no payment required today. We'll follow up within 24 hours with your tailored kickoff plan.
+                </p>
+            </div>
+
             <div class="row g-4 align-items-start">
 
-                <!-- Left Sticky Live Bundle Summary -->
+                <!-- Left Sticky Sidebar: Live Featured Card + Direct Contact Card -->
                 <div class="col-lg-4">
-                    <div class="onb-summary-card">
-                        <span style="display:inline-block; background:#B6F763; color:#024442; font-size:11px; font-weight:800; padding:4px 12px; border-radius:999px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:12px;">
-                            Your Selected Bundle
-                        </span>
-                        <h3><?= htmlspecialchars($package_title) ?></h3>
-                        <p class="onb-summary-sub">Tailored for startups &amp; brands. Customize your checklist on the right.</p>
+                    <div class="pkg-bundle-sidebar">
+                        <div class="pkg-featured-card">
+                            <span class="pkg-featured-pill"><i class="fas fa-star me-1"></i> Valid <?= htmlspecialchars($promo_window) ?></span>
+                            <h3><?= htmlspecialchars($package_title) ?></h3>
+                            <p class="pkg-featured-sub">Customize your checklist on the right — your summary updates live.</p>
 
-                        <div class="onb-summary-divider"></div>
+                            <div class="pkg-featured-divider"></div>
 
-                        <div style="font-size:11.5px; text-transform:uppercase; letter-spacing:0.08em; color:rgba(255,255,255,0.65); font-weight:700; margin-bottom:10px;">
-                            Included Scope
-                        </div>
-                        <ul class="onb-summary-list" id="liveSummaryList">
-                            <?php foreach ($old['included'] as $inc): ?>
-                            <li><i class="fas fa-check-circle"></i> <span><?= htmlspecialchars($inc) ?></span></li>
-                            <?php endforeach; ?>
-                        </ul>
-
-                        <div id="liveAddonsWrap" style="<?= empty($old['addons']) ? 'display:none;' : '' ?> margin-top:14px;">
-                            <div style="font-size:11.5px; text-transform:uppercase; letter-spacing:0.08em; color:#B6F763; font-weight:700; margin-bottom:8px;">
-                                Optional Add-Ons
-                            </div>
-                            <ul class="onb-summary-list" id="liveAddonsList">
-                                <?php foreach ($old['addons'] as $add): ?>
-                                <li><i class="fas fa-plus-circle"></i> <span><?= htmlspecialchars($add) ?></span></li>
+                            <div class="pkg-featured-label">Included Scope</div>
+                            <ul class="pkg-featured-list" id="liveSummaryList">
+                                <?php foreach ($old['included'] as $inc): ?>
+                                <li><i class="fas fa-check"></i><span><?= htmlspecialchars($inc) ?></span></li>
                                 <?php endforeach; ?>
                             </ul>
+
+                            <div id="liveAddonsWrap" style="<?= empty($old['addons']) ? 'display:none;' : '' ?> margin-top:14px;">
+                                <div class="pkg-featured-label">Optional Add-Ons</div>
+                                <ul class="pkg-featured-list" id="liveAddonsList">
+                                    <?php foreach ($old['addons'] as $add): ?>
+                                    <li><i class="fas fa-plus"></i><span><?= htmlspecialchars($add) ?></span></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+
+                            <div class="pkg-featured-meta">
+                                <div class="pkg-featured-meta-row">
+                                    <span>Brand Mode</span>
+                                    <strong id="liveStageText"><?= $old['brand_stage'] === 'rebrand' ? 'Rebranding' : 'New Brand' ?></strong>
+                                </div>
+                                <div class="pkg-featured-meta-row">
+                                    <span>Offer Window</span>
+                                    <strong><?= htmlspecialchars($promo_window) ?></strong>
+                                </div>
+                                <div class="pkg-featured-meta-row">
+                                    <span>Kickoff Reply</span>
+                                    <strong>Within 24 Hours</strong>
+                                </div>
+                            </div>
                         </div>
 
-                        <div class="onb-summary-meta">
-                            <div><span>Offer Valid</span><strong><?= htmlspecialchars($promo_window) ?></strong></div>
-                            <div><span>Mode</span><strong id="liveStageText"><?= $old['brand_stage'] === 'rebrand' ? 'Rebranding' : 'New Brand' ?></strong></div>
-                            <div><span>Response Time</span><strong>Under 24 Hours</strong></div>
+                        <!-- Direct WhatsApp & Email Card (Matches contact.php .info-card) -->
+                        <div class="pkg-contact-card">
+                            <div class="pkg-contact-icon">
+                                <i class="fab fa-whatsapp"></i>
+                            </div>
+                            <div class="pkg-contact-body">
+                                <h4>Prefer Direct WhatsApp?</h4>
+                                <a href="https://wa.me/923454568986?text=<?= rawurlencode('Hi Graphicafix! I have a question about the Startup & Brand Launch Package.') ?>" target="_blank">
+                                    <img src="https://flagcdn.com/w20/pk.png" width="20" height="14" alt="PK" style="border-radius:2px; object-fit:cover;">
+                                    <span>+92 345 4568986</span>
+                                </a>
+                                <br>
+                                <a href="https://wa.me/447903442499" target="_blank">
+                                    <img src="https://flagcdn.com/w20/gb.png" width="20" height="14" alt="UK" style="border-radius:2px; object-fit:cover;">
+                                    <span>+44 7903 442499</span>
+                                </a>
+                                <br>
+                                <a href="mailto:contact@graphicafix.com" style="margin-top:2px;">
+                                    <i class="fas fa-envelope" style="color:var(--primary); font-size:0.78rem;"></i>
+                                    <span>contact@graphicafix.com</span>
+                                </a>
+                            </div>
                         </div>
-
-                        <a href="https://wa.me/923454568986?text=<?= rawurlencode('Hi Graphicafix! I have a quick question about the Startup & Brand Launch Package.') ?>"
-                           target="_blank" class="onb-wa-direct">
-                            <i class="fab fa-whatsapp"></i>
-                            <span>Prefer WhatsApp? 0345 4568986</span>
-                        </a>
                     </div>
                 </div>
 
-                <!-- Right Simple Onboarding Form or Confirmation -->
+                <!-- Right Main Form Card -->
                 <div class="col-lg-8">
                     <?php if ($submission_success && $submitted_data): ?>
                         <?php
@@ -1354,64 +1553,64 @@ include __DIR__ . '/../templates/header.php';
                         }
                         $wa_url = 'https://wa.me/923454568986?text=' . rawurlencode($wa_msg);
                         ?>
-                        <div class="onb-success-card" data-aos="zoom-in">
-                            <div class="onb-success-icon">
+                        <div class="pkg-success-box" data-aos="zoom-in">
+                            <div class="pkg-success-icon">
                                 <i class="fas fa-check"></i>
                             </div>
-                            <h2 style="font-size:1.8rem; font-weight:800; color:#024442; margin-bottom:8px;">
-                                You're Onboarded, <?= htmlspecialchars($submitted_data['full_name']) ?>!
-                            </h2>
-                            <p style="color:#475569; max-width:500px; margin:0 auto 10px;">
-                                We've received your brief for <strong><?= htmlspecialchars($submitted_data['brand_name']) ?></strong> and reserved your promo inquiry. Our team will reach out within 24 hours.
+                            <h3 style="font-size:1.7rem; font-weight:800; color:var(--primary); margin-bottom:8px;">
+                                Onboarding Received, <?= htmlspecialchars($submitted_data['full_name']) ?>!
+                            </h3>
+                            <p style="color:#666; font-weight:300; max-width:480px; margin:0 auto 10px; line-height:1.65;">
+                                We've logged your brief for <strong style="color:var(--primary); font-weight:600;"><?= htmlspecialchars($submitted_data['brand_name']) ?></strong> and reserved your promo slot. Our team will reach out within 24 hours.
                             </p>
-                            <div class="onb-ref-pill">
-                                Ref ID: <?= htmlspecialchars($submitted_data['reference_id']) ?>
+                            <div class="pkg-ref-badge">
+                                Reference ID: <?= htmlspecialchars($submitted_data['reference_id']) ?>
                             </div>
 
-                            <div class="onb-success-summary">
+                            <div class="pkg-success-list">
                                 <div>
-                                    <span style="color:#64748b;">Package</span>
-                                    <strong style="color:#024442;"><?= htmlspecialchars($package_title) ?></strong>
+                                    <span style="color:#666;">Package</span>
+                                    <strong style="color:var(--primary);"><?= htmlspecialchars($package_title) ?></strong>
                                 </div>
                                 <div>
-                                    <span style="color:#64748b;">Brand Type</span>
+                                    <span style="color:#666;">Brand Stage</span>
                                     <strong><?= htmlspecialchars($wa_stage) ?></strong>
                                 </div>
                                 <div>
-                                    <span style="color:#64748b;">Included</span>
+                                    <span style="color:#666;">Included</span>
                                     <strong style="text-align:right;"><?= htmlspecialchars(implode(', ', $submitted_data['included'])) ?></strong>
                                 </div>
                                 <?php if (!empty($submitted_data['addons'])): ?>
                                 <div>
-                                    <span style="color:#64748b;">Add-Ons</span>
+                                    <span style="color:#666;">Add-Ons</span>
                                     <strong style="text-align:right;"><?= htmlspecialchars(implode(', ', $submitted_data['addons'])) ?></strong>
                                 </div>
                                 <?php endif; ?>
                                 <div>
-                                    <span style="color:#64748b;">Target Timeline</span>
+                                    <span style="color:#666;">Target Timeline</span>
                                     <strong><?= htmlspecialchars($submitted_data['timeline']) ?></strong>
                                 </div>
                             </div>
 
                             <div class="d-flex flex-wrap justify-content-center gap-3">
-                                <a href="<?= htmlspecialchars($wa_url) ?>" target="_blank" class="onb-btn-lime">
+                                <a href="<?= htmlspecialchars($wa_url) ?>" target="_blank" class="pkg-btn-primary">
                                     <i class="fab fa-whatsapp"></i>
                                     <span>Fast-Track on WhatsApp</span>
                                 </a>
-                                <a href="<?= BASE_URL ?>" class="onb-btn-ghost" style="color:#024442 !important; border-color:rgba(2,68,66,0.25); background:#f8fafc;">
+                                <a href="<?= BASE_URL ?>" class="pkg-btn-secondary" style="color:var(--primary) !important; border-color:rgba(2,68,66,0.25);">
                                     <span>Back to Home</span>
                                 </a>
                             </div>
                         </div>
                     <?php else: ?>
-                        <div class="onb-form-card">
-                            <div class="onb-form-header">
-                                <h2>Quick Client Onboarding Form</h2>
-                                <p>Takes less than 2 minutes. Share the essentials and we'll prepare your custom kickoff plan.</p>
+                        <div class="pkg-form-wrapper">
+                            <div class="pkg-form-head">
+                                <h3>Quick Client Onboarding</h3>
+                                <p>Tell us the essentials about your startup or brand — takes under 2 minutes.</p>
                             </div>
 
                             <?php if ($error_msg !== ''): ?>
-                            <div class="onb-alert-error">
+                            <div class="pkg-alert-error">
                                 <i class="fas fa-exclamation-circle"></i>
                                 <span><?= htmlspecialchars($error_msg) ?></span>
                             </div>
@@ -1420,49 +1619,49 @@ include __DIR__ . '/../templates/header.php';
                             <form method="POST" action="#onboard-form" enctype="multipart/form-data" id="startupOnboardForm">
                                 <?= gfx_render_anti_spam_fields('startup_onboard') ?>
 
-                                <!-- Step 1: Brand Stage & Scope -->
-                                <div class="onb-group-label"><span>1</span> Brand Stage &amp; Package Scope</div>
+                                <!-- 01: Brand Stage & Scope -->
+                                <div class="pkg-step-label"><span class="pkg-step-num">01</span> Brand Stage &amp; Package Scope</div>
 
-                                <div class="onb-stage-grid">
-                                    <label class="onb-stage-option">
+                                <div class="pkg-stage-grid">
+                                    <label class="pkg-stage-opt">
                                         <input type="radio" name="brand_stage" value="new_brand" <?= $old['brand_stage'] === 'new_brand' ? 'checked' : '' ?>>
-                                        <div class="onb-stage-box">
+                                        <div class="pkg-stage-box">
                                             <i class="fas fa-seedling"></i>
                                             <div>
                                                 <strong>New Brand / Startup</strong>
-                                                <small>Starting from scratch with a fresh identity</small>
+                                                <small>Starting fresh with a new visual identity</small>
                                             </div>
                                         </div>
                                     </label>
-                                    <label class="onb-stage-option">
+                                    <label class="pkg-stage-opt">
                                         <input type="radio" name="brand_stage" value="rebrand" <?= $old['brand_stage'] === 'rebrand' ? 'checked' : '' ?>>
-                                        <div class="onb-stage-box">
+                                        <div class="pkg-stage-box">
                                             <i class="fas fa-sync-alt"></i>
                                             <div>
                                                 <strong>Rebranding Existing Brand</strong>
-                                                <small>Upgrading our current look &amp; website</small>
+                                                <small>Refreshing our current identity &amp; site</small>
                                             </div>
                                         </div>
                                     </label>
                                 </div>
 
                                 <div class="mb-3">
-                                    <label style="display:block; font-size:0.84rem; font-weight:600; color:#1e293b; margin-bottom:8px;">
-                                        Included Package Deliverables <small style="color:#64748b; font-weight:400;">(all 4 included by default)</small>
+                                    <label style="display:block; font-size:0.84rem; font-weight:600; color:var(--primary); margin-bottom:8px;">
+                                        Included Package Deliverables <small style="color:#777; font-weight:300;">(all 4 included by default)</small>
                                     </label>
-                                    <div class="onb-check-grid">
+                                    <div class="pkg-check-grid">
                                         <?php foreach ($package_pillars as $p): ?>
-                                        <label class="onb-check-card">
+                                        <label class="pkg-check-opt">
                                             <input type="checkbox"
                                                    name="included_items[]"
                                                    value="<?= htmlspecialchars($p['key']) ?>"
                                                    class="onb-included-cb"
                                                    <?= in_array($p['key'], $old['included'], true) ? 'checked' : '' ?>>
-                                            <div class="onb-check-inner">
-                                                <span class="onb-check-box"><i class="fas fa-check"></i></span>
+                                            <div class="pkg-check-box-card">
+                                                <span class="pkg-check-tick"><i class="fas fa-check"></i></span>
                                                 <span>
-                                                    <span class="onb-check-title"><?= htmlspecialchars($p['title']) ?></span>
-                                                    <span class="onb-check-desc"><?= htmlspecialchars($p['badge']) ?></span>
+                                                    <span class="pkg-check-title"><?= htmlspecialchars($p['title']) ?></span>
+                                                    <span class="pkg-check-desc"><?= htmlspecialchars($p['badge']) ?></span>
                                                 </span>
                                             </div>
                                         </label>
@@ -1471,22 +1670,22 @@ include __DIR__ . '/../templates/header.php';
                                 </div>
 
                                 <div class="mb-4">
-                                    <label style="display:block; font-size:0.84rem; font-weight:600; color:#1e293b; margin-bottom:8px;">
-                                        Optional Add-Ons <small style="color:#64748b; font-weight:400;">(select if needed)</small>
+                                    <label style="display:block; font-size:0.84rem; font-weight:600; color:var(--primary); margin-bottom:8px;">
+                                        Optional Add-Ons <small style="color:#777; font-weight:300;">(select if needed)</small>
                                     </label>
-                                    <div class="onb-check-grid">
+                                    <div class="pkg-check-grid">
                                         <?php foreach ($optional_addons as $addon_name => $addon_desc): ?>
-                                        <label class="onb-check-card">
+                                        <label class="pkg-check-opt">
                                             <input type="checkbox"
                                                    name="addon_items[]"
                                                    value="<?= htmlspecialchars($addon_name) ?>"
                                                    class="onb-addon-cb"
                                                    <?= in_array($addon_name, $old['addons'], true) ? 'checked' : '' ?>>
-                                            <div class="onb-check-inner">
-                                                <span class="onb-check-box"><i class="fas fa-check"></i></span>
+                                            <div class="pkg-check-box-card">
+                                                <span class="pkg-check-tick"><i class="fas fa-check"></i></span>
                                                 <span>
-                                                    <span class="onb-check-title"><?= htmlspecialchars($addon_name) ?></span>
-                                                    <span class="onb-check-desc"><?= htmlspecialchars($addon_desc) ?></span>
+                                                    <span class="pkg-check-title"><?= htmlspecialchars($addon_name) ?></span>
+                                                    <span class="pkg-check-desc"><?= htmlspecialchars($addon_desc) ?></span>
                                                 </span>
                                             </div>
                                         </label>
@@ -1494,49 +1693,49 @@ include __DIR__ . '/../templates/header.php';
                                     </div>
                                 </div>
 
-                                <!-- Step 2: Founder & Brand Info -->
-                                <div class="onb-group-label"><span>2</span> Your Contact &amp; Brand Info</div>
+                                <!-- 02: Founder & Brand Info -->
+                                <div class="pkg-step-label"><span class="pkg-step-num">02</span> Your Contact &amp; Brand Info</div>
 
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="full_name">Full Name <span class="req">*</span></label>
-                                        <input type="text" id="full_name" name="full_name" class="onb-input"
+                                        <input type="text" id="full_name" name="full_name" class="pkg-control"
                                                placeholder="e.g. Ali Raza" required value="<?= $old['full_name'] ?>">
                                     </div>
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="brand_name">Startup / Brand Name <span class="req">*</span></label>
-                                        <input type="text" id="brand_name" name="brand_name" class="onb-input"
+                                        <input type="text" id="brand_name" name="brand_name" class="pkg-control"
                                                placeholder="e.g. Nova Studio" required value="<?= $old['brand_name'] ?>">
                                     </div>
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="email">Email Address <span class="req">*</span></label>
-                                        <input type="email" id="email" name="email" class="onb-input"
+                                        <input type="email" id="email" name="email" class="pkg-control"
                                                placeholder="you@yourbrand.com" required value="<?= $old['email'] ?>">
                                     </div>
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="phone">WhatsApp / Phone Number <span class="req">*</span></label>
-                                        <input type="tel" id="phone" name="phone" class="onb-input"
+                                        <input type="tel" id="phone" name="phone" class="pkg-control"
                                                placeholder="+92 3XX XXXXXXX" required value="<?= $old['phone'] ?>">
                                     </div>
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="industry">Industry / Niche</label>
-                                        <input type="text" id="industry" name="industry" class="onb-input"
-                                               placeholder="e.g. Tech SaaS, Fashion, Real Estate, Cafe" value="<?= $old['industry'] ?>">
+                                        <input type="text" id="industry" name="industry" class="pkg-control"
+                                               placeholder="e.g. Tech SaaS, Fashion, Real Estate" value="<?= $old['industry'] ?>">
                                     </div>
-                                    <div class="col-md-6 onb-field">
-                                        <label for="existing_link">Current Website or Social Handle <small style="color:#64748b; font-weight:400;">(optional)</small></label>
-                                        <input type="text" id="existing_link" name="existing_link" class="onb-input"
+                                    <div class="col-md-6 pkg-field">
+                                        <label for="existing_link">Current Website or Social Handle <small style="color:#777; font-weight:300;">(optional)</small></label>
+                                        <input type="text" id="existing_link" name="existing_link" class="pkg-control"
                                                placeholder="e.g. @yourbrand or yourbrand.com" value="<?= $old['existing_link'] ?>">
                                     </div>
                                 </div>
 
-                                <!-- Step 3: Timeline & Quick Brief -->
-                                <div class="onb-group-label"><span>3</span> Timeline &amp; Quick Brief</div>
+                                <!-- 03: Timeline & Quick Brief -->
+                                <div class="pkg-step-label"><span class="pkg-step-num">03</span> Timeline &amp; Quick Brief</div>
 
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="timeline">Target Launch Timeline</label>
-                                        <select id="timeline" name="timeline" class="onb-select">
+                                        <select id="timeline" name="timeline" class="pkg-control">
                                             <?php
                                             $timelines = ['ASAP (Urgent)', '2-4 Weeks', '1-2 Months', 'Flexible'];
                                             foreach ($timelines as $tl):
@@ -1547,9 +1746,9 @@ include __DIR__ . '/../templates/header.php';
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
-                                    <div class="col-md-6 onb-field">
+                                    <div class="col-md-6 pkg-field">
                                         <label for="budget_range">Estimated Budget Range</label>
-                                        <select id="budget_range" name="budget_range" class="onb-select">
+                                        <select id="budget_range" name="budget_range" class="pkg-control">
                                             <?php
                                             $budgets = ["Let's Discuss", 'Under $500 / PKR 150k', '$500 – $1,200 / PKR 150k – 350k', '$1,200 – $2,500', '$2,500+'];
                                             foreach ($budgets as $bg):
@@ -1562,26 +1761,26 @@ include __DIR__ . '/../templates/header.php';
                                     </div>
                                 </div>
 
-                                <div class="onb-field mb-3">
+                                <div class="pkg-field mb-3">
                                     <label for="project_brief">Tell us about your brand &amp; goals <span class="req">*</span></label>
-                                    <textarea id="project_brief" name="project_brief" class="onb-textarea" required
+                                    <textarea id="project_brief" name="project_brief" class="pkg-control" required
                                               placeholder="What does your startup/brand offer, who is your audience, and what would you love to achieve with this package?"><?= $old['project_brief'] ?></textarea>
                                 </div>
 
-                                <div class="onb-field mb-4">
-                                    <label for="brand_file">Existing Logo, Pitch Deck, or Inspiration <small style="color:#64748b; font-weight:400;">(optional)</small></label>
-                                    <input type="file" id="brand_file" name="brand_file" class="onb-input"
+                                <div class="pkg-field mb-4">
+                                    <label for="brand_file">Existing Logo, Pitch Deck, or Inspiration <small style="color:#777; font-weight:300;">(optional)</small></label>
+                                    <input type="file" id="brand_file" name="brand_file" class="pkg-control"
                                            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.zip">
-                                    <div class="onb-file-hint">Optional — PDF, DOC/DOCX, JPG, PNG, WEBP, or ZIP up to 5 MB.</div>
+                                    <div class="pkg-file-note">PDF, DOC/DOCX, JPG, PNG, WEBP, or ZIP up to 5 MB.</div>
                                 </div>
 
-                                <button type="submit" name="submit_onboard" value="1" class="onb-submit-btn">
+                                <button type="submit" name="submit_onboard" value="1" class="pkg-submit-btn">
                                     <span>Submit Onboarding &amp; Reserve Package</span>
-                                    <i class="fas fa-paper-plane"></i>
+                                    <i class="fas fa-arrow-right"></i>
                                 </button>
-                                <p class="text-center mt-3 mb-0" style="font-size:0.78rem; color:#64748b;">
-                                    <i class="fas fa-lock me-1" style="color:#024442;"></i>
-                                    No payment required today &bull; Free 15-min kickoff consultation included.
+                                <p class="text-center mt-3 mb-0" style="font-size:0.78rem; font-weight:300; color:#777;">
+                                    <i class="fas fa-lock me-1" style="color:var(--primary);"></i>
+                                    No payment required today &bull; Free 15-minute kickoff consultation included.
                                 </p>
                             </form>
                         </div>
@@ -1614,10 +1813,10 @@ include __DIR__ . '/../templates/header.php';
         if (sumList) {
             const checkedInc = [...includedCbs].filter(c => c.checked).map(c => c.value);
             if (checkedInc.length === 0) {
-                sumList.innerHTML = '<li><i class="fas fa-info-circle"></i> <span>Select at least one pillar</span></li>';
+                sumList.innerHTML = '<li><i class="fas fa-info-circle"></i><span>Select at least one pillar</span></li>';
             } else {
                 sumList.innerHTML = checkedInc.map(v =>
-                    '<li><i class="fas fa-check-circle"></i> <span>' + escapeHtml(v) + '</span></li>'
+                    '<li><i class="fas fa-check"></i><span>' + escapeHtml(v) + '</span></li>'
                 ).join('');
             }
         }
@@ -1626,7 +1825,7 @@ include __DIR__ . '/../templates/header.php';
             if (checkedAdd.length > 0) {
                 addonsWrap.style.display = 'block';
                 addonsList.innerHTML = checkedAdd.map(v =>
-                    '<li><i class="fas fa-plus-circle"></i> <span>' + escapeHtml(v) + '</span></li>'
+                    '<li><i class="fas fa-plus"></i><span>' + escapeHtml(v) + '</span></li>'
                 ).join('');
             } else {
                 addonsWrap.style.display = 'none';
