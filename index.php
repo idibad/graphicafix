@@ -1117,7 +1117,7 @@ function closePromo() {
 }
 
 .services-clean-header {
-    margin-bottom: 52px;
+    margin-bottom: 50px;
 }
 
 .services-pill-badge {
@@ -1175,428 +1175,114 @@ function closePromo() {
 .services-clean-subtext {
     font-size: clamp(1rem, 1.25vw, 1.14rem);
     color: #64748b;
-    max-width: 580px;
+    max-width: 560px;
     margin: 0 auto;
     line-height: 1.6;
 }
 
-/* ── COLORFUL ACCENT SERVICE CARDS (ICON-FREE EDITORIAL DESIGN) ── */
+/* Clean Minimal Accent Service Cards (Icon-Free) */
 .service-clean-card {
     position: relative;
-    border-radius: 26px;
-    padding: 32px 28px 28px;
+    background: #B6F763;
+    border: 1px solid rgba(2, 68, 66, 0.08);
+    border-radius: 20px;
+    padding: 34px 30px 30px;
     height: 100%;
-    min-height: 330px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     text-align: left;
-    overflow: hidden;
-    isolation: isolate;
-    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-                box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-                border-color 0.3s ease;
-    box-shadow: 0 8px 26px -6px rgba(2, 68, 66, 0.10);
-}
-
-/* Ambient luminous glow overlay */
-.service-clean-card::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* Subtle decorative corner ring for architectural depth */
-.service-clean-card::after {
-    content: '';
-    position: absolute;
-    width: 190px;
-    height: 190px;
-    border-radius: 50%;
-    bottom: -75px;
-    right: -65px;
-    pointer-events: none;
-    z-index: 0;
-    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
+    transition: background-color 0.28s ease,
+                transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 0.28s ease,
+                border-color 0.28s ease;
 }
 
 .service-clean-card:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 24px 48px -12px rgba(2, 68, 66, 0.22);
-}
-
-.service-clean-card:hover::after {
-    transform: scale(1.16);
-}
-
-/* Giant subtle background editorial numeral */
-.service-watermark {
-    position: absolute;
-    right: 20px;
-    bottom: 58px;
-    font-size: 6.2rem;
-    font-weight: 900;
-    line-height: 0.85;
-    letter-spacing: -0.06em;
-    pointer-events: none;
-    user-select: none;
-    z-index: 0;
-    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
-}
-
-.service-clean-card:hover .service-watermark {
-    transform: translateY(-6px) scale(1.04);
-}
-
-/* Card Header Row: Category Pill + Index */
-.service-card-top {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 24px;
-}
-
-.service-card-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-}
-
-.service-card-tag-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
+    background: #024442;
+    border-color: #024442;
+    transform: translateY(-6px);
+    box-shadow: 0 18px 36px -10px rgba(2, 68, 66, 0.22);
 }
 
 .service-card-index {
+    display: block;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.08em;
-    opacity: 0.72;
+    color: rgba(2, 68, 66, 0.55);
+    margin-bottom: 20px;
+    transition: color 0.28s ease;
 }
 
-/* Card Content */
+.service-clean-card:hover .service-card-index {
+    color: rgba(182, 247, 99, 0.72);
+}
+
 .service-card-body {
-    position: relative;
-    z-index: 2;
     display: flex;
     flex-direction: column;
     flex-grow: 1;
 }
 
 .service-card-title {
-    font-size: 1.44rem;
-    font-weight: 850;
-    line-height: 1.22;
-    letter-spacing: -0.03em;
+    font-size: 1.32rem;
+    font-weight: 800;
+    color: #024442;
+    line-height: 1.25;
+    letter-spacing: -0.025em;
     margin: 0 0 12px 0;
+    transition: color 0.28s ease;
+}
+
+.service-clean-card:hover .service-card-title {
+    color: #ffffff;
 }
 
 .service-card-desc {
     font-size: 0.94rem;
-    line-height: 1.62;
-    margin: 0 0 22px 0;
+    color: rgba(2, 68, 66, 0.82);
+    line-height: 1.65;
+    margin: 0 0 28px 0;
     flex-grow: 1;
+    transition: color 0.28s ease;
 }
 
-/* Scannable Deliverable Chips */
-.service-card-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    margin-bottom: 22px;
-}
-
-.service-chip {
-    display: inline-block;
-    padding: 4px 11px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-}
-
-/* Card Footer & Pill CTA */
-.service-card-footer {
-    z-index: 2;
-    padding-top: 18px;
-    border-top: 1px solid transparent;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+.service-clean-card:hover .service-card-desc {
+    color: rgba(255, 255, 255, 0.8);
 }
 
 .service-card-link {
     display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 18px;
-    border-radius: 999px;
-    font-size: 13.5px;
+    gap: 8px;
+    font-size: 14px;
     font-weight: 700;
+    color: #024442 !important;
     text-decoration: none !important;
-    transition: background-color 0.25s ease,
-                box-shadow 0.25s ease,
-                gap 0.25s ease;
+    margin-top: auto;
+    transition: color 0.28s ease, gap 0.25s ease;
 }
 
 .service-card-link::after {
     content: '';
     position: absolute;
     inset: 0;
-    z-index: 3;
 }
 
 .service-card-arrow {
     display: inline-block;
-    font-size: 15px;
-    line-height: 1;
-    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.25s ease;
 }
 
 .service-clean-card:hover .service-card-link {
-    gap: 14px;
+    color: #B6F763 !important;
+    gap: 12px;
 }
 
 .service-clean-card:hover .service-card-arrow {
     transform: translateX(3px);
-}
-
-/* ── CARD COLOR THEMES (BRAND ACCENT + COLORFUL EDITORIAL PALETTE) ── */
-
-/* Theme 1: Signature Electric Lime Accent */
-.service-theme-lime {
-    background: linear-gradient(145deg, #B6F763 0%, #9BEB42 100%);
-    border: 1px solid rgba(2, 68, 66, 0.14);
-}
-.service-theme-lime::before {
-    background: radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.48) 0%, transparent 56%);
-}
-.service-theme-lime::after {
-    border: 1px solid rgba(2, 68, 66, 0.10);
-    background: rgba(255, 255, 255, 0.18);
-}
-.service-theme-lime .service-watermark { color: rgba(2, 68, 66, 0.08); }
-.service-theme-lime .service-card-tag {
-    background: rgba(2, 68, 66, 0.10);
-    color: #024442;
-}
-.service-theme-lime .service-card-tag-dot { background: #024442; }
-.service-theme-lime .service-card-index { color: #024442; }
-.service-theme-lime .service-card-title { color: #024442; }
-.service-theme-lime .service-card-desc { color: rgba(2, 52, 50, 0.86); }
-.service-theme-lime .service-chip {
-    background: rgba(255, 255, 255, 0.50);
-    color: #024442;
-    border: 1px solid rgba(2, 68, 66, 0.10);
-}
-.service-theme-lime .service-card-footer { border-top-color: rgba(2, 68, 66, 0.14); }
-.service-theme-lime .service-card-link {
-    background: #024442;
-    color: #B6F763 !important;
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.18);
-}
-.service-theme-lime:hover .service-card-link {
-    background: #013230;
-}
-
-/* Theme 2: Deep Forest Teal with Electric Lime Glow */
-.service-theme-teal {
-    background: linear-gradient(145deg, #024442 0%, #012B29 100%);
-    border: 1px solid rgba(182, 247, 99, 0.22);
-}
-.service-theme-teal::before {
-    background: radial-gradient(circle at 90% 10%, rgba(182, 247, 99, 0.26) 0%, transparent 58%);
-}
-.service-theme-teal::after {
-    border: 1px solid rgba(182, 247, 99, 0.14);
-    background: rgba(182, 247, 99, 0.06);
-}
-.service-theme-teal .service-watermark { color: rgba(182, 247, 99, 0.09); }
-.service-theme-teal .service-card-tag {
-    background: rgba(182, 247, 99, 0.14);
-    color: #B6F763;
-    border: 1px solid rgba(182, 247, 99, 0.24);
-}
-.service-theme-teal .service-card-tag-dot { background: #B6F763; }
-.service-theme-teal .service-card-index { color: #B6F763; }
-.service-theme-teal .service-card-title { color: #FFFFFF; }
-.service-theme-teal .service-card-desc { color: rgba(232, 250, 247, 0.82); }
-.service-theme-teal .service-chip {
-    background: rgba(255, 255, 255, 0.09);
-    color: #E6FBF6;
-    border: 1px solid rgba(255, 255, 255, 0.13);
-}
-.service-theme-teal .service-card-footer { border-top-color: rgba(255, 255, 255, 0.13); }
-.service-theme-teal .service-card-link {
-    background: #B6F763;
-    color: #024442 !important;
-    box-shadow: 0 4px 16px rgba(182, 247, 99, 0.22);
-}
-.service-theme-teal:hover .service-card-link {
-    background: #c7fb82;
-}
-
-/* Theme 3: Luminous Soft Chartreuse Accent */
-.service-theme-chartreuse {
-    background: linear-gradient(145deg, #E5FCB7 0%, #CAFA7F 100%);
-    border: 1px solid rgba(2, 68, 66, 0.12);
-}
-.service-theme-chartreuse::before {
-    background: radial-gradient(circle at 86% 14%, rgba(255, 255, 255, 0.62) 0%, transparent 56%);
-}
-.service-theme-chartreuse::after {
-    border: 1px solid rgba(2, 68, 66, 0.09);
-    background: rgba(255, 255, 255, 0.26);
-}
-.service-theme-chartreuse .service-watermark { color: rgba(2, 68, 66, 0.075); }
-.service-theme-chartreuse .service-card-tag {
-    background: rgba(2, 68, 66, 0.09);
-    color: #024442;
-}
-.service-theme-chartreuse .service-card-tag-dot { background: #024442; }
-.service-theme-chartreuse .service-card-index { color: #024442; }
-.service-theme-chartreuse .service-card-title { color: #024442; }
-.service-theme-chartreuse .service-card-desc { color: rgba(2, 52, 50, 0.84); }
-.service-theme-chartreuse .service-chip {
-    background: rgba(255, 255, 255, 0.60);
-    color: #024442;
-    border: 1px solid rgba(2, 68, 66, 0.09);
-}
-.service-theme-chartreuse .service-card-footer { border-top-color: rgba(2, 68, 66, 0.13); }
-.service-theme-chartreuse .service-card-link {
-    background: #024442;
-    color: #FFFFFF !important;
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.15);
-}
-.service-theme-chartreuse:hover .service-card-link {
-    background: #035a57;
-}
-
-/* Theme 4: Fresh Botanical Aqua-Mint */
-.service-theme-mint {
-    background: linear-gradient(145deg, #CBF6EA 0%, #99EAD4 100%);
-    border: 1px solid rgba(2, 68, 66, 0.13);
-}
-.service-theme-mint::before {
-    background: radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.56) 0%, transparent 56%);
-}
-.service-theme-mint::after {
-    border: 1px solid rgba(2, 68, 66, 0.10);
-    background: rgba(255, 255, 255, 0.22);
-}
-.service-theme-mint .service-watermark { color: rgba(2, 68, 66, 0.075); }
-.service-theme-mint .service-card-tag {
-    background: rgba(2, 68, 66, 0.10);
-    color: #024442;
-}
-.service-theme-mint .service-card-tag-dot { background: #024442; }
-.service-theme-mint .service-card-index { color: #024442; }
-.service-theme-mint .service-card-title { color: #024442; }
-.service-theme-mint .service-card-desc { color: rgba(2, 52, 50, 0.85); }
-.service-theme-mint .service-chip {
-    background: rgba(255, 255, 255, 0.56);
-    color: #024442;
-    border: 1px solid rgba(2, 68, 66, 0.10);
-}
-.service-theme-mint .service-card-footer { border-top-color: rgba(2, 68, 66, 0.13); }
-.service-theme-mint .service-card-link {
-    background: #024442;
-    color: #B6F763 !important;
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.16);
-}
-.service-theme-mint:hover .service-card-link {
-    background: #013230;
-}
-
-/* Theme 5: Vibrant Lime-Zest Accent */
-.service-theme-zest {
-    background: linear-gradient(145deg, #C6FB72 0%, #B6F763 55%, #9AE940 100%);
-    border: 1px solid rgba(2, 68, 66, 0.14);
-}
-.service-theme-zest::before {
-    background: radial-gradient(circle at 86% 12%, rgba(255, 255, 255, 0.50) 0%, transparent 56%);
-}
-.service-theme-zest::after {
-    border: 1px solid rgba(2, 68, 66, 0.10);
-    background: rgba(255, 255, 255, 0.20);
-}
-.service-theme-zest .service-watermark { color: rgba(2, 68, 66, 0.08); }
-.service-theme-zest .service-card-tag {
-    background: rgba(2, 68, 66, 0.10);
-    color: #024442;
-}
-.service-theme-zest .service-card-tag-dot { background: #024442; }
-.service-theme-zest .service-card-index { color: #024442; }
-.service-theme-zest .service-card-title { color: #024442; }
-.service-theme-zest .service-card-desc { color: rgba(2, 52, 50, 0.86); }
-.service-theme-zest .service-chip {
-    background: rgba(255, 255, 255, 0.52);
-    color: #024442;
-    border: 1px solid rgba(2, 68, 66, 0.10);
-}
-.service-theme-zest .service-card-footer { border-top-color: rgba(2, 68, 66, 0.14); }
-.service-theme-zest .service-card-link {
-    background: #024442;
-    color: #B6F763 !important;
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.18);
-}
-.service-theme-zest:hover .service-card-link {
-    background: #013230;
-}
-
-/* Theme 6: Rich Emerald Teal with Lime Accent Highlights */
-.service-theme-emerald {
-    background: linear-gradient(145deg, #055E5A 0%, #023B39 100%);
-    border: 1px solid rgba(182, 247, 99, 0.24);
-}
-.service-theme-emerald::before {
-    background: radial-gradient(circle at 90% 10%, rgba(182, 247, 99, 0.28) 0%, transparent 58%);
-}
-.service-theme-emerald::after {
-    border: 1px solid rgba(182, 247, 99, 0.15);
-    background: rgba(182, 247, 99, 0.07);
-}
-.service-theme-emerald .service-watermark { color: rgba(182, 247, 99, 0.09); }
-.service-theme-emerald .service-card-tag {
-    background: rgba(182, 247, 99, 0.16);
-    color: #B6F763;
-    border: 1px solid rgba(182, 247, 99, 0.26);
-}
-.service-theme-emerald .service-card-tag-dot { background: #B6F763; }
-.service-theme-emerald .service-card-index { color: #B6F763; }
-.service-theme-emerald .service-card-title { color: #FFFFFF; }
-.service-theme-emerald .service-card-desc { color: rgba(232, 250, 247, 0.84); }
-.service-theme-emerald .service-chip {
-    background: rgba(255, 255, 255, 0.10);
-    color: #E6FBF6;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-}
-.service-theme-emerald .service-card-footer { border-top-color: rgba(255, 255, 255, 0.14); }
-.service-theme-emerald .service-card-link {
-    background: #B6F763;
-    color: #024442 !important;
-    box-shadow: 0 4px 16px rgba(182, 247, 99, 0.22);
-}
-.service-theme-emerald:hover .service-card-link {
-    background: #c7fb82;
 }
 
 /* Explore all services button */
@@ -1634,9 +1320,9 @@ function closePromo() {
 
 @media (prefers-reduced-motion: reduce) {
     .service-clean-card,
-    .service-clean-card::before,
-    .service-clean-card::after,
-    .service-watermark,
+    .service-card-index,
+    .service-card-title,
+    .service-card-desc,
     .service-card-link,
     .service-card-arrow {
         transition: none !important;
@@ -1651,15 +1337,11 @@ function closePromo() {
         padding: 65px 0 60px;
     }
     .service-clean-card {
-        padding: 26px 22px 24px;
-        min-height: 290px;
-        border-radius: 22px;
+        padding: 28px 22px 26px;
+        border-radius: 18px;
     }
     .service-card-title {
-        font-size: 1.3rem;
-    }
-    .service-watermark {
-        font-size: 4.8rem;
+        font-size: 1.22rem;
     }
 }
 </style>
@@ -1676,29 +1358,15 @@ function closePromo() {
             <p class="services-clean-subtext">Complete digital solutions for modern businesses — from branding and custom websites to scalable software, performance marketing, and AI automation.</p>
         </div>
 
-        <!-- Colorful Accent Service Cards Grid (Icon-Free Editorial Layout) -->
+        <!-- Clean Accent Service Cards Grid (Icon-Free) -->
         <div class="row g-4" data-aos="fade-up">
             <!-- Card 1: Branding & Creative Design -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-lime">
-                    <span class="service-watermark" aria-hidden="true">01</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Brand Studio
-                        </span>
-                        <span class="service-card-index">01</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">01</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">Branding &amp; Creative Design</h3>
                         <p class="service-card-desc">Bespoke brand strategy, visual identities, logos, style guidelines, and marketing collaterals that distinguish your business.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">Visual Identity</span>
-                            <span class="service-chip">Logo Systems</span>
-                            <span class="service-chip">Brand Guidelines</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#branding-creative-design" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
@@ -1709,25 +1377,11 @@ function closePromo() {
 
             <!-- Card 2: Website Design & Development -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-teal">
-                    <span class="service-watermark" aria-hidden="true">02</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Web Engineering
-                        </span>
-                        <span class="service-card-index">02</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">02</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">Website Design &amp; Development</h3>
                         <p class="service-card-desc">High-speed, conversion-focused, and SEO-optimized responsive websites built on modern architectures that drive sustainable growth.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">UI/UX Design</span>
-                            <span class="service-chip">Responsive Web</span>
-                            <span class="service-chip">SEO Architecture</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#website-design-development" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
@@ -1738,25 +1392,11 @@ function closePromo() {
 
             <!-- Card 3: Custom Software & SaaS Development -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-chartreuse">
-                    <span class="service-watermark" aria-hidden="true">03</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Product &amp; Cloud
-                        </span>
-                        <span class="service-card-index">03</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">03</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">Custom Software &amp; SaaS</h3>
                         <p class="service-card-desc">End-to-end custom software development, cloud web applications, CRM/ERP platforms, and scalable multi-tenant SaaS products.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">SaaS Platforms</span>
-                            <span class="service-chip">CRM / ERP</span>
-                            <span class="service-chip">Cloud Apps</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#custom-software-saas" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
@@ -1767,25 +1407,11 @@ function closePromo() {
 
             <!-- Card 4: Digital Marketing & Content -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-mint">
-                    <span class="service-watermark" aria-hidden="true">04</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Growth Engine
-                        </span>
-                        <span class="service-card-index">04</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">04</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">Digital Marketing &amp; Content</h3>
                         <p class="service-card-desc">Targeted search engine optimization (SEO), paid ads, brand storytelling, and strategic content pipelines that convert prospects into clients.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">SEO &amp; Search</span>
-                            <span class="service-chip">Paid Media</span>
-                            <span class="service-chip">Content Strategy</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#digital-marketing-growth" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
@@ -1796,25 +1422,11 @@ function closePromo() {
 
             <!-- Card 5: AI & Business Automation -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-zest">
-                    <span class="service-watermark" aria-hidden="true">05</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Intelligent Ops
-                        </span>
-                        <span class="service-card-index">05</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">05</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">AI &amp; Business Automation</h3>
                         <p class="service-card-desc">Custom AI assistants, intelligent workflow automations, API integrations, and operational tools that streamline work and eliminate bottlenecks.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">AI Assistants</span>
-                            <span class="service-chip">Workflows</span>
-                            <span class="service-chip">API Integrations</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#ai-business-automation" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
@@ -1825,25 +1437,11 @@ function closePromo() {
 
             <!-- Card 6: Mobile App Development -->
             <div class="col-lg-4 col-md-6">
-                <article class="service-clean-card service-theme-emerald">
-                    <span class="service-watermark" aria-hidden="true">06</span>
-                    <div class="service-card-top">
-                        <span class="service-card-tag">
-                            <span class="service-card-tag-dot"></span>
-                            Mobile Craft
-                        </span>
-                        <span class="service-card-index">06</span>
-                    </div>
+                <article class="service-clean-card">
+                    <span class="service-card-index">06</span>
                     <div class="service-card-body">
                         <h3 class="service-card-title">Mobile App Development</h3>
                         <p class="service-card-desc">Intuitive, cross-platform and native iOS and Android applications engineered for fluid user journeys and high customer retention.</p>
-                        <div class="service-card-chips">
-                            <span class="service-chip">iOS &amp; Android</span>
-                            <span class="service-chip">Cross-Platform</span>
-                            <span class="service-chip">Product UX</span>
-                        </div>
-                    </div>
-                    <div class="service-card-footer">
                         <a href="<?= BASE_URL ?>services#mobile-app-development" class="service-card-link">
                             <span>Explore Service</span>
                             <span class="service-card-arrow" aria-hidden="true">&rarr;</span>
