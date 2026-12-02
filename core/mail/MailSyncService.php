@@ -699,9 +699,18 @@ class MailSyncService {
         }
         try {
             ensure_mail_schema($conn);
-            $res = @$conn->query("SELECT * FROM mail_accounts WHERE is_system_sender = 1 AND is_active = 1 LIMIT 1");
+            $res = @$conn->query("
+                SELECT * FROM mail_accounts
+                WHERE is_active = 1 AND smtp_host <> '' AND password_enc <> ''
+                ORDER BY
+                    is_system_sender DESC,
+                    (account_type = 'shared') DESC,
+                    (LOWER(email_address) IN ('admin@graphicafix.com', 'info@graphicafix.com', 'contact@graphicafix.com', 'hr@graphicafix.com')) DESC,
+                    id ASC
+                LIMIT 1
+            ");
             if (!$res || $res->num_rows === 0) {
-                return null; // Not configured -> caller falls back to @mail()
+                return null; // No active SMTP account -> caller falls back to @mail()
             }
             $account = $res->fetch_assoc();
             $smtp = self::makeSmtpClient($account);

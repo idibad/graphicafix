@@ -66,7 +66,7 @@ if (!function_exists('sendNotificationEmail')) {
                 $to,
                 $subject,
                 $fullHtml,
-                'info@graphicafix.com',
+                null,
                 'Graphicafix Notifications'
             );
             if ($smtpResult !== null) {
@@ -296,9 +296,12 @@ if (!function_exists('notifyBulkTasksAssigned')) {
         }
         if ($ins_n) $ins_n->close();
 
-        if (!$send_emails || empty($by_user)) return true;
+        if (!$send_emails || empty($by_user)) {
+            return ['notified_users' => count($by_user), 'emails_sent' => 0, 'emails_failed' => 0];
+        }
 
-        $sent_any = false;
+        $emails_sent = 0;
+        $emails_failed = 0;
         foreach ($by_user as $uid => $info) {
             $m_email = $info['email'];
             if (empty($m_email) || !filter_var($m_email, FILTER_VALIDATE_EMAIL)) continue;
@@ -351,10 +354,12 @@ if (!function_exists('notifyBulkTasksAssigned')) {
             </table>";
 
             if (sendNotificationEmail($m_email, $subject, $heading, $body, $ctaText, $ctaUrl)) {
-                $sent_any = true;
+                $emails_sent++;
+            } else {
+                $emails_failed++;
             }
         }
-        return $sent_any;
+        return ['notified_users' => count($by_user), 'emails_sent' => $emails_sent, 'emails_failed' => $emails_failed];
     }
 }
 

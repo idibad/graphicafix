@@ -613,26 +613,40 @@ if ($action === 'create_task') {
         @logActivity($conn, 'bulk_import_csv', "Imported {$created_count} task(s) from CSV ({$orig_filename})", 'task', $created_ids[0]);
     }
 
+    $mail_stats = ['notified_users' => 0, 'emails_sent' => 0, 'emails_failed' => 0];
     if (file_exists(__DIR__ . '/../core/notification_mailer.php')) {
         require_once __DIR__ . '/../core/notification_mailer.php';
         if (function_exists('notifyBulkTasksAssigned')) {
             try {
-                notifyBulkTasksAssigned($conn, $created_ids, $user_id, $send_emails);
+                $res_mail = notifyBulkTasksAssigned($conn, $created_ids, $user_id, $send_emails);
+                if (is_array($res_mail)) {
+                    $mail_stats = $res_mail;
+                }
             } catch (Throwable $e) {
                 error_log('notifyBulkTasksAssigned error: ' . $e->getMessage());
             }
         }
     }
 
+    $email_suffix = '';
+    if ($send_emails && $mail_stats['emails_sent'] > 0) {
+        $email_suffix = " · {$mail_stats['emails_sent']} email digest(s) sent";
+    } elseif ($send_emails && $mail_stats['emails_failed'] > 0) {
+        $email_suffix = " · {$mail_stats['emails_failed']} email(s) failed (check Mailbox Settings)";
+    }
+
     $msg = "{$created_count} " . ($created_count === 1 ? 'task' : 'tasks') . ' imported from CSV successfully'
         . ($group_count > 0 ? " ({$group_count} grouped)" : '')
-        . ($skipped_count > 0 ? " · {$skipped_count} blank/invalid row(s) skipped" : '') . '!';
+        . ($skipped_count > 0 ? " · {$skipped_count} blank/invalid row(s) skipped" : '')
+        . $email_suffix . '!';
 
     echo json_encode([
         'success'       => true,
         'created_count' => $created_count,
         'skipped_count' => $skipped_count,
         'group_count'   => $group_count,
+        'emails_sent'   => $mail_stats['emails_sent'],
+        'emails_failed' => $mail_stats['emails_failed'],
         'task_ids'      => $created_ids,
         'message'       => $msg
     ]);
