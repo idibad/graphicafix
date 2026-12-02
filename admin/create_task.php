@@ -115,17 +115,48 @@ $projects = [];
 $p_res = $conn->query("SELECT id, project_name FROM projects ORDER BY project_name ASC");
 if ($p_res) while ($p = $p_res->fetch_assoc()) $projects[] = $p;
 
-$page_title = $is_edit ? 'Edit Task' : 'Create New Task';
+$is_bulk_mode = !$is_edit && (strtolower($_GET['mode'] ?? '') === 'bulk');
+$page_title   = $is_edit ? 'Edit Task' : ($is_bulk_mode ? 'Bulk Add Tasks' : 'Create New Task');
 ?>
 
 <div class="height-100">
 <div class="page-header">
     <div>
-        <h1><i class="fas <?= $is_edit ? 'fa-edit' : 'fa-plus-circle' ?>" style="font-size:22px; margin-right:6px;"></i> <?= $page_title ?></h1>
-        <p><?= $is_edit ? 'Update task details or manage assigned team members' : 'Assign to one member or select multiple members to create a Grouped Task' ?></p>
+        <h1><i class="fas <?= $is_edit ? 'fa-edit' : ($is_bulk_mode ? 'fa-layer-group' : 'fa-plus-circle') ?>" style="font-size:22px; margin-right:6px;"></i> <?= $page_title ?></h1>
+        <p><?= $is_edit
+            ? 'Update task details or manage assigned team members'
+            : ($is_bulk_mode
+                ? 'Add multiple individual or grouped tasks at once using the row builder or quick paste'
+                : 'Assign to one member or select multiple members to create a Grouped Task') ?></p>
     </div>
-    <a href="tasks.php" class="btn btn-secondary">← Back to Tasks</a>
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <?php if (!$is_edit): ?>
+        <div class="ct-mode-switch">
+            <a href="create_task.php" class="ct-mode-btn <?= !$is_bulk_mode ? 'active' : '' ?>">
+                <i class="fas fa-plus-circle"></i> Single Task
+            </a>
+            <a href="create_task.php?mode=bulk" class="ct-mode-btn <?= $is_bulk_mode ? 'active' : '' ?>">
+                <i class="fas fa-layer-group"></i> Bulk Add
+            </a>
+        </div>
+        <?php endif; ?>
+        <a href="tasks.php" class="btn btn-secondary">← Back to Tasks</a>
+    </div>
 </div>
+
+<?php if ($is_bulk_mode): ?>
+    <?php
+    $bulk_tasks_config = [
+        'mode'                => 'inline',
+        'users'               => $users,
+        'projects'            => $projects,
+        'current_user_id'     => $user_id,
+        'can_complete_task'   => function_exists('canUserCompleteTask') ? canUserCompleteTask($user_role) : false,
+        'redirect_on_success' => 'tasks.php'
+    ];
+    include __DIR__ . '/_bulk_tasks_ui.php';
+    ?>
+<?php else: ?>
 
 <?php if (!empty($errors)): ?>
 <div class="alert-box error">
@@ -251,8 +282,14 @@ $page_title = $is_edit ? 'Edit Task' : 'Create New Task';
 
 </form>
 </div>
+<?php endif; ?>
 
 <style>
+.ct-mode-switch{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:3px;border:1px solid #e2e8f0;}
+.ct-mode-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:8px;font-size:12.5px;font-weight:700;color:#64748b;text-decoration:none;transition:all .15s;}
+.ct-mode-btn:hover{color:#0f172a;}
+.ct-mode-btn.active{background:#024442;color:#fff !important;box-shadow:0 1px 3px rgba(2,68,66,.2);}
+.ct-mode-btn.active i{color:#fff !important;}
 .page-header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:22px;}
 .page-header h1{margin:0 0 4px;font-size:22px;font-weight:800;color:#0f172a;}
 .page-header p{margin:0;color:#64748b;font-size:13.5px;}
@@ -301,6 +338,7 @@ function syncCtMemberUI() {
     const pillsWrap = document.getElementById('ctSelectedPills');
     const badge     = document.getElementById('ctGroupBadge');
     const cntEl     = document.getElementById('ctGroupCount');
+    if (!pillsWrap || !badge || !cntEl) return;
     const items     = document.querySelectorAll('#ctMemberGrid .ct-member-item');
     const selected  = [];
 

@@ -7,6 +7,9 @@ if (session_status() === PHP_SESSION_NONE) session_start();
 header('Content-Type: application/json');
 require_once __DIR__ . '/../core/config.php';
 require_once __DIR__ . '/../core/task_delay_helper.php';
+if (file_exists(__DIR__ . '/../core/activity_logger.php')) {
+    require_once __DIR__ . '/../core/activity_logger.php';
+}
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 $user_id   = intval($_SESSION['user_id'] ?? 0);
@@ -86,6 +89,162 @@ if ($action === 'create_task') {
     } else {
         echo json_encode(['success' => false, 'message' => $conn->error]);
     }
+    exit;
+
+} elseif ($action === 'bulk_create_tasks') {
+    if (!canUserCreateTask($user_role)) {
+        echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, and Project Managers can create tasks.']);
+        exit;
+    }
+
+    $raw_json = $_POST['tasks_json'] ?? '';
+    $tasks_payload = json_decode($raw_json, true);
+    if (!is_array($tasks_payload) || empty($tasks_payload)) {
+        echo json_encode(['success' => false, 'message' => 'Please provide at least one task to create.']);
+        exit;
+    }
+
+    if (count($tasks_payload) > 100) {
+        echo json_encode(['success' => false, 'message' => 'Maximum 100 tasks can be added in a single bulk batch.']);
+        exit;
+    }
+
+    $send_emails = !isset($_POST['send_emails']) || intval($_POST['send_emails']) === 1;
+    $allowed_status   = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
+    $allowed_priority = ['Low', 'Medium', 'High'];
+    $can_complete     = function_exists('canUserCompleteTask') ? canUserCompleteTask($user_role) : false;
+    $default_due      = date('Y-m-d', strtotime('+3 days'));
+
+    // Pre-validate & normalize rows
+    $clean_rows = [];
+    foreach ($tasks_payload as $idx => $item) {
+        if (!is_array($item)) continue;
+        $title = trim((string)($item['title'] ?? ''));
+        if ($title === '') continue;
+
+        $description     = trim((string)($item['description'] ?? ''));
+        $priority        = trim((string)($item['priority'] ?? 'Medium'));
+        if (!in_array($priority, $allowed_priority, true)) $priority = 'Medium';
+
+        $status          = trim((string)($item['status'] ?? 'Pending'));
+        if (!in_array($status, $allowed_status, true)) $status = 'Pending';
+        if ($status === 'Completed' && !$can_complete) $status = 'In Review';
+
+        $stage           = trim((string)($item['stage'] ?? 'Brief')) ?: 'Brief';
+        $due_raw         = trim((string)($item['due_date'] ?? ''));
+        $due_date        = ($due_raw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $due_raw)) ? $due_raw : $default_due;
+
+        $assignee_ids    = parseAssigneeIdsInput($item['assignees'] ?? null, intval($item['assigned_to'] ?? 0) ?: $user_id);
+        $assigned_to     = !empty($assignee_ids) ? $assignee_ids[0] : $user_id;
+
+        $project_id      = intval($item['project_id'] ?? 0) ?: null;
+        $milestone_id    = intval($item['milestone_id'] ?? 0) ?: null;
+        $task_type       = trim((string)($item['task_type'] ?? 'Design')) ?: 'Design';
+        $estimated_hours = max(0, floatval($item['estimated_hours'] ?? 0));
+        $logged_hours    = max(0, floatval($item['logged_hours'] ?? 0));
+
+        $clean_rows[] = [
+            'title'           => $title,
+            'description'     => $description,
+            'priority'        => $priority,
+            'status'          => $status,
+            'stage'           => $stage,
+            'due_date'        => $due_date,
+            'assignee_ids'    => $assignee_ids,
+            'assigned_to'     => $assigned_to,
+            'project_id'      => $project_id,
+            'milestone_id'    => $milestone_id,
+            'task_type'       => $task_type,
+            'estimated_hours' => $estimated_hours,
+            'logged_hours'    => $logged_hours
+        ];
+    }
+
+    if (empty($clean_rows)) {
+        echo json_encode(['success' => false, 'message' => 'No valid tasks with a title were found.']);
+        exit;
+    }
+
+    $created_ids = [];
+    $group_count = 0;
+
+    if (function_exists('ensureTaskUserSchema')) {
+        ensureTaskUserSchema($conn);
+    }
+
+    $conn->begin_transaction();
+    try {
+        $stmt = $conn->prepare("INSERT INTO tasks (title, description, priority, status, stage, due_date, assigned_to, project_id, milestone_id, task_type, estimated_hours, logged_hours, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
+        if (!$stmt) {
+            throw new Exception('Failed to prepare bulk task insert: ' . $conn->error);
+        }
+
+        foreach ($clean_rows as $r) {
+            $stmt->bind_param(
+                "ssssssiiisddi",
+                $r['title'],
+                $r['description'],
+                $r['priority'],
+                $r['status'],
+                $r['stage'],
+                $r['due_date'],
+                $r['assigned_to'],
+                $r['project_id'],
+                $r['milestone_id'],
+                $r['task_type'],
+                $r['estimated_hours'],
+                $r['logged_hours'],
+                $user_id
+            );
+            if (!$stmt->execute()) {
+                throw new Exception('Insert failed on task "' . $r['title'] . '": ' . $stmt->error);
+            }
+            $new_id = $conn->insert_id;
+            $created_ids[] = $new_id;
+
+            $sync_res = syncTaskAssignees($conn, $new_id, $r['assignee_ids'], $user_id);
+            if (!empty($sync_res['is_group'])) $group_count++;
+
+            if ($r['status'] !== 'Pending' && function_exists('recordTaskStatusTimestamp')) {
+                recordTaskStatusTimestamp($conn, $new_id, $r['status']);
+            }
+        }
+        $stmt->close();
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        exit;
+    }
+
+    $created_count = count($created_ids);
+    if (function_exists('logActivity')) {
+        $summary_titles = array_slice(array_column($clean_rows, 'title'), 0, 3);
+        $extra_txt = $created_count > 3 ? (' +' . ($created_count - 3) . ' more') : '';
+        @logActivity($conn, 'bulk_create_tasks', "Bulk created {$created_count} task(s): " . implode(', ', $summary_titles) . $extra_txt, 'task', $created_ids[0]);
+    }
+
+    if (file_exists(__DIR__ . '/../core/notification_mailer.php')) {
+        require_once __DIR__ . '/../core/notification_mailer.php';
+        if (function_exists('notifyBulkTasksAssigned')) {
+            try {
+                notifyBulkTasksAssigned($conn, $created_ids, $user_id, $send_emails);
+            } catch (Throwable $e) {
+                error_log('notifyBulkTasksAssigned error: ' . $e->getMessage());
+            }
+        }
+    }
+
+    $msg = $created_count === 1
+        ? '1 task created successfully!'
+        : "{$created_count} tasks created successfully" . ($group_count > 0 ? " ({$group_count} grouped)" : '') . '!';
+
+    echo json_encode([
+        'success'       => true,
+        'created_count' => $created_count,
+        'task_ids'      => $created_ids,
+        'message'       => $msg
+    ]);
     exit;
 
 } elseif ($action === 'edit_task') {

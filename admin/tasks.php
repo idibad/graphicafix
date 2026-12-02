@@ -477,6 +477,11 @@ function getUserInitials($name) {
             </div>
 
             <?php if ($can_create_task): ?>
+            <!-- Bulk Add Tasks button -->
+            <button type="button" class="btn-ctrl-action" onclick="openBulkTasksModal('Pending')" title="Create multiple tasks at once">
+                <i class="fas fa-layer-group"></i>
+                <span>Bulk Add</span>
+            </button>
             <!-- Primary Add Task button -->
             <button type="button" class="btn-primary-add" onclick="openAddTaskModal('Pending')">
                 <i class="fas fa-plus"></i>
@@ -577,6 +582,7 @@ function getUserInitials($name) {
                                 <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
                                     <?php if ($can_create_task): ?>
                                     <li><a class="dropdown-item" href="javascript:void(0)" onclick="openAddTaskModal('<?= $status_key ?>')">+ Add Task</a></li>
+                                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="openBulkTasksModal('<?= $status_key ?>')"><i class="fas fa-layer-group me-1 text-muted"></i> Bulk Add Here</a></li>
                                     <?php endif; ?>
                                     <li><a class="dropdown-item" href="javascript:void(0)" onclick="filterByColumnStatus('<?= $status_key ?>')">Focus this column</a></li>
                                 </ul>
@@ -1092,6 +1098,19 @@ function getUserInitials($name) {
 
 <!-- Toast Container -->
 <div id="toastContainer" class="workspace-toast-shelf"></div>
+
+<?php if ($can_create_task): ?>
+<?php
+$bulk_tasks_config = [
+    'mode'              => 'modal',
+    'users'             => $users_list,
+    'projects'          => $projects_list,
+    'current_user_id'   => $user_id,
+    'can_complete_task' => $can_complete_task
+];
+include __DIR__ . '/_bulk_tasks_ui.php';
+?>
+<?php endif; ?>
 
 <!-- Workspace & Kanban styles loaded in <head> via assets/css/tasks_workspace.css -->
 
