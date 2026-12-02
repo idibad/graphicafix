@@ -48,7 +48,7 @@ $can_edit = (in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manag
 
 // Active staff for task assignments
 $active_users_stmt = $conn->prepare("
-    SELECT user_id, name, role
+    SELECT user_id, name, username, role
     FROM users
     WHERE (status = 'active' OR status IS NULL OR status = '')
       AND role NOT IN ('client', 'client_sub', 'student')

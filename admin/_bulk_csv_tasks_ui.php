@@ -35,9 +35,10 @@ foreach ($csv_users as $u) {
     $uid = intval($u['id'] ?? $u['user_id'] ?? 0);
     if ($uid <= 0) continue;
     $csv_users_norm[] = [
-        'id'   => $uid,
-        'name' => (string)($u['name'] ?? ('User #' . $uid)),
-        'role' => ucfirst((string)($u['role'] ?? 'Staff'))
+        'id'       => $uid,
+        'name'     => (string)($u['name'] ?? ('User #' . $uid)),
+        'username' => trim((string)($u['username'] ?? '')),
+        'role'     => ucfirst((string)($u['role'] ?? 'Staff'))
     ];
 }
 
@@ -129,7 +130,7 @@ $csv_js_config = [
             <code><?= $csv_locked_project_id > 0 ? 'milestone' : 'project' ?></code>,
             <code>assignees</code>, <code>priority</code>, <code>status</code>, <code>due_date</code>, <code>estimated_hours</code>
             <div style="margin-top:4px;font-size:12px;color:#475569;">
-                Match assignees by <strong>email</strong>, <strong>full name</strong>, or <strong>user ID</strong>. Separate multiple members with <code>;</code> to create a Grouped Task. Up to 500 tasks per CSV.
+                Validate assignees by <strong>username</strong> (e.g. <code>ali</code> or <code>@ali</code>; separate multiple with <code>;</code> for a Grouped Task). Blank cells use the Default Assignee; invalid usernames are flagged and skipped. Up to 500 tasks per CSV.
             </div>
         </div>
         <a href="<?= htmlspecialchars($csv_template_url) ?>" class="csv-tpl-btn" download>
@@ -177,7 +178,7 @@ $csv_js_config = [
                 <select id="csvDefAssignee" class="csv-ctrl" onchange="BulkCsvTasks.repreview()">
                     <?php foreach ($csv_users_norm as $u): ?>
                     <option value="<?= intval($u['id']) ?>" <?= intval($u['id']) === $csv_current_user_id ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($u['name']) ?>
+                        <?= htmlspecialchars($u['name'] . ($u['username'] !== '' ? ' (@' . $u['username'] . ')' : '')) ?>
                     </option>
                     <?php endforeach; ?>
                 </select>

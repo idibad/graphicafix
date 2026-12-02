@@ -107,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ── Users & Projects for assignment ───────────────────────────────────────────
-$users_result = $conn->query("SELECT user_id AS id, name, role, department FROM users WHERE (status = 'active' OR status IS NULL) AND role != 'student' AND role NOT IN ('client', 'client_sub') ORDER BY name");
+$users_result = $conn->query("SELECT user_id AS id, name, username, role, department FROM users WHERE (status = 'active' OR status IS NULL) AND role != 'student' AND role NOT IN ('client', 'client_sub') ORDER BY name");
 $users = [];
 while ($u = $users_result->fetch_assoc()) $users[] = $u;
 

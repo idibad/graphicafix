@@ -293,7 +293,7 @@ foreach ($raw_tasks as $task) {
 }
 
 // â”€â”€ Users list for assignment and filtering â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-$users_result = $conn->query("SELECT user_id AS id, name, role FROM users WHERE (status='active' OR status IS NULL) AND role != 'student' AND role NOT IN ('client', 'client_sub') ORDER BY name");
+$users_result = $conn->query("SELECT user_id AS id, name, username, role FROM users WHERE (status='active' OR status IS NULL) AND role != 'student' AND role NOT IN ('client', 'client_sub') ORDER BY name");
 $users_list = [];
 while ($u = $users_result->fetch_assoc()) {
     $users_list[] = $u;

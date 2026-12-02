@@ -26,13 +26,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && !empty($_GET['download_csv_t
     }
 
     $tpl_project_id = intval($_GET['project_id'] ?? 0);
-    $sample_assignee = 'team@graphicafix.com';
+    $sample_assignee = 'username';
     $sample_assignee2 = '';
-    $u_q = @$conn->query("SELECT name, email FROM users WHERE (status='active' OR status IS NULL) AND role NOT IN ('student','client','client_sub') ORDER BY user_id ASC LIMIT 2");
+    $u_q = @$conn->query("SELECT username, name, email FROM users WHERE (status='active' OR status IS NULL) AND role NOT IN ('student','client','client_sub') ORDER BY user_id ASC LIMIT 2");
     if ($u_q) {
         $idx_u = 0;
         while ($ur = $u_q->fetch_assoc()) {
-            $val = !empty($ur['email']) ? $ur['email'] : $ur['name'];
+            $val = !empty($ur['username']) ? $ur['username'] : (!empty($ur['email']) ? $ur['email'] : $ur['name']);
             if ($idx_u === 0 && !empty($val)) $sample_assignee = $val;
             if ($idx_u === 1 && !empty($val)) $sample_assignee2 = $val;
             $idx_u++;
@@ -194,16 +194,19 @@ if ($action === 'create_task') {
     }
 
     // Load lookup maps for users, projects, milestones
-    $users_by_id    = [];
-    $users_by_email = [];
-    $users_by_name  = [];
-    $u_res = @$conn->query("SELECT user_id, name, email FROM users WHERE (status='active' OR status IS NULL) AND role NOT IN ('student','client','client_sub')");
+    $users_by_id       = [];
+    $users_by_username = [];
+    $users_by_email    = [];
+    $users_by_name     = [];
+    $u_res = @$conn->query("SELECT user_id, name, username, email FROM users WHERE (status='active' OR status IS NULL) AND role NOT IN ('student','client','client_sub')");
     if ($u_res) {
         while ($u = $u_res->fetch_assoc()) {
             $uid = intval($u['user_id']);
             $nm  = trim((string)($u['name'] ?? ''));
+            $un  = strtolower(trim((string)($u['username'] ?? '')));
             $em  = strtolower(trim((string)($u['email'] ?? '')));
-            $users_by_id[$uid] = ['id' => $uid, 'name' => $nm, 'email' => $em];
+            $users_by_id[$uid] = ['id' => $uid, 'name' => $nm, 'username' => trim((string)($u['username'] ?? '')), 'email' => $em];
+            if ($un !== '') $users_by_username[$un] = $uid;
             if ($em !== '') $users_by_email[$em] = $uid;
             if ($nm !== '') $users_by_name[strtolower($nm)] = $uid;
         }
@@ -274,7 +277,7 @@ if ($action === 'create_task') {
         'task_type'       => ['tasktype', 'category', 'tag', 'type'],
         'project'         => ['project', 'projectname', 'projectid'],
         'milestone'       => ['milestone', 'milestonename', 'milestoneid', 'phase'],
-        'assignees'       => ['assignees', 'assignee', 'assignedto', 'member', 'members', 'owner', 'staff'],
+        'assignees'       => ['assignees', 'assignee', 'assignedto', 'username', 'usernames', 'assigneeusername', 'member', 'members', 'owner', 'staff'],
         'priority'        => ['priority', 'prio'],
         'status'          => ['status', 'column', 'state'],
         'due_date'        => ['duedate', 'due', 'deadline', 'date'],
@@ -404,38 +407,43 @@ if ($action === 'create_task') {
             }
         }
 
-        // Resolve Assignees (supports single or multiple separated by ; , |)
+        // Resolve Assignees (primary: username / @username; fallbacks: email, user_id, exact name)
         $assignee_ids = [];
+        $invalid_assignees = [];
         $raw_assignees = $getVal('assignees');
         if ($raw_assignees !== '') {
             $tokens = preg_split('/[;,|]+/', $raw_assignees);
             foreach ($tokens as $tok) {
                 $tok = trim($tok);
                 if ($tok === '') continue;
-                $tok_l = strtolower($tok);
+                $tok_clean = ltrim($tok, '@');
+                $tok_l = strtolower($tok_clean);
                 $matched_uid = 0;
-                if (ctype_digit($tok) && isset($users_by_id[intval($tok)])) {
-                    $matched_uid = intval($tok);
-                } elseif (isset($users_by_email[$tok_l])) {
+                if ($tok_l !== '' && isset($users_by_username[$tok_l])) {
+                    $matched_uid = $users_by_username[$tok_l];
+                } elseif ($tok_l !== '' && isset($users_by_email[$tok_l])) {
                     $matched_uid = $users_by_email[$tok_l];
-                } elseif (isset($users_by_name[$tok_l])) {
+                } elseif (ctype_digit($tok_clean) && isset($users_by_id[intval($tok_clean)])) {
+                    $matched_uid = intval($tok_clean);
+                } elseif ($tok_l !== '' && isset($users_by_name[$tok_l])) {
                     $matched_uid = $users_by_name[$tok_l];
-                } else {
-                    // Unique partial name match fallback
-                    $partials = [];
-                    foreach ($users_by_name as $uname => $u_id_val) {
-                        if (strpos($uname, $tok_l) !== false) $partials[] = $u_id_val;
-                    }
-                    if (count($partials) === 1) {
-                        $matched_uid = $partials[0];
-                    }
                 }
                 if ($matched_uid > 0) {
                     if (!in_array($matched_uid, $assignee_ids, true)) $assignee_ids[] = $matched_uid;
                 } else {
-                    $row_warnings[] = "Assignee '{$tok}' not found";
+                    $invalid_assignees[] = $tok;
                 }
             }
+        }
+        if (!empty($invalid_assignees)) {
+            $skipped_count++;
+            $preview_rows[] = [
+                'row_num'  => $line_num,
+                'status'   => 'error',
+                'title'    => $title,
+                'message'  => 'Invalid assignee username(s): ' . implode(', ', $invalid_assignees) . ' — use a valid active team @username.'
+            ];
+            continue;
         }
         if (empty($assignee_ids)) {
             $assignee_ids = [$default_assignee];
@@ -475,7 +483,9 @@ if ($action === 'create_task') {
         $estimated_hours = ($raw_hrs !== '' && is_numeric($raw_hrs)) ? max(0, floatval($raw_hrs)) : 0.0;
 
         $assignee_names = array_map(function($uid) use ($users_by_id) {
-            return $users_by_id[$uid]['name'] ?? ('User #' . $uid);
+            if (!isset($users_by_id[$uid])) return 'User #' . $uid;
+            $u = $users_by_id[$uid];
+            return !empty($u['username']) ? ($u['name'] . ' (@' . $u['username'] . ')') : $u['name'];
         }, $assignee_ids);
 
         $parsed_rows[] = [
@@ -514,18 +524,8 @@ if ($action === 'create_task') {
     }
     fclose($fh);
 
-    if (empty($parsed_rows)) {
-        echo json_encode([
-            'success'       => false,
-            'message'       => 'No valid task rows found in the CSV file.',
-            'preview_rows'  => $preview_rows,
-            'skipped_count' => $skipped_count
-        ]);
-        exit;
-    }
-
-    // Dry-run preview mode (no DB writes)
-    if ($dry_run) {
+    // Dry-run preview mode (no DB writes) — still return error rows for inspection
+    if ($dry_run && !empty($preview_rows)) {
         $warn_count = 0;
         foreach ($preview_rows as $pr) {
             if (($pr['status'] ?? '') === 'warning') $warn_count++;
@@ -538,7 +538,19 @@ if ($action === 'create_task') {
             'skipped_count' => $skipped_count,
             'preview_rows'  => array_slice($preview_rows, 0, 100),
             'total_preview' => count($preview_rows),
-            'message'       => 'CSV parsed successfully: ' . count($parsed_rows) . ' valid task(s) ready to import.'
+            'message'       => count($parsed_rows) > 0
+                ? ('CSV parsed successfully: ' . count($parsed_rows) . ' valid task(s) ready to import.')
+                : 'No valid rows found — review the errors below.'
+        ]);
+        exit;
+    }
+
+    if (empty($parsed_rows)) {
+        echo json_encode([
+            'success'       => false,
+            'message'       => 'No valid task rows found in the CSV file.',
+            'preview_rows'  => $preview_rows,
+            'skipped_count' => $skipped_count
         ]);
         exit;
     }
