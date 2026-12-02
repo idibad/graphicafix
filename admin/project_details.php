@@ -1074,6 +1074,11 @@ if (!function_exists('getUserInitials')) {
                 </a>
 
                 <?php if ($can_edit): ?>
+                <!-- Bulk CSV Upload button -->
+                <button type="button" class="btn-ctrl-action" onclick="openBulkCsvTasksModal('Pending')" title="Bulk upload tasks from a CSV file">
+                    <i class="fas fa-file-csv"></i>
+                    <span>Import CSV</span>
+                </button>
                 <!-- Primary Add Task button -->
                 <button type="button" class="btn-primary-add" onclick="openProjectAddTaskModal('Pending')">
                     <i class="fas fa-plus"></i>
@@ -2151,6 +2156,22 @@ if (!function_exists('getUserInitials')) {
 
 <!-- Compatibility element for legacy taskFormModal calls -->
 <div id="taskFormModal" style="display:none;"></div>
+
+<?php if ($can_edit): ?>
+<?php
+$bulk_csv_config = [
+    'mode'                => 'modal',
+    'users'               => $active_task_users,
+    'locked_project_id'   => intval($project_id),
+    'locked_project_name' => $project['project_name'] ?? '',
+    'milestones'          => $milestones ?? [],
+    'current_user_id'     => intval($_SESSION['user_id'] ?? 0),
+    'can_complete_task'   => (bool)$can_edit,
+    'reload_tab'          => 'tasks'
+];
+include __DIR__ . '/_bulk_csv_tasks_ui.php';
+?>
+<?php endif; ?>
 
 <script>
 function openRejectModal(id) {
