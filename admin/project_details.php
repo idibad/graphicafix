@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 include 'dashboard_header.php';
 require_once __DIR__ . '/../core/project_pm_schema.php';
 require_once __DIR__ . '/../core/project_pm_helper.php';
@@ -58,7 +58,7 @@ $active_users_stmt->execute();
 $active_task_users = $active_users_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $active_users_stmt->close();
 
-// â”€â”€ Form Processing Actions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Form Processing Actions ──────────────────────────────────────────────────
 
 // 1. Manual Progress Override
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['manual_progress_override']) && $can_edit) {
@@ -344,7 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_project_comment']
     }
 }
 
-// â”€â”€ Read Data for Views â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Read Data for Views ──────────────────────────────────────────────────────
 $active_tab = $_GET['tab'] ?? 'overview';
 $allowed_tabs = ['overview', 'deliverables', 'tasks', 'updates', 'invoices'];
 if ($is_super_admin) {
@@ -460,7 +460,7 @@ foreach ($all_project_tasks as $tk) {
     $kanban_tasks[$s][] = $tk;
 }
 
-// â”€â”€ Shared Workspace Helpers for Tasks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Shared Workspace Helpers for Tasks ───────────────────────────────────────
 if (!function_exists('formatDuration')) {
     function formatDuration($hours) {
         if (!$hours || $hours <= 0) return '0h';
@@ -807,7 +807,7 @@ if (!function_exists('getUserInitials')) {
                 <div class="card" style="border: 1px solid #e2e8f0; border-radius: 12px; background:#fff;">
                     <div class="card-header" style="background:#fff; border-bottom: 1px solid #f1f5f9; padding: 16px 20px; display:flex; justify-content:space-between; align-items:center;">
                         <h2 class="card-title" style="margin:0; font-size:16px; font-weight:700; color:#0f172a;"><i class="fas fa-map-marker-alt text-muted"></i> Milestones Roadmap</h2>
-                        <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables" style="font-size:12.5px; color:#024442; font-weight:600; text-decoration:none;">Manage Milestones â†’</a>
+                        <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables" style="font-size:12.5px; color:#024442; font-weight:600; text-decoration:none;">Manage Milestones &rarr;</a>
                     </div>
                     <div style="padding: 20px;">
                         <?php if (!empty($milestones)): ?>
@@ -1204,7 +1204,7 @@ if (!function_exists('getUserInitials')) {
                                     <div class="card-top-right">
                                         <?= renderTaskAvatarStackHtml($tk['assignees'] ?? [], 3, 26) ?>
                                         <div class="dropdown d-inline-block">
-                                            <button type="button" class="btn-card-more" data-bs-toggle="dropdown" aria-expanded="false" onclick="event.stopPropagation();">
+                                            <button type="button" class="btn-card-more" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" onclick="event.stopPropagation();">
                                                 <i class="fas fa-ellipsis-v"></i>
                                             </button>
                                             <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
@@ -1212,10 +1212,10 @@ if (!function_exists('getUserInitials')) {
                                                 <li><a class="dropdown-item" href="task_details.php?id=<?= $tk['id'] ?>" target="_blank"><i class="fas fa-external-link-alt me-2 text-muted"></i> View Details</a></li>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li><h6 class="dropdown-header">Move to:</h6></li>
-                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'Pending')">ðŸ“‹ To-do</a></li>
-                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'In Progress')">âš¡ In Progress</a></li>
-                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'In Review')">ðŸ” Review Ready</a></li>
-                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'Completed')">âœ… Completed</a></li>
+                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'Pending')"><i class="fas fa-clipboard-list me-2 text-secondary"></i> To-do</a></li>
+                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'In Progress')"><i class="fas fa-bolt me-2 text-warning"></i> In Progress</a></li>
+                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'In Review')"><i class="fas fa-search me-2 text-info"></i> Review Ready</a></li>
+                                                <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveProjTask(<?= $tk['id'] ?>, 'Completed')"><i class="fas fa-check-circle me-2 text-success"></i> Completed</a></li>
                                                 <?php if ($can_edit || $tk['created_by'] == $user_id): ?>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li><a class="dropdown-item text-danger" href="javascript:void(0)" onclick="deleteProjTask(<?= $tk['id'] ?>)"><i class="fas fa-trash-alt me-2"></i> Delete</a></li>
@@ -1341,7 +1341,7 @@ if (!function_exists('getUserInitials')) {
                                     </td>
                                     <td>
                                         <span class="schedule-pill <?= $is_overdue ? 'overdue' : '' ?>">
-                                            <?= !empty($tk['due_date']) ? date('M d, Y', strtotime($tk['due_date'])) : 'â€”' ?>
+                                            <?= !empty($tk['due_date']) ? date('M d, Y', strtotime($tk['due_date'])) : '—' ?>
                                         </span>
                                     </td>
                                     <td>
@@ -1473,7 +1473,7 @@ if (!function_exists('getUserInitials')) {
                                     <td><?= htmlspecialchars($tk['assigned_name'] ?: 'Unassigned') ?></td>
                                     <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($tk['status']) ?></span></td>
                                     <td><?= ucfirst($tk['priority']) ?></td>
-                                    <td><?= !empty($tk['due_date']) ? $tk['due_date'] : 'â€”' ?></td>
+                                    <td><?= !empty($tk['due_date']) ? $tk['due_date'] : '—' ?></td>
                                     <td><?= floatval($tk['estimated_hours']) ?>h</td>
                                     <td><?= floatval($tk['logged_hours'] ?? 0) ?>h</td>
                                 </tr>
@@ -1522,7 +1522,7 @@ if (!function_exists('getUserInitials')) {
                             <?php endif; ?>
                             <strong style="font-size:15px; color:#0f172a;"><?= htmlspecialchars($req['request_title']) ?></strong>
                             <div style="font-size:12px; color:#64748b; margin-top:2px;">
-                                Type: <span class="text-capitalize"><?= htmlspecialchars($req['request_type']) ?></span> â€¢ Due: <?= !empty($req['due_date']) ? date('M d, Y', strtotime($req['due_date'])) : 'Flexible' ?>
+                                Type: <span class="text-capitalize"><?= htmlspecialchars($req['request_type']) ?></span> &bull; Due: <?= !empty($req['due_date']) ? date('M d, Y', strtotime($req['due_date'])) : 'Flexible' ?>
                             </div>
                         </div>
                         <div>
@@ -1611,7 +1611,7 @@ if (!function_exists('getUserInitials')) {
                             <span class="badge bg-light text-dark border text-capitalize me-2"><?= htmlspecialchars($q['category']) ?></span>
                             <strong style="font-size:15px; color:#0f172a;"><?= htmlspecialchars($q['subject']) ?></strong>
                             <div style="font-size:12px; color:#64748b; margin-top:2px;">
-                                Asked by <?= htmlspecialchars($q['client_name']) ?> â€¢ <?= date('M d, Y H:i', strtotime($q['created_at'])) ?>
+                                Asked by <?= htmlspecialchars($q['client_name']) ?> &bull; <?= date('M d, Y H:i', strtotime($q['created_at'])) ?>
                             </div>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
@@ -2020,7 +2020,7 @@ if (!function_exists('getUserInitials')) {
 </div>
 <?php endif; ?>
 
-<!-- â”€â”€ UPGRADED PROJECT TASK MODAL â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!-- ── UPGRADED PROJECT TASK MODAL ───────────────────────────────────────────── -->
 <div class="modal fade" id="taskModalProject" tabindex="-1" aria-labelledby="taskModalProjectLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content modern-modal-card" style="border-radius:16px; border:1px solid #e2e8f0; box-shadow:0 20px 40px rgba(0,0,0,0.12);">
@@ -2179,7 +2179,7 @@ function openRejectModal(id) {
     document.getElementById('modalRejectRequest').style.display = 'flex';
 }
 
-// â”€â”€ Project Tasks JavaScript Controller â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Project Tasks JavaScript Controller ───────────────────────────────────────
 window.CAN_CREATE_TASK = <?= $can_edit ? 'true' : 'false' ?>;
 window.CAN_COMPLETE_TASK = <?= $can_edit ? 'true' : 'false' ?>;
 
@@ -2720,24 +2720,120 @@ document.addEventListener('DOMContentLoaded', function() {
     bindProjDragAndDrop();
     refreshProjColumnCounters();
 
-    // Elevate active card z-index when dropdown is open
-    document.addEventListener('show.bs.dropdown', function(e) {
-        const card = e.target.closest('.kanban-task-card');
-        if (card) {
-            card.classList.add('dropdown-open');
-            card.style.zIndex = '1050';
+    // Portal Kanban dropdown menus to document.body so they are never clipped by card/column overflow
+    (function initProjKanbanDropdownPortal() {
+        const activePortals = new Map();
+
+        function positionMenu(toggle, menu) {
+            const rect = toggle.getBoundingClientRect();
+            menu.style.position = 'fixed';
+            menu.style.zIndex = '9999';
+            menu.style.margin = '0';
+            menu.style.transform = 'none';
+            menu.style.right = 'auto';
+            menu.style.bottom = 'auto';
+
+            const menuW = menu.offsetWidth || 195;
+            const menuH = menu.offsetHeight || 240;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+
+            let left = rect.right - menuW;
+            if (left < 8) left = Math.min(rect.left, vw - menuW - 8);
+            if (left + menuW > vw - 8) left = vw - menuW - 8;
+            if (left < 8) left = 8;
+
+            let top = rect.bottom + 4;
+            if (top + menuH > vh - 8 && rect.top - menuH - 4 >= 8) {
+                top = rect.top - menuH - 4;
+            } else if (top + menuH > vh - 8) {
+                top = Math.max(8, vh - menuH - 8);
+            }
+
+            menu.style.left = Math.round(left) + 'px';
+            menu.style.top = Math.round(top) + 'px';
         }
-    });
-    document.addEventListener('hidden.bs.dropdown', function(e) {
-        const card = e.target.closest('.kanban-task-card');
-        if (card) {
-            card.classList.remove('dropdown-open');
-            card.style.zIndex = '';
+
+        function restorePortal(dropdown) {
+            const entry = activePortals.get(dropdown);
+            if (!entry) return;
+            const { menu, card } = entry;
+            if (menu.parentElement === document.body) {
+                dropdown.appendChild(menu);
+            }
+            menu.classList.remove('kanban-dropdown-portal');
+            menu.style.position = '';
+            menu.style.top = '';
+            menu.style.left = '';
+            menu.style.right = '';
+            menu.style.bottom = '';
+            menu.style.transform = '';
+            menu.style.margin = '';
+            menu.style.zIndex = '';
+            if (card) {
+                card.classList.remove('dropdown-open');
+                card.style.zIndex = '';
+            }
+            activePortals.delete(dropdown);
         }
-    });
+
+        function closeAllPortals(exceptDropdown) {
+            Array.from(activePortals.entries()).forEach(([dropdown, entry]) => {
+                if (exceptDropdown && dropdown === exceptDropdown) return;
+                const inst = entry.toggle && window.bootstrap && bootstrap.Dropdown ? bootstrap.Dropdown.getInstance(entry.toggle) : null;
+                if (inst) {
+                    inst.hide();
+                } else {
+                    entry.menu.classList.remove('show');
+                    if (entry.toggle) entry.toggle.setAttribute('aria-expanded', 'false');
+                    restorePortal(dropdown);
+                }
+            });
+        }
+
+        document.addEventListener('shown.bs.dropdown', function(e) {
+            const dropdown = e.target.closest('.dropdown');
+            if (!dropdown || !dropdown.closest('.kanban-task-card, .kanban-column')) return;
+
+            const toggle = e.relatedTarget || dropdown.querySelector('[data-bs-toggle="dropdown"]');
+            const menu = dropdown.querySelector('.dropdown-menu');
+            if (!toggle || !menu) return;
+
+            closeAllPortals(dropdown);
+
+            const inst = window.bootstrap && bootstrap.Dropdown ? bootstrap.Dropdown.getInstance(toggle) : null;
+            if (inst && inst._popper) {
+                inst._popper.destroy();
+                inst._popper = null;
+            }
+
+            const card = dropdown.closest('.kanban-task-card');
+            if (card) {
+                card.classList.add('dropdown-open');
+                card.style.zIndex = '1050';
+            }
+
+            document.body.appendChild(menu);
+            menu.classList.add('kanban-dropdown-portal');
+            activePortals.set(dropdown, { menu, toggle, card });
+            positionMenu(toggle, menu);
+        });
+
+        document.addEventListener('hidden.bs.dropdown', function(e) {
+            const dropdown = e.target.closest('.dropdown');
+            if (dropdown) restorePortal(dropdown);
+        });
+
+        document.querySelectorAll('.kanban-cards-list').forEach(list => {
+            list.addEventListener('scroll', () => closeAllPortals(), { passive: true });
+        });
+        document.addEventListener('dragstart', () => closeAllPortals(), true);
+        window.addEventListener('resize', () => closeAllPortals(), { passive: true });
+        window.addEventListener('scroll', () => closeAllPortals(), { passive: true });
+    })();
 });
 
-// â”€â”€ Horizontal Tabs Scrolling & Active Center â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Horizontal Tabs Scrolling & Active Center ───────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
     const tabsWrapper = document.querySelector('.pm-nav-tabs-wrapper');
     if (tabsWrapper) {

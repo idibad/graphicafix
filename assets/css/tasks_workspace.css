@@ -476,7 +476,7 @@
     max-width: 100% !important;
     min-width: 0 !important;
     box-sizing: border-box !important;
-    overflow: hidden;
+    overflow: visible;
     flex-shrink: 0;
 }
 
@@ -495,12 +495,24 @@
 .project-tasks-workspace .kanban-task-card:focus-within,
 .project-tasks-workspace .kanban-task-card.dropdown-open {
     z-index: 1050 !important;
+    overflow: visible !important;
+    transform: none !important;
 }
 
 .kanban-task-card .dropdown-menu,
 .project-tasks-workspace .kanban-task-card .dropdown-menu {
-    z-index: 1060 !important;
-    position: absolute !important;
+    z-index: 9999 !important;
+}
+
+.dropdown-menu.kanban-dropdown-portal {
+    position: fixed !important;
+    z-index: 9999 !important;
+    margin: 0 !important;
+    transform: none !important;
+    min-width: 195px;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
 }
 
 .kanban-task-card:active,

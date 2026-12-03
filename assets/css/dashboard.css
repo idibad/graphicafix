@@ -1544,11 +1544,19 @@ select.gfx-input-invalid {
 .kanban-task-card:has(.dropdown.show),
 .kanban-task-card:has(.dropdown-menu.show) {
     z-index: 1050 !important;
+    overflow: visible !important;
+    transform: none !important;
 }
 
 .kanban-task-card .dropdown-menu {
-    z-index: 1060 !important;
-    position: absolute !important;
+    z-index: 9999 !important;
+}
+
+.dropdown-menu.kanban-dropdown-portal {
+    position: fixed !important;
+    z-index: 9999 !important;
+    margin: 0 !important;
+    transform: none !important;
 }
 
 /* Dragging stability: prevents pointer events hijacking that causes flicker & glitches */

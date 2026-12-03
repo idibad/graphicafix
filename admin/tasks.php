@@ -1,5 +1,5 @@
 <?php
-// â”€â”€ AJAX handler â€” must be BEFORE any HTML output â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── AJAX handler — must be BEFORE any HTML output ─────────────────────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action'])) {
     ob_start();
     include('dashboard_header.php');
@@ -199,7 +199,7 @@ $can_create_task = canUserCreateTask($user_role);
 $can_complete_task = canUserCompleteTask($user_role);
 $is_admin        = $can_create_task;
 
-// â”€â”€ Build Base WHERE clause based on Role & Filters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Build Base WHERE clause based on Role & Filters ───────────────────────────
 $where_parts = [];
 if (!$is_admin) {
     $where_parts[] = userTaskAccessSql($user_id, 't');
@@ -238,7 +238,7 @@ if ($filter_project > 0) {
 
 $where_sql = !empty($where_parts) ? implode(' AND ', $where_parts) : "1=1";
 
-// â”€â”€ Tasks Query with details, comments count, and subtasks count â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tasks Query with details, comments count, and subtasks count ──────────────
 $tasks_result = $conn->query("
     SELECT t.*, 
            u.name AS assignee_name, u.email AS assignee_email,
@@ -253,7 +253,7 @@ $tasks_result = $conn->query("
     ORDER BY t.priority = 'High' DESC, t.due_date ASC, t.id DESC
 ");
 
-// â”€â”€ Define Canonical Columns matching reference image â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Define Canonical Columns matching reference image ─────────────────────────
 $columns = [
     'Pending'     => ['title' => 'To-do',        'badge_class' => 'badge-todo',     'db_status' => 'Pending'],
     'In Progress' => ['title' => 'In Progress',  'badge_class' => 'badge-progress', 'db_status' => 'In Progress'],
@@ -292,14 +292,14 @@ foreach ($raw_tasks as $task) {
     $all_tasks_list[] = $task;
 }
 
-// â”€â”€ Users list for assignment and filtering â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Users list for assignment and filtering ───────────────────────────────────
 $users_result = $conn->query("SELECT user_id AS id, name, username, role FROM users WHERE (status='active' OR status IS NULL) AND role != 'student' AND role NOT IN ('client', 'client_sub') ORDER BY name");
 $users_list = [];
 while ($u = $users_result->fetch_assoc()) {
     $users_list[] = $u;
 }
 
-// â”€â”€ Projects list for project selector â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Projects list for project selector ────────────────────────────────────────
 $projects_result = $conn->query("SELECT id, project_name FROM projects ORDER BY project_name ASC");
 $projects_list = [];
 if ($projects_result) {
@@ -308,7 +308,7 @@ if ($projects_result) {
     }
 }
 
-// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helpers ───────────────────────────────────────────────────────────────────
 function formatDuration($hours) {
     if (!$hours || $hours <= 0) return '0h';
     $h = floor($hours);
@@ -402,7 +402,7 @@ function getUserInitials($name) {
 }
 
 .kanban-cards-list { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden !important; width: 100% !important; box-sizing: border-box !important; }
-.kanban-task-card { width: 100% !important; max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; overflow: hidden; }
+.kanban-task-card { width: 100% !important; max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; overflow: visible; }
 .task-group-chip { display:inline-flex; align-items:center; gap:4px; background:#e6f4f2; color:#024442; border:1px solid #b5ded9; font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:6px; white-space:nowrap; }
 .task-group-chip i { font-size:9.5px; color:#024442 !important; }
 .tm-picker-wrap { border:1px solid #dbe2ea; border-radius:10px; background:#f8fafc; padding:10px; }
@@ -461,7 +461,7 @@ function getUserInitials($name) {
             <!-- Filters Toggle button -->
             <button type="button" class="btn-ctrl-action <?= ($filter_q || $filter_assignee || $filter_priority || $filter_project) ? 'active-filter' : '' ?>" id="btnToggleFilters" onclick="toggleFilterBar()">
                 <i class="fas fa-sliders-h"></i>
-                <span>Filters <?= ($filter_q || $filter_assignee || $filter_priority || $filter_project) ? 'â€¢' : '' ?></span>
+                <span>Filters <?= ($filter_q || $filter_assignee || $filter_priority || $filter_project) ? '&bull;' : '' ?></span>
             </button>
 
             <!-- Group by Selector -->
@@ -576,7 +576,7 @@ function getUserInitials($name) {
                             </button>
                             <?php endif; ?>
                             <div class="dropdown d-inline-block">
-                                <button type="button" class="btn-col-action" data-bs-toggle="dropdown" aria-expanded="false">
+                                <button type="button" class="btn-col-action" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
                                     <i class="fas fa-ellipsis-h"></i>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
@@ -640,7 +640,7 @@ function getUserInitials($name) {
                                 <div class="card-top-right">
                                     <?= renderTaskAvatarStackHtml($task['assignees'], 3, 26) ?>
                                     <div class="dropdown d-inline-block">
-                                        <button type="button" class="btn-card-more" data-bs-toggle="dropdown" aria-expanded="false" onclick="event.stopPropagation();">
+                                        <button type="button" class="btn-card-more" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" onclick="event.stopPropagation();">
                                             <i class="fas fa-ellipsis-v"></i>
                                         </button>
                                         <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
@@ -648,13 +648,13 @@ function getUserInitials($name) {
                                             <li><a class="dropdown-item" href="task_details.php?id=<?= $task['id'] ?>"><i class="fas fa-external-link-alt me-2 text-muted"></i> View Details</a></li>
                                             <li><hr class="dropdown-divider"></li>
                                             <li><h6 class="dropdown-header">Move to:</h6></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Pending')">ðŸ“‹ To-do</a></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Progress')">âš¡ In Progress</a></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Review')">ðŸ” Review Ready</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Pending')"><i class="fas fa-clipboard-list me-2 text-secondary"></i> To-do</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Progress')"><i class="fas fa-bolt me-2 text-warning"></i> In Progress</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Review')"><i class="fas fa-search me-2 text-info"></i> Review Ready</a></li>
                                             <?php if ($is_admin): ?>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Completed')">âœ… Completed</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Completed')"><i class="fas fa-check-circle me-2 text-success"></i> Completed</a></li>
                                             <?php else: ?>
-                                            <li><span class="dropdown-item text-muted disabled" style="cursor:not-allowed;" title="Admin / PM approval required">ðŸ”’ Completed (Admin/PM Only)</span></li>
+                                            <li><span class="dropdown-item text-muted disabled" style="cursor:not-allowed;" title="Admin / PM approval required"><i class="fas fa-lock me-2 text-muted"></i> Completed (Admin/PM Only)</span></li>
                                             <?php endif; ?>
                                             <?php if ($is_admin || $task['created_by'] == $user_id): ?>
                                             <li><hr class="dropdown-divider"></li>
@@ -780,7 +780,7 @@ function getUserInitials($name) {
                                     </span>
                                 </td>
                                 <td>
-                                    <span class="list-project-name"><?= htmlspecialchars($t['project_name'] ?: 'â€”') ?></span>
+                                    <span class="list-project-name"><?= htmlspecialchars($t['project_name'] ?: '—') ?></span>
                                 </td>
                                 <td>
                                     <div class="list-assignee-cell" style="gap:8px;">
@@ -804,7 +804,7 @@ function getUserInitials($name) {
                                         </span>
                                     <?php else: ?>
                                         <span class="schedule-pill <?= $is_overdue ? 'overdue' : '' ?>" title="<?= $is_overdue ? "Overdue by {$t_overdue_days} day(s)" : '' ?>">
-                                            <?= !empty($t['due_date']) ? date('M d, Y', strtotime($t['due_date'])) : 'â€”' ?><?= $is_overdue ? " ({$t_overdue_days}d)" : '' ?>
+                                            <?= !empty($t['due_date']) ? date('M d, Y', strtotime($t['due_date'])) : '—' ?><?= $is_overdue ? " ({$t_overdue_days}d)" : '' ?>
                                         </span>
                                     <?php endif; ?>
                                 </td>
@@ -944,7 +944,7 @@ function getUserInitials($name) {
                                 <td><?= htmlspecialchars($t['assignees_names']) ?><?php if (!empty($t['is_group'])): ?> <span class="task-group-chip">Group</span><?php endif; ?></td>
                                 <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($t['status']) ?></span></td>
                                 <td><?= ucfirst($t['priority']) ?></td>
-                                <td><?= !empty($t['due_date']) ? $t['due_date'] : 'â€”' ?></td>
+                                <td><?= !empty($t['due_date']) ? $t['due_date'] : '—' ?></td>
                                 <td><?= floatval($t['estimated_hours']) ?>h</td>
                                 <td><?= floatval($t['logged_hours']) ?>h</td>
                             </tr>
@@ -958,7 +958,7 @@ function getUserInitials($name) {
     </div>
 </div>
 
-<!-- â”€â”€ ADD / EDIT TASK MODAL â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!-- ── ADD / EDIT TASK MODAL ────────────────────────────────────────────────── -->
 <div class="modal fade" id="taskModal" tabindex="-1" aria-labelledby="taskModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content modern-modal-card">
@@ -1114,9 +1114,9 @@ include __DIR__ . '/_bulk_csv_tasks_ui.php';
 
 <!-- Workspace & Kanban styles loaded in <head> via assets/css/tasks_workspace.css -->
 
-<!-- â”€â”€ JAVASCRIPT INTERACTIONS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
+<!-- ── JAVASCRIPT INTERACTIONS ──────────────────────────────────────────────── -->
 <script>
-// â”€â”€ Toast Notification Helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Toast Notification Helper ─────────────────────────────────────────────────
 function showToast(message, type = 'success') {
     const shelf = document.getElementById('toastContainer');
     const toast = document.createElement('div');
@@ -1151,13 +1151,13 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     });
 });
 
-// â”€â”€ Toggle Filters Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Toggle Filters Bar ────────────────────────────────────────────────────────
 function toggleFilterBar() {
     const bar = document.getElementById('filterBarContainer');
     bar.classList.toggle('show');
 }
 
-// â”€â”€ Share Workspace Link â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Share Workspace Link ──────────────────────────────────────────────────────
 function copyShareLink() {
     const url = window.location.href;
     if (navigator.clipboard) {
@@ -1169,7 +1169,7 @@ function copyShareLink() {
     }
 }
 
-// â”€â”€ Live Instant Search on Board â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Live Instant Search on Board ──────────────────────────────────────────────
 const liveSearch = document.getElementById('liveSearchInput');
 if (liveSearch) {
     liveSearch.addEventListener('input', function() {
@@ -1186,7 +1186,7 @@ if (liveSearch) {
     });
 }
 
-// â”€â”€ AJAX Action Dispatcher â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── AJAX Action Dispatcher ───────────────────────────────────────────────────
 function postTaskAction(data) {
     return fetch('task_action.php', {
         method: 'POST',
@@ -1196,11 +1196,11 @@ function postTaskAction(data) {
     .then(r => r.json());
 }
 
-// â”€â”€ Permissions Flags for Frontend â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Permissions Flags for Frontend ──────────────────────────────────────────
 window.CAN_CREATE_TASK = <?= $can_create_task ? 'true' : 'false' ?>;
 window.CAN_COMPLETE_TASK = <?= $can_complete_task ? 'true' : 'false' ?>;
 
-// â”€â”€ Drag & Drop Kanban Logic â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Drag & Drop Kanban Logic ─────────────────────────────────────────────────
 let activeDraggedCard = null;
 let originContainer = null;
 let originNextSibling = null;
@@ -1393,7 +1393,7 @@ function refreshColumnCounters() {
     });
 }
 
-// â”€â”€ Quick Move Task (From Menu or Select) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Quick Move Task (From Menu or Select) ─────────────────────────────────────
 function quickMoveTask(taskId, newStatus, selectElement = null) {
     postTaskAction({ ajax_action: 'update_status', task_id: taskId, status: newStatus })
         .then(res => {
@@ -1415,13 +1415,13 @@ function quickMoveTask(taskId, newStatus, selectElement = null) {
         });
 }
 
-// â”€â”€ Quick Toggle Complete in List View â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Quick Toggle Complete in List View ────────────────────────────────────────
 function quickToggleComplete(taskId, isChecked) {
     const status = isChecked ? 'Completed' : 'In Progress';
     quickMoveTask(taskId, status);
 }
 
-// â”€â”€ Delete Task â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Delete Task ───────────────────────────────────────────────────────────────
 async function deleteTask(taskId) {
     const confirmed = await showConfirmDialog({
         title: 'Delete Task',
@@ -1446,7 +1446,7 @@ async function deleteTask(taskId) {
         });
 }
 
-// â”€â”€ Add / Edit Modal Logic â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Add / Edit Modal Logic ────────────────────────────────────────────────────
 let bsModal = null;
 
 function getModalInstance() {
@@ -1597,7 +1597,7 @@ function handleTaskFormSubmit(e) {
         });
 }
 
-// â”€â”€ Export CSV for Table View â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Export CSV for Table View ─────────────────────────────────────────────────
 function exportTasksTableCSV() {
     const table = document.getElementById('exportSummaryTable');
     let csv = [];
@@ -1664,21 +1664,117 @@ document.addEventListener('DOMContentLoaded', function() {
     bindDragAndDrop();
     refreshColumnCounters();
 
-    // Elevate active card z-index when dropdown is open
-    document.addEventListener('show.bs.dropdown', function(e) {
-        const card = e.target.closest('.kanban-task-card');
-        if (card) {
-            card.classList.add('dropdown-open');
-            card.style.zIndex = '1050';
+    // Portal Kanban dropdown menus to document.body so they are never clipped by card/column overflow
+    (function initKanbanDropdownPortal() {
+        const activePortals = new Map();
+
+        function positionMenu(toggle, menu) {
+            const rect = toggle.getBoundingClientRect();
+            menu.style.position = 'fixed';
+            menu.style.zIndex = '9999';
+            menu.style.margin = '0';
+            menu.style.transform = 'none';
+            menu.style.right = 'auto';
+            menu.style.bottom = 'auto';
+
+            const menuW = menu.offsetWidth || 195;
+            const menuH = menu.offsetHeight || 240;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+
+            let left = rect.right - menuW;
+            if (left < 8) left = Math.min(rect.left, vw - menuW - 8);
+            if (left + menuW > vw - 8) left = vw - menuW - 8;
+            if (left < 8) left = 8;
+
+            let top = rect.bottom + 4;
+            if (top + menuH > vh - 8 && rect.top - menuH - 4 >= 8) {
+                top = rect.top - menuH - 4;
+            } else if (top + menuH > vh - 8) {
+                top = Math.max(8, vh - menuH - 8);
+            }
+
+            menu.style.left = Math.round(left) + 'px';
+            menu.style.top = Math.round(top) + 'px';
         }
-    });
-    document.addEventListener('hidden.bs.dropdown', function(e) {
-        const card = e.target.closest('.kanban-task-card');
-        if (card) {
-            card.classList.remove('dropdown-open');
-            card.style.zIndex = '';
+
+        function restorePortal(dropdown) {
+            const entry = activePortals.get(dropdown);
+            if (!entry) return;
+            const { menu, card } = entry;
+            if (menu.parentElement === document.body) {
+                dropdown.appendChild(menu);
+            }
+            menu.classList.remove('kanban-dropdown-portal');
+            menu.style.position = '';
+            menu.style.top = '';
+            menu.style.left = '';
+            menu.style.right = '';
+            menu.style.bottom = '';
+            menu.style.transform = '';
+            menu.style.margin = '';
+            menu.style.zIndex = '';
+            if (card) {
+                card.classList.remove('dropdown-open');
+                card.style.zIndex = '';
+            }
+            activePortals.delete(dropdown);
         }
-    });
+
+        function closeAllPortals(exceptDropdown) {
+            Array.from(activePortals.entries()).forEach(([dropdown, entry]) => {
+                if (exceptDropdown && dropdown === exceptDropdown) return;
+                const inst = entry.toggle && window.bootstrap && bootstrap.Dropdown ? bootstrap.Dropdown.getInstance(entry.toggle) : null;
+                if (inst) {
+                    inst.hide();
+                } else {
+                    entry.menu.classList.remove('show');
+                    if (entry.toggle) entry.toggle.setAttribute('aria-expanded', 'false');
+                    restorePortal(dropdown);
+                }
+            });
+        }
+
+        document.addEventListener('shown.bs.dropdown', function(e) {
+            const dropdown = e.target.closest('.dropdown');
+            if (!dropdown || !dropdown.closest('.kanban-task-card, .kanban-column')) return;
+
+            const toggle = e.relatedTarget || dropdown.querySelector('[data-bs-toggle="dropdown"]');
+            const menu = dropdown.querySelector('.dropdown-menu');
+            if (!toggle || !menu) return;
+
+            closeAllPortals(dropdown);
+
+            const inst = window.bootstrap && bootstrap.Dropdown ? bootstrap.Dropdown.getInstance(toggle) : null;
+            if (inst && inst._popper) {
+                inst._popper.destroy();
+                inst._popper = null;
+            }
+
+            const card = dropdown.closest('.kanban-task-card');
+            if (card) {
+                card.classList.add('dropdown-open');
+                card.style.zIndex = '1050';
+            }
+
+            document.body.appendChild(menu);
+            menu.classList.add('kanban-dropdown-portal');
+            activePortals.set(dropdown, { menu, toggle, card });
+            positionMenu(toggle, menu);
+        });
+
+        document.addEventListener('hidden.bs.dropdown', function(e) {
+            const dropdown = e.target.closest('.dropdown');
+            if (dropdown) restorePortal(dropdown);
+        });
+
+        document.querySelectorAll('.kanban-cards-list').forEach(list => {
+            list.addEventListener('scroll', () => closeAllPortals(), { passive: true });
+        });
+        document.addEventListener('dragstart', () => closeAllPortals(), true);
+        window.addEventListener('resize', () => closeAllPortals(), { passive: true });
+        window.addEventListener('scroll', () => closeAllPortals(), { passive: true });
+    })();
 });
 </script>
 
