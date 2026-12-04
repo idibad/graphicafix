@@ -24,7 +24,6 @@ if (!$is_cli && $provided_token !== $expected_token) {
 // Adjust this path if this script is moved
 require_once __DIR__ . '/../core/config.php';
 require_once __DIR__ . '/../core/task_assignees_helper.php';
-require_once __DIR__ . '/../core/push/PushService.php';
 ensureTaskUserSchema($conn);
 
 // Fetch tasks for staff members (supports both single and grouped tasks via task_user)
@@ -146,21 +145,6 @@ foreach ($userTasks as $userId => $data) {
     } else {
         echo "Failed to send to $email<br>\n";
     }
-
-    // Also deliver mobile/desktop Web Push summary for staff with task_updates enabled
-    $firstTaskTitle = $data['tasks'][0]['title'] ?? '';
-    $pushBody = $taskCount === 1
-        ? "Active task: {$firstTaskTitle}"
-        : "You have {$taskCount} active tasks today, including: {$firstTaskTitle}";
-    @PushService::sendToUsers(
-        $conn,
-        [(int)$userId],
-        'task_updates',
-        "Daily Tasks ({$taskCount} Active)",
-        $pushBody,
-        'admin/tasks.php',
-        ['tag' => 'daily-tasks-' . date('Y-m-d')]
-    );
 }
 
 echo "Process completed. Total emails sent: $emailsSent<br>\n";

@@ -463,18 +463,8 @@ if (!function_exists('timeAgo')) {
             <?php endif; ?>
         </div>
 
-        <div class="notif-panel-footer" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;">
-            <?php
-            $_notif_role_lower = strtolower(trim($_SESSION['role'] ?? ''));
-            $_notif_push_ok = in_array($_notif_role_lower, ['super_admin', 'superadmin', 'admin', 'manager', 'pm', 'hrm', 'sales', 'user', 'teacher'], true);
-            ?>
-            <?php if ($_notif_push_ok): ?>
-            <button type="button" onclick="if(typeof toggleNotifPanel==='function'){toggleNotifPanel();} if(window.GfxPush){GfxPush.openSettings();}" style="background:#f0fdfa;color:#024442;border:1px solid #99f6e4;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                <span data-push-status-dot style="width:7px;height:7px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
-                <i class="fas fa-sliders-h"></i> Push Settings
-            </button>
-            <?php endif; ?>
-            <a href="manage_notifications.php" class="notif-view-all" style="margin-left:auto;">View all notifications →</a>
+        <div class="notif-panel-footer">
+            <a href="manage_notifications.php" class="notif-view-all">View all notifications →</a>
         </div>
     </div>
 </div>

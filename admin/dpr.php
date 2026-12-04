@@ -1448,46 +1448,6 @@ button.btn-dpr-secondary:hover {
                 </p>
             </div>
             <div class="dpr-header-actions">
-                <?php if ($is_manager && $today_pending_count > 0): ?>
-                <button type="button" class="btn-dpr btn-dpr-secondary" id="dprPushRemindBtn" onclick="sendDprPushReminder()" title="Send push notification reminder to staff who haven't submitted today's DPR">
-                    <i class="fas fa-bell" style="color:#d97706;"></i>
-                    <span>Remind Pending (<?= (int)$today_pending_count ?>)</span>
-                </button>
-                <script>
-                async function sendDprPushReminder() {
-                    const btn = document.getElementById('dprPushRemindBtn');
-                    if (!btn || btn.disabled) return;
-                    const ok = window.showConfirmDialog
-                        ? await showConfirmDialog({
-                            title: 'Send DPR Push Reminder',
-                            message: 'Send a push notification reminder to all team members who have not submitted today\'s DPR yet?',
-                            confirmText: 'Send Reminder'
-                        })
-                        : confirm('Send DPR push reminder to pending staff?');
-                    if (!ok) return;
-                    btn.disabled = true;
-                    try {
-                        const res = await fetch('push_api.php?action=send_dpr_reminder', {
-                            method: 'POST',
-                            credentials: 'include',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: '{}'
-                        });
-                        const data = await res.json();
-                        if (window.showAlertDialog) {
-                            showAlertDialog({ title: data.ok ? 'DPR Reminder Sent' : 'Reminder Error', message: data.message || 'Done.', type: data.ok ? 'success' : 'error' });
-                        } else {
-                            alert(data.message || 'Done.');
-                        }
-                    } catch (e) {
-                        if (window.showAlertDialog) showAlertDialog({ title: 'Error', message: 'Network error while sending DPR reminders.', type: 'error' });
-                    } finally {
-                        btn.disabled = false;
-                    }
-                }
-                </script>
-                <?php endif; ?>
-
                 <!-- Export Trigger -->
                 <button type="button" class="btn-dpr btn-dpr-secondary" onclick="openExportModal()" title="Export Reports">
                     <i class="fas fa-file-export" style="color:var(--dpr-primary);"></i>

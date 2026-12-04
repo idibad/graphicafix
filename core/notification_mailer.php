@@ -3,7 +3,6 @@
 // Strictly dispatches notifications ONLY to relevant personals (never broadcasts to unrelated users)
 
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/push/PushService.php';
 
 if (!function_exists('sendNotificationEmail')) {
     /**
@@ -136,23 +135,6 @@ if (!function_exists('notifyTaskAssigned')) {
         $dueDate = !empty($task['due_date']) ? date('M d, Y', strtotime($task['due_date'])) : 'No due date';
         $projName = !empty($task['project_name']) ? htmlspecialchars($task['project_name']) : 'General Task';
         $creatorName = !empty($task['creator_name']) ? htmlspecialchars($task['creator_name']) : 'Management';
-
-        // Dispatch Web Push notification to assigned team members
-        try {
-            $push_uids = array_map(function($m) { return intval($m['user_id'] ?? 0); }, $target_list);
-            $push_body = $is_group
-                ? "Assigned by {$creatorName} (Group · {$dueDate})"
-                : "Assigned by {$creatorName} · {$task['priority']} priority · Due {$dueDate}";
-            PushService::sendToUsers(
-                $conn,
-                $push_uids,
-                'task_assignments',
-                ($is_group ? 'Grouped Task: ' : 'New Task: ') . $task['title'],
-                $push_body,
-                'admin/task_details.php?id=' . $task_id,
-                ['tag' => 'task-assign-' . $task_id, 'urgency' => 'high']
-            );
-        } catch (Throwable $e) {}
 
         $sent_any = false;
         foreach ($target_list as $member) {
@@ -314,27 +296,6 @@ if (!function_exists('notifyBulkTasksAssigned')) {
         }
         if ($ins_n) $ins_n->close();
 
-        // Dispatch one consolidated push notification per assignee (even if emails are disabled)
-        if (!empty($by_user)) {
-            foreach ($by_user as $uid => $info) {
-                try {
-                    $cnt = count($info['tasks']);
-                    $first = $info['tasks'][0];
-                    $pTitle = $cnt === 1
-                        ? ($first['is_group'] ? 'Grouped Task: ' : 'New Task: ') . $first['title']
-                        : "{$cnt} New Tasks Assigned";
-                    $pBody = $cnt === 1
-                        ? "Assigned by {$info['creator']} · Due {$first['due_date']}"
-                        : "Assigned by {$info['creator']}, including: {$first['title']}";
-                    $pUrl = $cnt === 1 ? ('admin/task_details.php?id=' . $first['id']) : 'admin/tasks.php';
-                    PushService::sendToUsers($conn, [(int)$uid], 'task_assignments', $pTitle, $pBody, $pUrl, [
-                        'tag'     => 'bulk-tasks-' . date('YmdHis'),
-                        'urgency' => 'high',
-                    ]);
-                } catch (Throwable $e) {}
-            }
-        }
-
         if (!$send_emails || empty($by_user)) {
             return ['notified_users' => count($by_user), 'emails_sent' => 0, 'emails_failed' => 0];
         }
@@ -429,43 +390,20 @@ if (!function_exists('notifyTaskStatusChanged')) {
 
         // Collect recipients: task creator + all assigned group members (excluding updater)
         $recipients = [];
-        $push_uids  = [];
-        if (intval($task['created_by']) > 0 && intval($task['created_by']) !== $changed_by_user_id) {
-            $push_uids[] = intval($task['created_by']);
-            if (!empty($task['creator_email'])) {
-                $recipients[strtolower($task['creator_email'])] = [
-                    'name'  => $task['creator_name'] ?: 'Manager',
-                    'email' => $task['creator_email']
-                ];
-            }
+        if ($task['created_by'] != $changed_by_user_id && !empty($task['creator_email'])) {
+            $recipients[strtolower($task['creator_email'])] = [
+                'name'  => $task['creator_name'] ?: 'Manager',
+                'email' => $task['creator_email']
+            ];
         }
         $members = getTaskAssignees($conn, $task_id);
         foreach ($members as $m) {
-            $muid = intval($m['user_id']);
-            if ($muid > 0 && $muid !== $changed_by_user_id) {
-                $push_uids[] = $muid;
-                if (!empty($m['email'])) {
-                    $recipients[strtolower($m['email'])] = [
-                        'name'  => $m['name'] ?: 'Team Member',
-                        'email' => $m['email']
-                    ];
-                }
+            if (intval($m['user_id']) !== $changed_by_user_id && !empty($m['email'])) {
+                $recipients[strtolower($m['email'])] = [
+                    'name'  => $m['name'] ?: 'Team Member',
+                    'email' => $m['email']
+                ];
             }
-        }
-
-        if (!empty($push_uids)) {
-            try {
-                $updPlain = !empty($task['updater_name']) ? $task['updater_name'] : 'A team member';
-                PushService::sendToUsers(
-                    $conn,
-                    $push_uids,
-                    'task_updates',
-                    'Task Updated: ' . $task['title'],
-                    "{$updPlain} changed status to {$new_status}",
-                    'admin/task_details.php?id=' . $task_id,
-                    ['exclude_user_id' => $changed_by_user_id, 'tag' => 'task-status-' . $task_id]
-                );
-            } catch (Throwable $e) {}
         }
 
         if (empty($recipients)) return false;
@@ -536,18 +474,6 @@ if (!function_exists('notifyProjectTeamAssigned')) {
         $clientName = !empty($project['client_name']) ? htmlspecialchars($project['client_name']) : 'Client';
         $startDate = !empty($project['start_date']) ? date('M d, Y', strtotime($project['start_date'])) : 'Immediate';
         $endDate   = !empty($project['end_date']) ? date('M d, Y', strtotime($project['end_date'])) : 'TBD';
-
-        try {
-            PushService::sendToUsers(
-                $conn,
-                $team_user_ids,
-                'task_assignments',
-                'Project Assignment: ' . $project['project_name'],
-                "Added to delivery team ({$startDate} – {$endDate})",
-                'admin/project_details.php?id=' . $project_id,
-                ['tag' => 'project-assign-' . $project_id]
-            );
-        } catch (Throwable $e) {}
 
         foreach ($team_user_ids as $uid) {
             $uid = intval($uid);
@@ -629,33 +555,17 @@ if (!function_exists('notifyDeliverableApproved')) {
 
         // Query team members assigned to this project
         $t_res = $conn->query("
-            SELECT DISTINCT u.user_id, u.email 
+            SELECT DISTINCT u.email 
             FROM project_team pt 
             JOIN users u ON pt.user_id = u.user_id 
             WHERE pt.project_id = {$project_id} 
               AND (u.status = 'active' OR u.status IS NULL)
+              AND u.email IS NOT NULL AND u.email != ''
         ");
-        $del_push_ids = [];
         if ($t_res) {
             while ($tm = $t_res->fetch_assoc()) {
-                $del_push_ids[] = intval($tm['user_id']);
-                if (!empty($tm['email'])) {
-                    sendNotificationEmail($tm['email'], $subject, $heading, $body, "View in Project Workspace", $ctaUrl);
-                }
+                sendNotificationEmail($tm['email'], $subject, $heading, $body, "View in Project Workspace", $ctaUrl);
             }
-        }
-        if (!empty($del_push_ids)) {
-            try {
-                PushService::sendToUsers(
-                    $conn,
-                    $del_push_ids,
-                    'admin_alerts',
-                    'Deliverable Approved: ' . $del['title'],
-                    "{$clientName} signed off on {$del['project_name']} (v{$del['version']})",
-                    'admin/project_details.php?id=' . $project_id . '&tab=deliverables',
-                    ['tag' => 'deliverable-' . $deliverable_id]
-                );
-            } catch (Throwable $e) {}
         }
 
         return true;
@@ -718,28 +628,11 @@ if (!function_exists('notifyCriticalDPRBlocker')) {
         </div>";
 
         // Query only super_admin, admin, and pm
-        $m_res = $conn->query("SELECT user_id, email FROM users WHERE role IN ('super_admin', 'superadmin', 'admin', 'pm') AND (status = 'active' OR status IS NULL)");
-        $mgr_push_ids = [];
+        $m_res = $conn->query("SELECT email FROM users WHERE role IN ('super_admin', 'superadmin', 'admin', 'pm') AND (status = 'active' OR status IS NULL) AND email IS NOT NULL AND email != ''");
         if ($m_res) {
             while ($mgr = $m_res->fetch_assoc()) {
-                $mgr_push_ids[] = intval($mgr['user_id']);
-                if (!empty($mgr['email'])) {
-                    sendNotificationEmail($mgr['email'], $subject, $heading, $body, "Review Report in DPR Desk", $ctaUrl);
-                }
+                sendNotificationEmail($mgr['email'], $subject, $heading, $body, "Review Report in DPR Desk", $ctaUrl);
             }
-        }
-        if (!empty($mgr_push_ids)) {
-            try {
-                PushService::sendToUsers(
-                    $conn,
-                    $mgr_push_ids,
-                    'dpr_reminders',
-                    'CRITICAL DPR Blocker: ' . $info['employee_name'],
-                    ($info['project_name'] ? ($info['project_name'] . ' — ') : '') . ($challenges ?: 'Critical blocker flagged'),
-                    'admin/dpr.php',
-                    ['exclude_user_id' => $employee_id, 'tag' => 'dpr-blocker-' . $dpr_id, 'urgency' => 'high']
-                );
-            } catch (Throwable $e) {}
         }
 
         return true;
@@ -804,7 +697,7 @@ if (!function_exists('notifyAttendanceApproved')) {
         $info = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        if (!$info) return false;
+        if (!$info || empty($info['email'])) return false;
 
         $siteUrl = defined('BASE_URL') ? rtrim(BASE_URL, '/') : 'https://graphicafix.com';
         $ctaUrl  = $siteUrl . '/admin/attendance.php';
@@ -815,20 +708,6 @@ if (!function_exists('notifyAttendanceApproved')) {
             'remote'  => 'Remote Work Authorization',
             default   => ucfirst($type)
         };
-
-        try {
-            PushService::sendToUsers(
-                $conn,
-                [$user_id],
-                'attendance_hr',
-                'Attendance Approved: ' . date('M d, Y', strtotime($attendance_date)),
-                $statusLabel . (!empty($reason) ? (' — ' . $reason) : ''),
-                'admin/attendance.php',
-                ['tag' => 'attendance-' . $attendance_date]
-            );
-        } catch (Throwable $e) {}
-
-        if (empty($info['email'])) return true;
 
         $subject = "Attendance Update: " . $statusLabel . " (" . date('M d, Y', strtotime($attendance_date)) . ")";
         $heading = "Attendance Status Approved";
@@ -919,28 +798,11 @@ if (!function_exists('notifyInboundProjectLead')) {
                 " . nl2br(htmlspecialchars($description)) . "
             </div>";
 
-            $res_adm = $conn->query("SELECT user_id, email FROM users WHERE role IN ('super_admin', 'superadmin', 'admin', 'sales') AND (status = 'active' OR status IS NULL)");
-            $lead_push_ids = [];
+            $res_adm = $conn->query("SELECT email FROM users WHERE role IN ('super_admin', 'superadmin', 'admin', 'sales') AND (status = 'active' OR status IS NULL) AND email IS NOT NULL AND email != ''");
             if ($res_adm) {
                 while ($adm = $res_adm->fetch_assoc()) {
-                    $lead_push_ids[] = intval($adm['user_id']);
-                    if (!empty($adm['email'])) {
-                        sendNotificationEmail($adm['email'], $subjectInternal, $headingInternal, $bodyInternal, "View in Inbound Requests", $ctaUrl);
-                    }
+                    sendNotificationEmail($adm['email'], $subjectInternal, $headingInternal, $bodyInternal, "View in Inbound Requests", $ctaUrl);
                 }
-            }
-            if (!empty($lead_push_ids)) {
-                try {
-                    PushService::sendToUsers(
-                        $conn,
-                        $lead_push_ids,
-                        'admin_alerts',
-                        'New Project Lead: ' . $name,
-                        "{$project_type}" . (!empty($budget) ? " · Budget: {$budget}" : ''),
-                        'admin/project_requests.php',
-                        ['tag' => 'project-lead-' . time(), 'urgency' => 'high']
-                    );
-                } catch (Throwable $e) {}
             }
         }
 
@@ -1176,18 +1038,6 @@ if (!function_exists('notifyNoticePublished')) {
             }
         }
 
-        // Broadcast Web Push notification to all active internal staff
-        try {
-            PushService::sendToAllStaff(
-                $conn,
-                'announcements',
-                'Official Notice: ' . $title,
-                !empty($content) ? $content : ('Posted by ' . ($posted_by ?: 'Management')),
-                'admin/notice_details.php?id=' . $notice_id,
-                ['tag' => 'notice-' . $notice_id]
-            );
-        } catch (Throwable $e) {}
-
         return $sentCount;
     }
 }
@@ -1246,18 +1096,6 @@ if (!function_exists('notifyTaskDelayWarning')) {
         $subject = "Task Deadline Notice: " . $task['title'];
         $heading = "Task Deadline Alert (24 Hours Remaining)";
 
-        try {
-            PushService::sendToUsers(
-                $conn,
-                array_keys($recipients),
-                'task_updates',
-                'Task Due Soon: ' . $task['title'],
-                "Due {$dueDate} · Priority: {$task['priority']}",
-                'admin/task_details.php?id=' . $task_id,
-                ['tag' => 'task-due-' . $task_id, 'urgency' => 'high']
-            );
-        } catch (Throwable $e) {}
-
         $sentAny = false;
         foreach ($recipients as $rcp) {
             $body = "
@@ -1310,21 +1148,7 @@ if (!function_exists('notifyTaskDelayDeductionApplied')) {
         $task = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        if (!$task) return false;
-
-        try {
-            PushService::sendToUsers(
-                $conn,
-                [(int)$task['assigned_to']],
-                'task_updates',
-                'Task Delay Notice: ' . $task['title'],
-                "{$days} day(s) overdue — PKR " . number_format($amount, 2) . " delay deduction registered.",
-                'admin/task_details.php?id=' . $task_id,
-                ['tag' => 'task-delay-' . $task_id, 'urgency' => 'high']
-            );
-        } catch (Throwable $e) {}
-
-        if (empty($task['assignee_email'])) return true;
+        if (!$task || empty($task['assignee_email'])) return false;
 
         $siteUrl = defined('BASE_URL') ? rtrim(BASE_URL, '/') : 'https://graphicafix.com';
         $ctaUrl  = $siteUrl . '/admin/task_details.php?id=' . $task_id;
@@ -1405,18 +1229,6 @@ if (!function_exists('notifyTaskExtensionDecision')) {
         $isApproved = ($decision === 'approved');
         $subject = "Deadline Extension Request " . ($isApproved ? "Approved" : "Rejected") . ": " . $task['title'];
         $heading = "Task Extension Request " . ($isApproved ? "Approved" : "Rejected");
-
-        try {
-            PushService::sendToUsers(
-                $conn,
-                array_keys($recipients),
-                'task_updates',
-                'Extension ' . ($isApproved ? 'Approved' : 'Rejected') . ': ' . $task['title'],
-                ($isApproved ? ('New due date: ' . date('M d, Y', strtotime($task['due_date']))) : 'Your deadline extension request was rejected.') . (!empty($admin_notes) ? (' · ' . $admin_notes) : ''),
-                'admin/task_details.php?id=' . $task_id,
-                ['tag' => 'task-ext-' . $task_id]
-            );
-        } catch (Throwable $e) {}
 
         $color = $isApproved ? "#16a34a" : "#dc2626";
         $bg = $isApproved ? "#f0fdf4" : "#fef2f2";
@@ -1576,18 +1388,6 @@ if (!function_exists('notifyMemberOfMonthSelected')) {
         if ($ins_notif) {
             $ins_notif->close();
         }
-
-        // Broadcast celebratory Web Push to all active internal team members
-        try {
-            PushService::sendToAllStaff(
-                $conn,
-                'announcements',
-                "{$badge_lbl}: {$honoree}",
-                "Celebrating {$honoree}" . ($role_lbl ? " ({$role_lbl})" : '') . " for {$month_lbl}!",
-                'admin/index.php',
-                ['tag' => 'motm-' . $motm_id]
-            );
-        } catch (Throwable $e) {}
 
         // Fallback: if the honored member's team email wasn't among users table emails, still email them!
         if ($send_email && $hon_email !== '' && strpos($hon_email, '@') !== false && !isset($emailed_set[$hon_email])) {

@@ -62,17 +62,9 @@ $notifs = $conn->query("SELECT * FROM notifications {$where} ORDER BY created_at
 
 <div class="height-100">
 
-    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-        <div>
-            <h1><i class="fas fa-bell"></i> Notifications</h1>
-            <p>Stay updated with new project requests, applications, messages, and reviews</p>
-        </div>
-        <?php if (!empty($is_push_eligible_staff)): ?>
-        <button type="button" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="background:#024442;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:8px;box-shadow:0 4px 12px rgba(2,68,66,0.2);">
-            <span data-push-status-dot style="width:8px;height:8px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
-            <i class="fas fa-mobile-alt"></i> Mobile &amp; Desktop Push Settings
-        </button>
-        <?php endif; ?>
+    <div class="page-header">
+        <h1><i class="fas fa-bell"></i> Notifications</h1>
+        <p>Stay updated with new project requests, applications, messages, and reviews</p>
     </div>
 
     <!-- ── Stats row ──────────────────────────────────────────────────────── -->

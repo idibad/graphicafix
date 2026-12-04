@@ -5,7 +5,7 @@
  * - Falls back to offline.html (with inline logo) only for unvisited pages
  * - Automatically clears cached private pages on logout
  */
-const SHELL_CACHE = 'graphicafix-shell-v4';
+const SHELL_CACHE = 'graphicafix-shell-v3';
 const PAGES_CACHE = 'graphicafix-pages-v2';
 const MAX_CACHED_PAGES = 35;
 
@@ -23,7 +23,6 @@ const PRECACHE_SHELL = [
   './assets/css/dashboard.css',
   './assets/css/tasks_workspace.css',
   './assets/js/pwa-install.js',
-  './assets/js/push-notifications.js',
   './assets/js/offline-sync.js'
 ];
 
@@ -40,7 +39,7 @@ function isStaticAssetPath(pathname) {
 }
 
 function isAuthOrSensitivePath(pathname) {
-  return /(?:login|logout|forgot_password|reset_password|\/api\/|_api\.php|_action\.php|chat_stream\.php|chat_attachment\.php|mail_attachment\.php|generate_|download_)/i.test(pathname);
+  return /(?:login|logout|forgot_password|reset_password|\/api\/|_api\.php|_action\.php|generate_|download_)/i.test(pathname);
 }
 
 async function trimPagesCache(cache) {
@@ -195,145 +194,4 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Web Push Notifications (Android PWA, iOS 16.4+ Home Screen PWA, Desktop)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function resolveScopedUrl(relPath) {
-  try {
-    const clean = (relPath || 'admin/index.php').replace(/^\/+/, '');
-    return new URL(clean, self.registration.scope).href;
-  } catch (e) {
-    return self.registration.scope + 'admin/index.php';
-  }
-}
-
-self.addEventListener('push', (event) => {
-  let payload = {
-    title: 'Graphicafix Workspace',
-    body: 'You have a new workspace notification.',
-    url: 'admin/index.php',
-    category: 'announcements',
-    tag: 'gfx-push-' + Date.now(),
-    data: {}
-  };
-
-  if (event.data) {
-    try {
-      const parsed = event.data.json();
-      if (parsed && typeof parsed === 'object') {
-        payload = Object.assign(payload, parsed);
-      }
-    } catch (e) {
-      try {
-        const txt = event.data.text();
-        if (txt) payload.body = txt;
-      } catch (e2) {}
-    }
-  }
-
-  const iconUrl = resolveScopedUrl('assets/images/pwa/icon-192.png');
-  const targetUrl = resolveScopedUrl(payload.url || 'admin/index.php');
-
-  const notifOptions = {
-    body: payload.body || '',
-    icon: iconUrl,
-    badge: iconUrl,
-    tag: payload.tag || ('gfx-' + (payload.category || 'general')),
-    renotify: true,
-    vibrate: [120, 60, 120],
-    timestamp: (payload.ts ? payload.ts * 1000 : Date.now()),
-    data: {
-      url: targetUrl,
-      category: payload.category || 'announcements',
-      extra: payload.data || {}
-    }
-  };
-
-  // Always call showNotification (required by iOS APNs Web Push to prevent subscription revocation)
-  event.waitUntil(
-    self.registration.showNotification(payload.title || 'Graphicafix Workspace', notifOptions).then(() => {
-      if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
-        const count = (payload.data && typeof payload.data.badge === 'number') ? payload.data.badge : undefined;
-        return self.navigator.setAppBadge(count).catch(() => {});
-      }
-    })
-  );
-});
-
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-
-  const notifData = (event.notification && event.notification.data) ? event.notification.data : {};
-  const targetUrl = notifData.url || resolveScopedUrl('admin/index.php');
-
-  event.waitUntil(
-    (async () => {
-      if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
-        try { await self.navigator.clearAppBadge(); } catch (e) {}
-      }
-
-      const windowClients = await self.clients.matchAll({
-        type: 'window',
-        includeUncontrolled: true
-      });
-
-      const targetParsed = new URL(targetUrl);
-
-      // Prefer focusing an already-open tab at the exact URL
-      for (const client of windowClients) {
-        try {
-          const clientUrl = new URL(client.url);
-          if (clientUrl.origin === targetParsed.origin && clientUrl.pathname === targetParsed.pathname && clientUrl.search === targetParsed.search) {
-            if ('focus' in client) return client.focus();
-          }
-        } catch (e) {}
-      }
-
-      // Otherwise reuse any open same-origin PWA window and navigate it
-      for (const client of windowClients) {
-        try {
-          const clientUrl = new URL(client.url);
-          if (clientUrl.origin === targetParsed.origin) {
-            if ('navigate' in client) {
-              await client.navigate(targetUrl).catch(() => {});
-            }
-            if ('focus' in client) return client.focus();
-          }
-        } catch (e) {}
-      }
-
-      // No open window — launch the PWA directly to the target URL
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })()
-  );
-});
-
-self.addEventListener('pushsubscriptionchange', (event) => {
-  event.waitUntil(
-    (async () => {
-      try {
-        const options = (event.oldSubscription && event.oldSubscription.options)
-          ? event.oldSubscription.options
-          : { userVisibleOnly: true };
-        const newSub = await self.registration.pushManager.subscribe(options);
-        if (newSub) {
-          const apiUrl = resolveScopedUrl('admin/push_api.php?action=subscribe');
-          await fetch(apiUrl, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              subscription: newSub.toJSON(),
-              is_standalone: true
-            })
-          });
-        }
-      } catch (e) {}
-    })()
-  );
 });

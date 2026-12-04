@@ -52,23 +52,6 @@ include 'dashboard_header.php';
     </div>
 </div>
 
-<?php if (!empty($is_push_eligible_staff)): ?>
-<div class="profile-card" style="margin-top:20px;margin-bottom:60px;">
-    <div class="profile-header" style="margin-bottom:12px;">
-        <h3><i class="fas fa-bell" style="color:#024442;"></i> Push Notifications</h3>
-        <button type="button" class="main-btn" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="border:none;cursor:pointer;">Configure</button>
-    </div>
-    <div class="profile-body">
-        <div class="profile-row">
-            <span>This Device</span>
-            <strong data-push-status-text style="color:#64748b;">Checking...</strong>
-        </div>
-        <div style="font-size:12.5px;color:#64748b;line-height:1.5;padding:2px 4px;">
-            Manage Android &amp; iOS Home Screen App push alerts and toggle notifications per feature (Chat, Tasks, Announcements, DPR Reminders &amp; Approvals).
-        </div>
-    </div>
-</div>
-<?php endif; ?>
 
     </div>
     <style>
