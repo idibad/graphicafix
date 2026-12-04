@@ -331,6 +331,19 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
     </div>
 </div>
 
+<!-- ── MODAL: Message Info (Seen By) ── -->
+<div class="tc-modal-overlay" id="tcModalMessageInfo">
+    <div class="tc-modal-card tc-msginfo-card">
+        <div class="tc-modal-head">
+            <h3><i class="fas fa-info-circle"></i> Message Info</h3>
+            <button type="button" class="tc-modal-close" data-close-modal>&times;</button>
+        </div>
+        <div class="tc-modal-body" id="tcMessageInfoBody">
+            <div class="tc-details-empty">Loading…</div>
+        </div>
+    </div>
+</div>
+
 <!-- ── MODAL: Image Lightbox ── -->
 <div class="tc-modal-overlay tc-lightbox" id="tcLightbox">
     <button type="button" class="tc-lightbox-close" data-close-modal>&times;</button>

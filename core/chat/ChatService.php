@@ -1470,10 +1470,11 @@ class ChatService {
         $now = date('Y-m-d H:i:s');
         $upd = $conn->prepare("
             UPDATE `chat_members`
-            SET `last_read_message_id` = GREATEST(`last_read_message_id`, ?), `last_read_at` = ?
+            SET `last_read_at` = IF(? > `last_read_message_id` OR `last_read_at` IS NULL, ?, `last_read_at`),
+                `last_read_message_id` = GREATEST(`last_read_message_id`, ?)
             WHERE `conversation_id` = ? AND `user_id` = ?
         ");
-        $upd->bind_param('isii', $lastMessageId, $now, $conversationId, $userId);
+        $upd->bind_param('isiii', $lastMessageId, $now, $lastMessageId, $conversationId, $userId);
         $upd->execute();
         $upd->close();
 
@@ -1494,7 +1495,7 @@ class ChatService {
             $nUpd->close();
         }
 
-        if ($membership['type'] === 'dm' && $lastMessageId > (int)$membership['last_read_message_id']) {
+        if ($lastMessageId > (int)$membership['last_read_message_id']) {
             ChatBroadcaster::publish($conn, $conversationId, 'read_receipt', $userId, [
                 'user_id'              => $userId,
                 'last_read_message_id' => $lastMessageId,
@@ -1503,6 +1504,107 @@ class ChatService {
         }
 
         return ['ok' => true, 'last_read_message_id' => $lastMessageId];
+    }
+
+    /**
+     * Returns detailed read-receipt ("Seen by") information for a specific message
+     * in group/channel/project conversations.
+     */
+    public static function getMessageInfo(mysqli $conn, int $messageId, int $viewerId): array {
+        if ($messageId <= 0) {
+            return ['ok' => false, 'message' => 'Invalid message ID.'];
+        }
+
+        $stmt = $conn->prepare("
+            SELECT m.id, m.conversation_id, m.sender_id, m.msg_type, m.body,
+                   m.is_edited, m.edited_at, m.is_deleted, m.created_at,
+                   u.name AS sender_name, u.username AS sender_username,
+                   c.type AS conv_type, c.name AS conv_name,
+                   (SELECT COUNT(*) FROM `chat_attachments` a WHERE a.message_id = m.id) AS attachments_count
+            FROM `chat_messages` m
+            INNER JOIN `users` u ON u.user_id = m.sender_id
+            INNER JOIN `chat_conversations` c ON c.id = m.conversation_id
+            WHERE m.id = ?
+            LIMIT 1
+        ");
+        if (!$stmt) {
+            return ['ok' => false, 'message' => 'Database error.'];
+        }
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $msg = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$msg) {
+            return ['ok' => false, 'message' => 'Message not found.'];
+        }
+
+        $convId = (int)$msg['conversation_id'];
+        if (!self::getMembership($conn, $convId, $viewerId)) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        $senderId = (int)$msg['sender_id'];
+        $memStmt = $conn->prepare("
+            SELECT cm.user_id, cm.last_read_message_id, cm.last_read_at, cm.joined_at,
+                   u.name, u.username, u.role,
+                   p.status AS presence_status, p.last_seen_at
+            FROM `chat_members` cm
+            INNER JOIN `users` u ON u.user_id = cm.user_id
+            LEFT JOIN `chat_presence` p ON p.user_id = u.user_id
+            WHERE cm.conversation_id = ? AND cm.user_id <> ?
+            ORDER BY (cm.last_read_message_id >= ?) DESC, cm.last_read_at DESC, u.name ASC
+        ");
+        if (!$memStmt) {
+            return ['ok' => false, 'message' => 'Database error.'];
+        }
+        $memStmt->bind_param('iii', $convId, $senderId, $messageId);
+        $memStmt->execute();
+        $memRes = $memStmt->get_result();
+
+        $seenBy = [];
+        $notSeenBy = [];
+        $now = time();
+
+        while ($row = $memRes->fetch_assoc()) {
+            $entry = [
+                'user_id'    => (int)$row['user_id'],
+                'name'       => (string)($row['name'] ?: $row['username']),
+                'username'   => (string)$row['username'],
+                'role_label' => self::roleLabel((string)$row['role']),
+                'presence'   => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),
+                'seen_at'    => $row['last_read_at'] ? (string)$row['last_read_at'] : null,
+            ];
+            if ((int)$row['last_read_message_id'] >= $messageId) {
+                $seenBy[] = $entry;
+            } else {
+                $entry['seen_at'] = null;
+                $notSeenBy[] = $entry;
+            }
+        }
+        $memStmt->close();
+
+        return [
+            'ok' => true,
+            'message' => [
+                'id'                => (int)$msg['id'],
+                'conversation_id'   => $convId,
+                'conv_type'         => (string)$msg['conv_type'],
+                'conv_name'         => (string)($msg['conv_name'] ?? ''),
+                'sender_id'         => $senderId,
+                'sender_name'       => (string)($msg['sender_name'] ?: $msg['sender_username']),
+                'body'              => !empty($msg['is_deleted']) ? '' : (string)($msg['body'] ?? ''),
+                'is_edited'         => (int)$msg['is_edited'],
+                'edited_at'         => $msg['edited_at'] ? (string)$msg['edited_at'] : null,
+                'is_deleted'        => (int)$msg['is_deleted'],
+                'attachments_count' => (int)$msg['attachments_count'],
+                'created_at'        => (string)$msg['created_at'],
+            ],
+            'seen_by'          => $seenBy,
+            'not_seen_by'      => $notSeenBy,
+            'seen_count'       => count($seenBy),
+            'total_recipients' => count($seenBy) + count($notSeenBy),
+        ];
     }
 
     /**

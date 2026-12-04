@@ -576,6 +576,12 @@ switch ($action) {
         chatJson($res, $res['ok'] ? 200 : 403);
     }
 
+    case 'message_info': {
+        $msgId = (int)($input['message_id'] ?? 0);
+        $res = ChatService::getMessageInfo($conn, $msgId, $userId);
+        chatJson($res, $res['ok'] ? 200 : 403);
+    }
+
     case 'search_messages': {
         $q      = (string)($input['q'] ?? '');
         $convId = (int)($input['conversation_id'] ?? 0);

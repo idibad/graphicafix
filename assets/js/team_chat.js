@@ -48,6 +48,9 @@
         mentionMatches: [],
         mentionIndex: 0,
         mentionStartPos: -1,
+        openMessageInfoMsgId: 0,
+        activeActionsMsgId: 0,
+        longPressOpenedAt: 0,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -576,8 +579,14 @@
 
         if (type === 'read_receipt' && cid === state.activeConvId) {
             if (state.me && Number(payload.user_id) !== Number(state.me.user_id)) {
-                state.otherLastReadId = Math.max(state.otherLastReadId, Number(payload.last_read_message_id || 0));
-                renderMessages();
+                const conv = getActiveConv();
+                if (conv && conv.type === 'dm') {
+                    state.otherLastReadId = Math.max(state.otherLastReadId, Number(payload.last_read_message_id || 0));
+                    renderMessages();
+                }
+                if (state.openMessageInfoMsgId) {
+                    openMessageInfoModal(state.openMessageInfoMsgId, true);
+                }
             }
         }
     }
@@ -935,10 +944,12 @@
                 `<button type="button" class="tc-msg-act-btn" data-react-msg="${m.id}" data-react-emoji="${em}" title="React ${em}">${em}</button>`
             ).join('');
 
+            const showMsgInfo = !!(conv && conv.type !== 'dm');
             const toolbarHtml = m.is_deleted ? '' : `
                 <div class="tc-msg-actions">
                     ${quickReactBtns}
                     <button type="button" class="tc-msg-act-btn" data-reply-msg="${m.id}" title="Reply"><i class="fas fa-reply"></i></button>
+                    ${showMsgInfo ? `<button type="button" class="tc-msg-act-btn" data-info-msg="${m.id}" title="Message info (Seen by)"><i class="fas fa-info-circle"></i></button>` : ''}
                     <button type="button" class="tc-msg-act-btn" data-pin-msg="${m.id}" title="${m.is_pinned ? 'Unpin' : 'Pin'}"><i class="fas fa-thumbtack"></i></button>
                     ${canEdit ? `<button type="button" class="tc-msg-act-btn" data-edit-msg="${m.id}" title="Edit"><i class="fas fa-pen"></i></button>` : ''}
                     ${canDelete ? `<button type="button" class="tc-msg-act-btn danger" data-del-msg="${m.id}" title="Delete"><i class="fas fa-trash"></i></button>` : ''}
@@ -989,6 +1000,108 @@
         });
 
         list.innerHTML = html;
+        state.activeActionsMsgId = 0;
+    }
+
+    function closeMessageActions() {
+        document.querySelectorAll('.tc-msg-row.actions-open, .tc-msg-row.actions-below, .tc-msg-row.pressing').forEach((el) => {
+            el.classList.remove('actions-open', 'actions-below', 'pressing');
+        });
+        state.activeActionsMsgId = 0;
+    }
+
+    function formatSeenTimestamp(dtStr) {
+        if (!dtStr) return 'Seen';
+        const d = new Date(dtStr.replace(' ', 'T'));
+        if (isNaN(d.getTime())) return 'Seen';
+        const today = new Date();
+        const yest = new Date();
+        yest.setDate(today.getDate() - 1);
+        const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (d.toDateString() === today.toDateString()) return `Today, ${t}`;
+        if (d.toDateString() === yest.toDateString()) return `Yesterday, ${t}`;
+        return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + `, ${t}`;
+    }
+
+    async function openMessageInfoModal(msgId, silentRefresh = false) {
+        if (!msgId) return;
+        state.openMessageInfoMsgId = msgId;
+        const body = $('tcMessageInfoBody');
+        if (!silentRefresh) {
+            body.innerHTML = `<div class="tc-skeleton-wrap"><div class="tc-skeleton-line"></div><div class="tc-skeleton-line short"></div></div>`;
+            openModal('tcModalMessageInfo');
+        }
+        try {
+            const res = await apiGet('message_info', { message_id: msgId });
+            if (!res.ok || !res.message) {
+                if (!silentRefresh) {
+                    body.innerHTML = `<div class="tc-details-empty">${esc(res.message || 'Could not load message info.')}</div>`;
+                }
+                return;
+            }
+            if (state.openMessageInfoMsgId !== msgId) return;
+
+            const m = res.message;
+            const seenBy = res.seen_by || [];
+            const notSeenBy = res.not_seen_by || [];
+            const previewText = m.body
+                ? m.body
+                : (m.attachments_count > 0 ? `📎 ${m.attachments_count} attachment${m.attachments_count > 1 ? 's' : ''}` : 'Message');
+
+            const renderMemberRow = (u, showTime) => `
+                <div class="tc-msginfo-row">
+                    <div class="tc-msginfo-row-left">
+                        <span class="tc-msginfo-avatar">
+                            ${esc(initials(u.name))}
+                            <span class="tc-avatar-dot tc-dot ${esc(u.presence || 'offline')}"></span>
+                        </span>
+                        <div style="min-width:0;">
+                            <div class="tc-msginfo-name">${esc(u.name)}</div>
+                            <div class="tc-msginfo-sub">${esc(u.role_label)}</div>
+                        </div>
+                    </div>
+                    ${showTime ? `<span class="tc-msginfo-time">${esc(formatSeenTimestamp(u.seen_at))}</span>` : ''}
+                </div>
+            `;
+
+            let html = `
+                <div class="tc-msginfo-preview">
+                    <div class="tc-msginfo-preview-head">
+                        <strong>${esc(m.sender_name)}</strong>
+                        <span>${esc(formatSeenTimestamp(m.created_at))}${m.is_edited ? ' · edited' : ''}</span>
+                    </div>
+                    <div class="tc-msginfo-preview-body">${esc(previewText)}</div>
+                </div>
+                <div class="tc-msginfo-section">
+                    <div class="tc-msginfo-heading seen">
+                        <span><i class="fas fa-check-double" style="margin-right:5px;"></i>Seen by</span>
+                        <span>${res.seen_count} of ${res.total_recipients}</span>
+                    </div>
+                    ${seenBy.length
+                        ? seenBy.map((u) => renderMemberRow(u, true)).join('')
+                        : `<div class="tc-details-empty" style="padding:12px 6px;">No one else has seen this message yet.</div>`
+                    }
+                </div>
+            `;
+
+            if (notSeenBy.length) {
+                html += `
+                    <div class="tc-msginfo-section">
+                        <div class="tc-msginfo-heading">
+                            <span><i class="far fa-clock" style="margin-right:5px;"></i>Not seen yet</span>
+                            <span>${notSeenBy.length}</span>
+                        </div>
+                        ${notSeenBy.map((u) => renderMemberRow(u, false)).join('')}
+                    </div>
+                `;
+            }
+
+            body.innerHTML = html;
+        } catch (err) {
+            if (!silentRefresh) {
+                body.innerHTML = `<div class="tc-details-empty">Could not load message info.</div>`;
+            }
+        }
     }
 
     function renderTypingBar() {
@@ -1263,6 +1376,7 @@
     }
     function closeAllModals() {
         document.querySelectorAll('.tc-modal-overlay.open').forEach((m) => m.classList.remove('open'));
+        state.openMessageInfoMsgId = 0;
     }
 
     async function openCreateChannelModal() {
@@ -1465,6 +1579,9 @@
         document.addEventListener('click', (e) => {
             if (!e.target.closest('.tc-presence-bar')) $('tcPresenceMenu').classList.remove('open');
             if (!e.target.closest('#tcEmojiPopover') && !e.target.closest('#tcEmojiBtn')) $('tcEmojiPopover').style.display = 'none';
+            if (state.activeActionsMsgId && !e.target.closest('.tc-msg-actions') && (Date.now() - state.longPressOpenedAt >= 400)) {
+                closeMessageActions();
+            }
         });
         $('tcPresenceMenu').querySelectorAll('button[data-status]').forEach((btn) => {
             btn.addEventListener('click', async () => {
@@ -1682,8 +1799,93 @@
             if (latestId > 0) markConversationRead(state.activeConvId, latestId);
         });
 
-        // Message list delegation (reactions, reply, pin, edit, delete, lightbox, jump)
+        // Mobile press-and-hold to reveal message reactions/actions (single tap does NOT open actions)
+        let pressTimer = null;
+        let pressRow = null;
+        let pressStartX = 0;
+        let pressStartY = 0;
+
+        function cancelLongPress() {
+            if (pressTimer) {
+                clearTimeout(pressTimer);
+                pressTimer = null;
+            }
+            if (pressRow) {
+                pressRow.classList.remove('pressing');
+                pressRow = null;
+            }
+        }
+
+        $('tcMessagesList').addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) { cancelLongPress(); return; }
+            if (e.target.closest('.tc-msg-actions') || e.target.closest('.tc-react-pill')) return;
+            const bubble = e.target.closest('.tc-bubble');
+            const row = bubble ? bubble.closest('.tc-msg-row') : null;
+            if (!row || bubble.classList.contains('is-deleted')) return;
+
+            cancelLongPress();
+            pressRow = row;
+            pressStartX = e.touches[0].clientX;
+            pressStartY = e.touches[0].clientY;
+            row.classList.add('pressing');
+
+            pressTimer = setTimeout(() => {
+                pressTimer = null;
+                if (!pressRow) return;
+                const targetRow = pressRow;
+                pressRow = null;
+                targetRow.classList.remove('pressing');
+                closeMessageActions();
+                const wrapRect = $('tcMessagesWrap').getBoundingClientRect();
+                const rowRect = targetRow.getBoundingClientRect();
+                if ((rowRect.top - wrapRect.top) < 54) {
+                    targetRow.classList.add('actions-below');
+                }
+                targetRow.classList.add('actions-open');
+                state.activeActionsMsgId = Number(targetRow.dataset.msgId || 0);
+                state.longPressOpenedAt = Date.now();
+                if (navigator.vibrate) {
+                    try { navigator.vibrate(15); } catch (err) {}
+                }
+            }, 400);
+        }, { passive: true });
+
+        $('tcMessagesList').addEventListener('touchmove', (e) => {
+            if (!pressTimer || !e.touches.length) return;
+            const dx = Math.abs(e.touches[0].clientX - pressStartX);
+            const dy = Math.abs(e.touches[0].clientY - pressStartY);
+            if (dx > 10 || dy > 10) cancelLongPress();
+        }, { passive: true });
+
+        $('tcMessagesList').addEventListener('touchend', cancelLongPress, { passive: true });
+        $('tcMessagesList').addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+        $('tcMessagesList').addEventListener('contextmenu', (e) => {
+            const isTouch = window.matchMedia('(hover: none)').matches || window.innerWidth < 768;
+            if (isTouch && e.target.closest('.tc-bubble')) {
+                e.preventDefault();
+            }
+        });
+
+        $('tcMessagesWrap').addEventListener('scroll', () => {
+            if (state.activeActionsMsgId) closeMessageActions();
+        }, { passive: true });
+
+        // Message list delegation (reactions, reply, info, pin, edit, delete, lightbox, jump)
         $('tcMessagesList').addEventListener('click', async (e) => {
+            const insideActions = !!e.target.closest('.tc-msg-actions');
+            if (state.activeActionsMsgId && !insideActions) {
+                if (Date.now() - state.longPressOpenedAt < 400) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+                closeMessageActions();
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
             const lb = e.target.closest('[data-lightbox-src]');
             if (lb) {
                 $('tcLightboxImg').src = lb.dataset.lightboxSrc;
@@ -1697,6 +1899,7 @@
 
             const reactBtn = e.target.closest('[data-react-msg]');
             if (reactBtn) {
+                closeMessageActions();
                 const mid = Number(reactBtn.dataset.reactMsg);
                 const em = reactBtn.dataset.reactEmoji;
                 const res = await apiPost('toggle_reaction', { message_id: mid, emoji: em });
@@ -1707,8 +1910,16 @@
                 return;
             }
 
+            const infoBtn = e.target.closest('[data-info-msg]');
+            if (infoBtn) {
+                closeMessageActions();
+                openMessageInfoModal(Number(infoBtn.dataset.infoMsg));
+                return;
+            }
+
             const replyBtn = e.target.closest('[data-reply-msg]');
             if (replyBtn) {
+                closeMessageActions();
                 const m = state.messages.find((x) => x.id === Number(replyBtn.dataset.replyMsg));
                 if (!m) return;
                 state.editingMsg = null;
@@ -1722,6 +1933,7 @@
 
             const pinBtn = e.target.closest('[data-pin-msg]');
             if (pinBtn) {
+                closeMessageActions();
                 const mid = Number(pinBtn.dataset.pinMsg);
                 const res = await apiPost('toggle_pin_message', { message_id: mid });
                 if (res.ok) {
@@ -1734,6 +1946,7 @@
 
             const editBtn = e.target.closest('[data-edit-msg]');
             if (editBtn) {
+                closeMessageActions();
                 const m = state.messages.find((x) => x.id === Number(editBtn.dataset.editMsg));
                 if (!m) return;
                 state.replyTo = null;
@@ -1750,6 +1963,7 @@
 
             const delBtn = e.target.closest('[data-del-msg]');
             if (delBtn) {
+                closeMessageActions();
                 const mid = Number(delBtn.dataset.delMsg);
                 const ok = typeof window.showConfirmDialog === 'function'
                     ? await window.showConfirmDialog({ title: 'Delete Message', message: 'Remove this message for everyone in the conversation?', confirmText: 'Delete', confirmClass: 'btn-danger' })
@@ -1984,6 +2198,7 @@
                 $('tcFilterInput').select();
             } else if (e.key === 'Escape') {
                 closeAllModals();
+                closeMessageActions();
             }
         });
 
