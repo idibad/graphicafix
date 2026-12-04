@@ -77,7 +77,8 @@
                 .tc-quick-form{padding:10px;border-top:1px solid #e6ecf1;display:flex;gap:6px;background:#fff}
                 .tc-quick-form input{flex:1;height:36px;border:1px solid #cbd5e1;border-radius:9px;padding:0 11px;font-size:13px;outline:none}
                 .tc-quick-form input:focus{border-color:#024442}
-                .tc-quick-form button{border:none;background:#024442;color:#b8f35a;width:36px;height:36px;border-radius:9px;cursor:pointer}
+                .tc-quick-form button{border:none;background:transparent;color:#024442;width:36px;height:36px;border-radius:9px;cursor:pointer;font-size:16px}
+                .tc-quick-form button:hover{color:#035c59}
             `;
             document.head.appendChild(st);
         }

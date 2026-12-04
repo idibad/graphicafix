@@ -1172,20 +1172,20 @@
     width: 34px;
     height: 34px;
     border: none;
-    border-radius: 10px;
-    background: var(--tc-primary);
-    color: var(--tc-lime);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--tc-primary);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 13.5px;
+    font-size: 16px;
     flex-shrink: 0;
-    transition: background 0.15s, transform 0.1s;
+    transition: color 0.15s, transform 0.1s;
 }
-.tc-send-btn:hover { background: var(--tc-primary-hover); }
-.tc-send-btn:active { transform: scale(0.95); }
-.tc-send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tc-send-btn:hover { background: transparent; color: var(--tc-primary-hover); transform: translateX(1px); }
+.tc-send-btn:active { transform: scale(0.92); }
+.tc-send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── Right Details Drawer ──────────────────────────────────────────────────── */
 .tc-details {
