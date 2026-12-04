@@ -581,7 +581,8 @@
 .tc-messages-wrap {
     flex: 1;
     overflow-y: auto;
-    padding: 18px 22px 10px;
+    overflow-x: hidden;
+    padding: 16px 20px 12px;
     position: relative;
     background: var(--tc-canvas);
 }
@@ -971,8 +972,8 @@
     z-index: 15;
     transition: opacity 0.12s ease;
 }
-.tc-msg-row.other .tc-msg-actions { right: -4px; }
-.tc-msg-row.mine .tc-msg-actions { left: -4px; }
+.tc-msg-row.other .tc-msg-actions { left: 0; }
+.tc-msg-row.mine .tc-msg-actions { right: 0; }
 .tc-msg-row:hover .tc-msg-actions,
 .tc-bubble-wrap:focus-within .tc-msg-actions {
     opacity: 1;
@@ -1014,12 +1015,14 @@
 
 /* Typing Bar */
 .tc-typing-bar {
-    min-height: 20px;
-    padding: 2px 22px;
+    padding: 4px 20px 6px;
     font-size: 11.5px;
     color: var(--tc-primary);
     font-weight: 500;
     background: var(--tc-canvas);
+}
+.tc-typing-bar:empty {
+    display: none;
 }
 
 /* ── Minimal Composer ──────────────────────────────────────────────────────── */
