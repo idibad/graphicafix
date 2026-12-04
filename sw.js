@@ -39,7 +39,7 @@ function isStaticAssetPath(pathname) {
 }
 
 function isAuthOrSensitivePath(pathname) {
-  return /(?:login|logout|forgot_password|reset_password|\/api\/|_api\.php|_action\.php|generate_|download_)/i.test(pathname);
+  return /(?:login|logout|forgot_password|reset_password|\/api\/|_api\.php|_action\.php|chat_attachment\.php|mail_attachment\.php|generate_|download_)/i.test(pathname);
 }
 
 async function trimPagesCache(cache) {

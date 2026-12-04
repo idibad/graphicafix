@@ -1,0 +1,1761 @@
+<?php
+/**
+ * core/chat/ChatService.php
+ * Core domain service for Graphicafix Real-Time Team Chat.
+ * Handles RBAC, channels/DMs/groups, messages, attachments, reactions,
+ * @mentions, presence, typing indicators, search, and Graphicafix entity linking.
+ */
+
+require_once __DIR__ . '/../chat_schema.php';
+require_once __DIR__ . '/ChatBroadcaster.php';
+
+class ChatService {
+    public const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
+    public const MAX_FILES_PER_MESSAGE = 5;
+    public const MAX_MESSAGE_LENGTH = 5000;
+    public const ATTACHMENT_DIR = __DIR__ . '/../../uploads/chat';
+    public const ONLINE_TTL_SECONDS = 90;
+    public const AWAY_TTL_SECONDS = 300;
+
+    public const ALLOWED_MIME_TYPES = [
+        'image/jpeg'      => 'jpg',
+        'image/png'       => 'png',
+        'image/gif'       => 'gif',
+        'image/webp'      => 'webp',
+        'application/pdf' => 'pdf',
+        'text/plain'      => 'txt',
+        'text/csv'        => 'csv',
+        'application/zip' => 'zip',
+        'application/x-zip-compressed' => 'zip',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/vnd.ms-powerpoint' => 'ppt',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+    ];
+
+    public const ALLOWED_REACTIONS = ['👍', '❤️', '🔥', '😂', '🎉', '👀', '✅', '🙏', '🚀', '👏', '💡', '⚡'];
+
+    public static function isInternalStaffRole(string $role): bool {
+        $r = strtolower(trim($role));
+        return in_array($r, ['super_admin', 'superadmin', 'admin', 'manager', 'pm', 'hrm', 'sales', 'user', 'teacher'], true);
+    }
+
+    public static function isSuperAdminRole(string $role): bool {
+        $r = strtolower(trim($role));
+        return ($r === 'super_admin' || $r === 'superadmin');
+    }
+
+    public static function canPostInReadonly(string $role): bool {
+        $r = strtolower(trim($role));
+        return in_array($r, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm'], true);
+    }
+
+    public static function roleLabel(string $role): string {
+        $map = [
+            'super_admin' => 'Super Admin',
+            'superadmin'  => 'Super Admin',
+            'admin'       => 'Admin Officer',
+            'pm'          => 'Project Manager',
+            'manager'     => 'Manager',
+            'hrm'         => 'HR Officer',
+            'sales'       => 'Sales Executive',
+            'teacher'     => 'Teacher',
+            'user'        => 'Staff',
+        ];
+        $r = strtolower(trim($role));
+        return $map[$r] ?? ucfirst($r ?: 'Staff');
+    }
+
+    /**
+     * Ensures the given staff user is enrolled in all default public channels (#general, #announcements).
+     * Cached once per session to avoid unnecessary INSERT IGNORE writes on every dashboard page load.
+     */
+    public static function ensureUserInDefaultChannels(mysqli $conn, int $userId, string $role): void {
+        if ($userId <= 0 || !self::isInternalStaffRole($role)) {
+            return;
+        }
+        if (!empty($_SESSION['gfx_chat_enrolled_uid']) && (int)$_SESSION['gfx_chat_enrolled_uid'] === $userId) {
+            return;
+        }
+        ensure_chat_schema($conn);
+        $memberRole = self::isSuperAdminRole($role) ? 'owner' : 'member';
+        $stmt = @$conn->prepare("
+            INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`)
+            SELECT `id`, ?, ?
+            FROM `chat_conversations`
+            WHERE `is_default` = 1 AND `is_archived` = 0
+        ");
+        if ($stmt) {
+            $stmt->bind_param('is', $userId, $memberRole);
+            if (@$stmt->execute() && session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['gfx_chat_enrolled_uid'] = $userId;
+            }
+            $stmt->close();
+        }
+    }
+
+    /**
+     * Fetches active internal staff directory with live presence and today's attendance status.
+     */
+    public static function getStaffDirectory(mysqli $conn, int $excludeUserId = 0): array {
+        ensure_chat_schema($conn);
+
+        $hasStatusCol = false;
+        $colChk = @$conn->query("SHOW COLUMNS FROM `users` LIKE 'status'");
+        if ($colChk && $colChk->num_rows > 0) {
+            $hasStatusCol = true;
+        }
+
+        $statusWhere = $hasStatusCol ? "AND (u.status IS NULL OR LOWER(u.status) = 'active')" : "";
+        $excludeWhere = $excludeUserId > 0 ? "AND u.user_id <> " . intval($excludeUserId) : "";
+
+        $today = date('Y-m-d');
+        $hasAttendance = false;
+        $attChk = @$conn->query("SHOW TABLES LIKE 'attendance_records'");
+        if ($attChk && $attChk->num_rows > 0) {
+            $hasAttendance = true;
+        }
+
+        $attJoin = $hasAttendance
+            ? "LEFT JOIN `attendance_records` ar ON ar.user_id = u.user_id AND ar.attendance_date = '{$today}'"
+            : "";
+        $attSelect = $hasAttendance
+            ? ", ar.check_in_time, ar.check_out_time, ar.location_type"
+            : ", NULL AS check_in_time, NULL AS check_out_time, NULL AS location_type";
+
+        $sql = "
+            SELECT u.user_id, u.name, u.username, u.email, u.role,
+                   p.status AS presence_status, p.custom_status, p.last_seen_at
+                   {$attSelect}
+            FROM `users` u
+            LEFT JOIN `chat_presence` p ON p.user_id = u.user_id
+            {$attJoin}
+            WHERE LOWER(u.role) IN ('super_admin','superadmin','admin','manager','pm','hrm','sales','user','teacher')
+              {$statusWhere}
+              {$excludeWhere}
+            ORDER BY u.name ASC
+        ";
+
+        $res = @$conn->query($sql);
+        $users = [];
+        if ($res) {
+            $now = time();
+            while ($row = $res->fetch_assoc()) {
+                $effectiveStatus = self::computeEffectivePresence(
+                    $row['presence_status'] ?? null,
+                    $row['last_seen_at'] ?? null,
+                    $now
+                );
+                $attLabel = null;
+                if (!empty($row['check_in_time']) && empty($row['check_out_time'])) {
+                    $loc = ucfirst(strtolower((string)($row['location_type'] ?? 'active')));
+                    $attLabel = ($loc === 'Unknown' || $loc === 'Denied') ? 'Checked In' : $loc;
+                }
+                $users[] = [
+                    'user_id'          => (int)$row['user_id'],
+                    'name'             => (string)($row['name'] ?: $row['username']),
+                    'username'         => (string)$row['username'],
+                    'email'            => (string)($row['email'] ?? ''),
+                    'role'             => strtolower((string)$row['role']),
+                    'role_label'       => self::roleLabel((string)$row['role']),
+                    'presence'         => $effectiveStatus,
+                    'custom_status'    => $row['custom_status'] ? (string)$row['custom_status'] : '',
+                    'last_seen_at'     => $row['last_seen_at'],
+                    'attendance_badge' => $attLabel,
+                ];
+            }
+        }
+        return $users;
+    }
+
+    public static function computeEffectivePresence(?string $storedStatus, ?string $lastSeenAt, ?int $nowTs = null): string {
+        $now = $nowTs ?? time();
+        if (empty($lastSeenAt)) {
+            return 'offline';
+        }
+        $seen = strtotime($lastSeenAt);
+        if (!$seen) {
+            return 'offline';
+        }
+        $age = $now - $seen;
+        if ($age > self::AWAY_TTL_SECONDS) {
+            return 'offline';
+        }
+        if ($storedStatus === 'offline') {
+            return 'offline';
+        }
+        if ($age > self::ONLINE_TTL_SECONDS) {
+            return 'away';
+        }
+        return in_array($storedStatus, ['online', 'away', 'busy'], true) ? $storedStatus : 'online';
+    }
+
+    /**
+     * Lists all conversations the user belongs to, enriched with unread counts,
+     * DM counterpart info, last message preview, and project metadata.
+     */
+    public static function getUserConversations(mysqli $conn, int $userId, string $role): array {
+        self::ensureUserInDefaultChannels($conn, $userId, $role);
+
+        $sql = "
+            SELECT c.*,
+                   cm.member_role, cm.last_read_message_id, cm.notify_level, cm.is_pinned,
+                   (
+                       SELECT COUNT(*)
+                       FROM `chat_messages` m2
+                       WHERE m2.conversation_id = c.id
+                         AND m2.id > cm.last_read_message_id
+                         AND m2.sender_id <> ?
+                         AND m2.is_deleted = 0
+                   ) AS unread_count,
+                   (
+                       SELECT COUNT(*)
+                       FROM `chat_members` cm2
+                       WHERE cm2.conversation_id = c.id
+                   ) AS member_count,
+                   lm.body AS last_msg_body,
+                   lm.msg_type AS last_msg_type,
+                   lm.is_deleted AS last_msg_deleted,
+                   lm.sender_id AS last_msg_sender_id,
+                   lu.name AS last_msg_sender_name
+            FROM `chat_conversations` c
+            INNER JOIN `chat_members` cm ON cm.conversation_id = c.id AND cm.user_id = ?
+            LEFT JOIN `chat_messages` lm ON lm.id = c.last_message_id
+            LEFT JOIN `users` lu ON lu.user_id = lm.sender_id
+            WHERE c.is_archived = 0
+            ORDER BY cm.is_pinned DESC, COALESCE(c.last_message_at, c.created_at) DESC, c.id ASC
+        ";
+
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->bind_param('ii', $userId, $userId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+
+        $conversations = [];
+        $dmConvIds = [];
+        while ($row = $res->fetch_assoc()) {
+            $convId = (int)$row['id'];
+            if ($row['type'] === 'dm') {
+                $dmConvIds[] = $convId;
+            }
+            $preview = '';
+            if (!empty($row['last_message_id'])) {
+                if (!empty($row['last_msg_deleted'])) {
+                    $preview = 'Message deleted';
+                } elseif ($row['last_msg_type'] === 'file' && trim((string)$row['last_msg_body']) === '') {
+                    $preview = '📎 Shared an attachment';
+                } else {
+                    $preview = mb_substr(preg_replace('/\s+/', ' ', trim((string)$row['last_msg_body'])), 0, 90);
+                }
+            }
+
+            $conversations[$convId] = [
+                'id'                   => $convId,
+                'type'                 => (string)$row['type'],
+                'name'                 => (string)($row['name'] ?? ''),
+                'slug'                 => (string)($row['slug'] ?? ''),
+                'description'          => (string)($row['description'] ?? ''),
+                'project_id'           => $row['project_id'] ? (int)$row['project_id'] : null,
+                'is_private'           => (int)$row['is_private'],
+                'is_readonly'          => (int)$row['is_readonly'],
+                'is_default'           => (int)$row['is_default'],
+                'created_by'           => $row['created_by'] ? (int)$row['created_by'] : null,
+                'member_role'          => (string)$row['member_role'],
+                'member_count'         => (int)$row['member_count'],
+                'last_read_message_id' => (int)$row['last_read_message_id'],
+                'notify_level'         => (string)$row['notify_level'],
+                'is_pinned'            => (int)$row['is_pinned'],
+                'unread_count'         => (int)$row['unread_count'],
+                'last_message_id'      => $row['last_message_id'] ? (int)$row['last_message_id'] : 0,
+                'last_message_at'      => $row['last_message_at'] ?: $row['created_at'],
+                'last_msg_preview'     => $preview,
+                'last_msg_sender_id'   => $row['last_msg_sender_id'] ? (int)$row['last_msg_sender_id'] : 0,
+                'last_msg_sender_name' => (string)($row['last_msg_sender_name'] ?? ''),
+                'can_post'             => ($row['is_readonly'] ? self::canPostInReadonly($role) : true),
+                'dm_user'              => null,
+            ];
+        }
+        $stmt->close();
+
+        // Resolve counterpart user for 1-on-1 DMs
+        if (!empty($dmConvIds)) {
+            $in = implode(',', array_map('intval', $dmConvIds));
+            $dmSql = "
+                SELECT cm.conversation_id, u.user_id, u.name, u.username, u.role,
+                       p.status AS presence_status, p.custom_status, p.last_seen_at
+                FROM `chat_members` cm
+                INNER JOIN `users` u ON u.user_id = cm.user_id
+                LEFT JOIN `chat_presence` p ON p.user_id = u.user_id
+                WHERE cm.conversation_id IN ({$in}) AND cm.user_id <> {$userId}
+            ";
+            $dmRes = @$conn->query($dmSql);
+            if ($dmRes) {
+                $now = time();
+                while ($r = $dmRes->fetch_assoc()) {
+                    $cid = (int)$r['conversation_id'];
+                    if (isset($conversations[$cid])) {
+                        $conversations[$cid]['name'] = (string)($r['name'] ?: $r['username']);
+                        $conversations[$cid]['dm_user'] = [
+                            'user_id'       => (int)$r['user_id'],
+                            'name'          => (string)($r['name'] ?: $r['username']),
+                            'username'      => (string)$r['username'],
+                            'role'          => strtolower((string)$r['role']),
+                            'role_label'    => self::roleLabel((string)$r['role']),
+                            'presence'      => self::computeEffectivePresence($r['presence_status'] ?? null, $r['last_seen_at'] ?? null, $now),
+                            'custom_status' => (string)($r['custom_status'] ?? ''),
+                            'last_seen_at'  => $r['last_seen_at'],
+                        ];
+                    }
+                }
+            }
+        }
+
+        return array_values($conversations);
+    }
+
+    /**
+     * Lists public channels that the user hasn't joined yet so they can browse & join.
+     */
+    public static function getBrowseablePublicChannels(mysqli $conn, int $userId): array {
+        ensure_chat_schema($conn);
+        $stmt = $conn->prepare("
+            SELECT c.id, c.name, c.slug, c.description, c.is_readonly,
+                   (SELECT COUNT(*) FROM `chat_members` cm2 WHERE cm2.conversation_id = c.id) AS member_count
+            FROM `chat_conversations` c
+            LEFT JOIN `chat_members` cm ON cm.conversation_id = c.id AND cm.user_id = ?
+            WHERE c.type IN ('channel', 'project')
+              AND c.is_private = 0
+              AND c.is_archived = 0
+              AND cm.user_id IS NULL
+            ORDER BY c.name ASC
+        ");
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $list = [];
+        while ($row = $res->fetch_assoc()) {
+            $list[] = [
+                'id'           => (int)$row['id'],
+                'name'         => (string)$row['name'],
+                'slug'         => (string)$row['slug'],
+                'description'  => (string)($row['description'] ?? ''),
+                'is_readonly'  => (int)$row['is_readonly'],
+                'member_count' => (int)$row['member_count'],
+            ];
+        }
+        $stmt->close();
+        return $list;
+    }
+
+    /**
+     * Total unread message count across all non-muted conversations for a user.
+     */
+    public static function getTotalUnreadCount(mysqli $conn, int $userId, string $role): int {
+        if ($userId <= 0 || !self::isInternalStaffRole($role)) {
+            return 0;
+        }
+        try {
+            self::ensureUserInDefaultChannels($conn, $userId, $role);
+
+            $stmt = $conn->prepare("
+                SELECT COUNT(m.id) AS total_unread
+                FROM `chat_members` cm
+                INNER JOIN `chat_conversations` c ON c.id = cm.conversation_id AND c.is_archived = 0
+                INNER JOIN `chat_messages` m
+                    ON m.conversation_id = cm.conversation_id
+                   AND m.id > cm.last_read_message_id
+                   AND m.sender_id <> ?
+                   AND m.is_deleted = 0
+                WHERE cm.user_id = ?
+                  AND cm.notify_level <> 'muted'
+            ");
+            if (!$stmt) {
+                return 0;
+            }
+            $stmt->bind_param('ii', $userId, $userId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            return (int)($row['total_unread'] ?? 0);
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Checks whether $userId is a member of $conversationId and returns their membership row.
+     */
+    public static function getMembership(mysqli $conn, int $conversationId, int $userId): ?array {
+        $stmt = $conn->prepare("
+            SELECT cm.*, c.type, c.name, c.slug, c.description, c.is_private, c.is_readonly, c.is_archived, c.is_default, c.project_id, c.created_by
+            FROM `chat_members` cm
+            INNER JOIN `chat_conversations` c ON c.id = cm.conversation_id
+            WHERE cm.conversation_id = ? AND cm.user_id = ?
+            LIMIT 1
+        ");
+        if (!$stmt) {
+            return null;
+        }
+        $stmt->bind_param('ii', $conversationId, $userId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return $row ?: null;
+    }
+
+    /**
+     * Lists conversation IDs the user belongs to (fast helper for SSE / sync).
+     */
+    public static function getUserConversationIds(mysqli $conn, int $userId): array {
+        $stmt = $conn->prepare("
+            SELECT cm.conversation_id
+            FROM `chat_members` cm
+            INNER JOIN `chat_conversations` c ON c.id = cm.conversation_id AND c.is_archived = 0
+            WHERE cm.user_id = ?
+        ");
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $ids = [];
+        while ($row = $res->fetch_assoc()) {
+            $ids[] = (int)$row['conversation_id'];
+        }
+        $stmt->close();
+        return $ids;
+    }
+
+    /**
+     * Creates a new channel (public, private, or project-linked).
+     */
+    public static function createChannel(
+        mysqli $conn,
+        int $creatorId,
+        string $creatorRole,
+        string $name,
+        string $description = '',
+        bool $isPrivate = false,
+        array $memberIds = [],
+        ?int $projectId = null,
+        bool $isReadonly = false
+    ): array {
+        ensure_chat_schema($conn);
+
+        $name = trim(preg_replace('/\s+/', ' ', $name));
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 80) {
+            return ['ok' => false, 'message' => 'Channel name must be between 2 and 80 characters.'];
+        }
+
+        $slugBase = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', $name), '-'));
+        if ($slugBase === '') {
+            $slugBase = 'channel';
+        }
+        $slug = $slugBase;
+        $suffix = 1;
+        while (true) {
+            $chk = $conn->prepare("SELECT id FROM `chat_conversations` WHERE `slug` = ? LIMIT 1");
+            $chk->bind_param('s', $slug);
+            $chk->execute();
+            $exists = $chk->get_result()->num_rows > 0;
+            $chk->close();
+            if (!$exists) {
+                break;
+            }
+            $suffix++;
+            $slug = $slugBase . '-' . $suffix;
+        }
+
+        $type = ($projectId && $projectId > 0) ? 'project' : 'channel';
+        $privInt = $isPrivate ? 1 : 0;
+        $roInt = ($isReadonly && self::canPostInReadonly($creatorRole)) ? 1 : 0;
+        $projVal = ($projectId && $projectId > 0) ? $projectId : null;
+        $now = date('Y-m-d H:i:s');
+
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_conversations`
+                (`type`, `name`, `slug`, `description`, `project_id`, `is_private`, `is_readonly`, `created_by`, `last_message_at`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        if (!$stmt) {
+            return ['ok' => false, 'message' => 'Failed to create channel.'];
+        }
+        $stmt->bind_param('ssssiiiis', $type, $name, $slug, $description, $projVal, $privInt, $roInt, $creatorId, $now);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            return ['ok' => false, 'message' => 'Could not save channel.'];
+        }
+        $convId = (int)$stmt->insert_id;
+        $stmt->close();
+
+        // Add creator as owner
+        $insOwn = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'owner')");
+        $insOwn->bind_param('ii', $convId, $creatorId);
+        $insOwn->execute();
+        $insOwn->close();
+
+        // Add invited staff members (or all active staff if public and no specific list provided)
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $memberIds), static fn($v) => $v > 0 && $v !== $creatorId)));
+        if (!empty($cleanIds)) {
+            $insMem = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'member')");
+            foreach ($cleanIds as $uid) {
+                $insMem->bind_param('ii', $convId, $uid);
+                $insMem->execute();
+            }
+            $insMem->close();
+        }
+
+        // System welcome message
+        $creatorName = $_SESSION['name'] ?? ($_SESSION['username'] ?? 'Someone');
+        self::insertSystemMessage($conn, $convId, $creatorId, "{$creatorName} created #{$name}.");
+
+        ChatBroadcaster::publish($conn, 0, 'conversation_created', $creatorId, [
+            'conversation_id' => $convId,
+            'type'            => $type,
+            'name'            => $name,
+            'is_private'      => $privInt,
+            'member_ids'      => array_merge([$creatorId], $cleanIds),
+        ]);
+
+        if (function_exists('logActivity')) {
+            logActivity($conn, 'chat_create_channel', "Created team chat channel #{$name}", 'chat_conversation', $convId);
+        }
+
+        return ['ok' => true, 'conversation_id' => $convId, 'slug' => $slug];
+    }
+
+    /**
+     * Starts or retrieves a deduplicated 1-on-1 Direct Message conversation.
+     */
+    public static function startDirectMessage(mysqli $conn, int $userId, int $targetUserId): array {
+        ensure_chat_schema($conn);
+
+        if ($targetUserId <= 0 || $targetUserId === $userId) {
+            return ['ok' => false, 'message' => 'Select another staff member to message.'];
+        }
+
+        // Verify target is valid internal staff
+        $uStmt = $conn->prepare("SELECT user_id, name, username, role FROM `users` WHERE user_id = ? LIMIT 1");
+        $uStmt->bind_param('i', $targetUserId);
+        $uStmt->execute();
+        $target = $uStmt->get_result()->fetch_assoc();
+        $uStmt->close();
+
+        if (!$target || !self::isInternalStaffRole((string)$target['role'])) {
+            return ['ok' => false, 'message' => 'Target user is not an active internal staff member.'];
+        }
+
+        $dmKey = min($userId, $targetUserId) . ':' . max($userId, $targetUserId);
+
+        $chk = $conn->prepare("SELECT id FROM `chat_conversations` WHERE `dm_key` = ? LIMIT 1");
+        $chk->bind_param('s', $dmKey);
+        $chk->execute();
+        $existing = $chk->get_result()->fetch_assoc();
+        $chk->close();
+
+        if ($existing) {
+            $convId = (int)$existing['id'];
+            // Ensure both memberships exist
+            $ins = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'member')");
+            $ins->bind_param('ii', $convId, $userId);
+            $ins->execute();
+            $ins->bind_param('ii', $convId, $targetUserId);
+            $ins->execute();
+            $ins->close();
+            return ['ok' => true, 'conversation_id' => $convId, 'created' => false];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_conversations` (`type`, `dm_key`, `is_private`, `created_by`, `last_message_at`)
+            VALUES ('dm', ?, 1, ?, ?)
+        ");
+        $stmt->bind_param('sis', $dmKey, $userId, $now);
+        if (!$stmt->execute()) {
+            // Handle rare race condition via duplicate key
+            $stmt->close();
+            $chk2 = $conn->prepare("SELECT id FROM `chat_conversations` WHERE `dm_key` = ? LIMIT 1");
+            $chk2->bind_param('s', $dmKey);
+            $chk2->execute();
+            $row2 = $chk2->get_result()->fetch_assoc();
+            $chk2->close();
+            if ($row2) {
+                return ['ok' => true, 'conversation_id' => (int)$row2['id'], 'created' => false];
+            }
+            return ['ok' => false, 'message' => 'Unable to start direct message.'];
+        }
+        $convId = (int)$stmt->insert_id;
+        $stmt->close();
+
+        $ins = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'member')");
+        $ins->bind_param('ii', $convId, $userId);
+        $ins->execute();
+        $ins->bind_param('ii', $convId, $targetUserId);
+        $ins->execute();
+        $ins->close();
+
+        ChatBroadcaster::publish($conn, 0, 'conversation_created', $userId, [
+            'conversation_id' => $convId,
+            'type'            => 'dm',
+            'member_ids'      => [$userId, $targetUserId],
+        ]);
+
+        return ['ok' => true, 'conversation_id' => $convId, 'created' => true];
+    }
+
+    /**
+     * Creates a private multi-person Group DM.
+     */
+    public static function createGroupChat(mysqli $conn, int $creatorId, string $name, array $memberIds): array {
+        ensure_chat_schema($conn);
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $memberIds), static fn($v) => $v > 0 && $v !== $creatorId)));
+        if (count($cleanIds) < 2) {
+            return ['ok' => false, 'message' => 'Select at least 2 other team members for a group chat.'];
+        }
+        $name = trim(preg_replace('/\s+/', ' ', $name));
+        if ($name === '') {
+            $name = 'Team Group';
+        }
+        $name = mb_substr($name, 0, 100);
+        $now = date('Y-m-d H:i:s');
+
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_conversations` (`type`, `name`, `is_private`, `created_by`, `last_message_at`)
+            VALUES ('group', ?, 1, ?, ?)
+        ");
+        $stmt->bind_param('sis', $name, $creatorId, $now);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            return ['ok' => false, 'message' => 'Failed to create group chat.'];
+        }
+        $convId = (int)$stmt->insert_id;
+        $stmt->close();
+
+        $insOwn = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'owner')");
+        $insOwn->bind_param('ii', $convId, $creatorId);
+        $insOwn->execute();
+        $insOwn->close();
+
+        $insMem = $conn->prepare("INSERT IGNORE INTO `chat_members` (`conversation_id`, `user_id`, `member_role`) VALUES (?, ?, 'member')");
+        foreach ($cleanIds as $uid) {
+            $insMem->bind_param('ii', $convId, $uid);
+            $insMem->execute();
+        }
+        $insMem->close();
+
+        $creatorName = $_SESSION['name'] ?? ($_SESSION['username'] ?? 'Someone');
+        self::insertSystemMessage($conn, $convId, $creatorId, "{$creatorName} started the group \"{$name}\".");
+
+        ChatBroadcaster::publish($conn, 0, 'conversation_created', $creatorId, [
+            'conversation_id' => $convId,
+            'type'            => 'group',
+            'name'            => $name,
+            'member_ids'      => array_merge([$creatorId], $cleanIds),
+        ]);
+
+        return ['ok' => true, 'conversation_id' => $convId];
+    }
+
+    /**
+     * Fetches paginated messages for a conversation with attachments, reactions, reply snippet, and read state.
+     */
+    public static function getMessages(
+        mysqli $conn,
+        int $conversationId,
+        int $userId,
+        int $beforeId = 0,
+        int $afterId = 0,
+        int $limit = 50
+    ): array {
+        $limit = max(1, min(100, $limit));
+
+        if ($afterId > 0) {
+            $stmt = $conn->prepare("
+                SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                       rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
+                FROM `chat_messages` m
+                INNER JOIN `users` u ON u.user_id = m.sender_id
+                LEFT JOIN `chat_messages` rm ON rm.id = m.reply_to_id
+                LEFT JOIN `users` ru ON ru.user_id = rm.sender_id
+                WHERE m.conversation_id = ? AND m.id > ?
+                ORDER BY m.id ASC
+                LIMIT ?
+            ");
+            $stmt->bind_param('iii', $conversationId, $afterId, $limit);
+        } elseif ($beforeId > 0) {
+            $stmt = $conn->prepare("
+                SELECT * FROM (
+                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                           rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
+                    FROM `chat_messages` m
+                    INNER JOIN `users` u ON u.user_id = m.sender_id
+                    LEFT JOIN `chat_messages` rm ON rm.id = m.reply_to_id
+                    LEFT JOIN `users` ru ON ru.user_id = rm.sender_id
+                    WHERE m.conversation_id = ? AND m.id < ?
+                    ORDER BY m.id DESC
+                    LIMIT ?
+                ) sub ORDER BY sub.id ASC
+            ");
+            $stmt->bind_param('iii', $conversationId, $beforeId, $limit);
+        } else {
+            $stmt = $conn->prepare("
+                SELECT * FROM (
+                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                           rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
+                    FROM `chat_messages` m
+                    INNER JOIN `users` u ON u.user_id = m.sender_id
+                    LEFT JOIN `chat_messages` rm ON rm.id = m.reply_to_id
+                    LEFT JOIN `users` ru ON ru.user_id = rm.sender_id
+                    WHERE m.conversation_id = ?
+                    ORDER BY m.id DESC
+                    LIMIT ?
+                ) sub ORDER BY sub.id ASC
+            ");
+            $stmt->bind_param('ii', $conversationId, $limit);
+        }
+
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+
+        $messages = [];
+        $msgIds = [];
+        while ($row = $res->fetch_assoc()) {
+            $mid = (int)$row['id'];
+            $msgIds[] = $mid;
+            $messages[$mid] = self::formatMessageRow($row, $userId);
+        }
+        $stmt->close();
+
+        if (!empty($msgIds)) {
+            self::hydrateAttachmentsAndReactions($conn, $messages, $msgIds, $userId);
+        }
+
+        return array_values($messages);
+    }
+
+    /**
+     * Fetches a single hydrated message by ID.
+     */
+    public static function getMessageById(mysqli $conn, int $messageId, int $viewerId): ?array {
+        $stmt = $conn->prepare("
+            SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                   rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
+            FROM `chat_messages` m
+            INNER JOIN `users` u ON u.user_id = m.sender_id
+            LEFT JOIN `chat_messages` rm ON rm.id = m.reply_to_id
+            LEFT JOIN `users` ru ON ru.user_id = rm.sender_id
+            WHERE m.id = ?
+            LIMIT 1
+        ");
+        if (!$stmt) {
+            return null;
+        }
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            return null;
+        }
+        $map = [$messageId => self::formatMessageRow($row, $viewerId)];
+        self::hydrateAttachmentsAndReactions($conn, $map, [$messageId], $viewerId);
+        return $map[$messageId];
+    }
+
+    private static function formatMessageRow(array $row, int $viewerId): array {
+        $isDeleted = (int)$row['is_deleted'] === 1;
+        $reply = null;
+        if (!empty($row['reply_to_id'])) {
+            $reply = [
+                'id'          => (int)$row['reply_to_id'],
+                'sender_name' => (string)($row['reply_sender_name'] ?? 'Staff'),
+                'body'        => !empty($row['reply_deleted'])
+                    ? 'Message deleted'
+                    : mb_substr(preg_replace('/\s+/', ' ', trim((string)($row['reply_body'] ?? ''))), 0, 120),
+                'is_deleted'  => !empty($row['reply_deleted']) ? 1 : 0,
+            ];
+        }
+
+        return [
+            'id'              => (int)$row['id'],
+            'conversation_id' => (int)$row['conversation_id'],
+            'sender_id'       => (int)$row['sender_id'],
+            'sender_name'     => (string)($row['sender_name'] ?: $row['sender_username']),
+            'sender_username' => (string)$row['sender_username'],
+            'sender_role'     => strtolower((string)$row['sender_role']),
+            'sender_role_lbl' => self::roleLabel((string)$row['sender_role']),
+            'msg_type'        => (string)$row['msg_type'],
+            'body'            => $isDeleted ? '' : (string)($row['body'] ?? ''),
+            'is_edited'       => (int)$row['is_edited'],
+            'edited_at'       => $row['edited_at'],
+            'is_pinned'       => (int)$row['is_pinned'],
+            'is_deleted'      => $isDeleted ? 1 : 0,
+            'reply_to'        => $reply,
+            'attachments'     => [],
+            'reactions'       => [],
+            'created_at'      => (string)$row['created_at'],
+            'is_mine'         => ((int)$row['sender_id'] === $viewerId),
+        ];
+    }
+
+    private static function hydrateAttachmentsAndReactions(mysqli $conn, array &$messages, array $msgIds, int $viewerId): void {
+        $in = implode(',', array_map('intval', $msgIds));
+
+        // Attachments
+        $attRes = @$conn->query("
+            SELECT id, message_id, original_name, mime_type, file_size, is_image
+            FROM `chat_attachments`
+            WHERE message_id IN ({$in})
+            ORDER BY id ASC
+        ");
+        if ($attRes) {
+            while ($a = $attRes->fetch_assoc()) {
+                $mid = (int)$a['message_id'];
+                if (isset($messages[$mid]) && !$messages[$mid]['is_deleted']) {
+                    $messages[$mid]['attachments'][] = [
+                        'id'            => (int)$a['id'],
+                        'original_name' => (string)$a['original_name'],
+                        'mime_type'     => (string)$a['mime_type'],
+                        'file_size'     => (int)$a['file_size'],
+                        'is_image'      => (int)$a['is_image'],
+                        'url'           => 'chat_attachment.php?id=' . (int)$a['id'],
+                        'inline_url'    => 'chat_attachment.php?id=' . (int)$a['id'] . '&inline=1',
+                    ];
+                }
+            }
+        }
+
+        // Reactions grouped by emoji
+        $reactRes = @$conn->query("
+            SELECT r.message_id, r.emoji, r.user_id, u.name
+            FROM `chat_reactions` r
+            INNER JOIN `users` u ON u.user_id = r.user_id
+            WHERE r.message_id IN ({$in})
+            ORDER BY r.created_at ASC
+        ");
+        if ($reactRes) {
+            $grouped = [];
+            while ($r = $reactRes->fetch_assoc()) {
+                $mid = (int)$r['message_id'];
+                $em = (string)$r['emoji'];
+                if (!isset($grouped[$mid][$em])) {
+                    $grouped[$mid][$em] = [
+                        'emoji' => $em,
+                        'count' => 0,
+                        'me'    => false,
+                        'users' => [],
+                    ];
+                }
+                $grouped[$mid][$em]['count']++;
+                $grouped[$mid][$em]['users'][] = (string)$r['name'];
+                if ((int)$r['user_id'] === $viewerId) {
+                    $grouped[$mid][$em]['me'] = true;
+                }
+            }
+            foreach ($grouped as $mid => $emojiMap) {
+                if (isset($messages[$mid])) {
+                    $messages[$mid]['reactions'] = array_values($emojiMap);
+                }
+            }
+        }
+    }
+
+    /**
+     * Sends a message (text and/or uploaded attachments), parses @mentions,
+     * updates conversation metadata, and publishes a real-time event.
+     */
+    public static function sendMessage(
+        mysqli $conn,
+        int $conversationId,
+        int $senderId,
+        string $senderRole,
+        string $body,
+        ?int $replyToId = null,
+        array $uploadedFiles = []
+    ): array {
+        $membership = self::getMembership($conn, $conversationId, $senderId);
+        if (!$membership || !empty($membership['is_archived'])) {
+            return ['ok' => false, 'message' => 'You do not have access to this conversation.', 'code' => 403];
+        }
+
+        if (!empty($membership['is_readonly']) && !self::canPostInReadonly($senderRole)) {
+            return ['ok' => false, 'message' => 'Only admins and managers can post in this announcement channel.', 'code' => 403];
+        }
+
+        // Rate limit: max 20 messages per 10 seconds per user
+        $rlStmt = $conn->prepare("SELECT COUNT(*) AS cnt FROM `chat_messages` WHERE sender_id = ? AND created_at >= (NOW() - INTERVAL 10 SECOND)");
+        if ($rlStmt) {
+            $rlStmt->bind_param('i', $senderId);
+            $rlStmt->execute();
+            $cnt = (int)($rlStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+            $rlStmt->close();
+            if ($cnt >= 20) {
+                return ['ok' => false, 'message' => 'You are sending messages too fast. Please pause a moment.', 'code' => 429];
+            }
+        }
+
+        $body = trim($body);
+        if (mb_strlen($body) > self::MAX_MESSAGE_LENGTH) {
+            return ['ok' => false, 'message' => 'Message exceeds the 5,000 character limit.', 'code' => 422];
+        }
+
+        // Validate uploaded files before inserting message
+        $validatedFiles = [];
+        if (!empty($uploadedFiles)) {
+            if (count($uploadedFiles) > self::MAX_FILES_PER_MESSAGE) {
+                return ['ok' => false, 'message' => 'Maximum ' . self::MAX_FILES_PER_MESSAGE . ' files per message.', 'code' => 422];
+            }
+            $finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : null;
+            foreach ($uploadedFiles as $file) {
+                if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+                    if ($finfo) finfo_close($finfo);
+                    return ['ok' => false, 'message' => 'One of the files failed to upload.', 'code' => 400];
+                }
+                $size = (int)($file['size'] ?? 0);
+                if ($size <= 0 || $size > self::MAX_ATTACHMENT_BYTES) {
+                    if ($finfo) finfo_close($finfo);
+                    return ['ok' => false, 'message' => 'Each file must be under 10 MB.', 'code' => 422];
+                }
+                $tmpPath = (string)($file['tmp_name'] ?? '');
+                $mime = ($finfo && is_file($tmpPath)) ? (string)finfo_file($finfo, $tmpPath) : (string)($file['type'] ?? 'application/octet-stream');
+                if (!isset(self::ALLOWED_MIME_TYPES[$mime])) {
+                    if ($finfo) finfo_close($finfo);
+                    return ['ok' => false, 'message' => "File type ({$mime}) is not permitted.", 'code' => 422];
+                }
+                $validatedFiles[] = [
+                    'tmp_name'      => $tmpPath,
+                    'original_name' => mb_substr(basename((string)($file['name'] ?? 'file')), 0, 200),
+                    'mime_type'     => $mime,
+                    'ext'           => self::ALLOWED_MIME_TYPES[$mime],
+                    'file_size'     => $size,
+                    'is_image'      => str_starts_with($mime, 'image/') ? 1 : 0,
+                ];
+            }
+            if ($finfo) {
+                finfo_close($finfo);
+            }
+        }
+
+        if ($body === '' && empty($validatedFiles)) {
+            return ['ok' => false, 'message' => 'Message cannot be empty.', 'code' => 422];
+        }
+
+        // Verify reply_to_id belongs to this conversation
+        $validReplyId = null;
+        if ($replyToId && $replyToId > 0) {
+            $rChk = $conn->prepare("SELECT id FROM `chat_messages` WHERE id = ? AND conversation_id = ? LIMIT 1");
+            $rChk->bind_param('ii', $replyToId, $conversationId);
+            $rChk->execute();
+            if ($rChk->get_result()->num_rows > 0) {
+                $validReplyId = $replyToId;
+            }
+            $rChk->close();
+        }
+
+        $msgType = !empty($validatedFiles) ? 'file' : 'text';
+        $now = date('Y-m-d H:i:s');
+
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_messages` (`conversation_id`, `sender_id`, `reply_to_id`, `msg_type`, `body`, `created_at`, `updated_at`)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ");
+        if (!$stmt) {
+            return ['ok' => false, 'message' => 'Database error while sending message.', 'code' => 500];
+        }
+        $stmt->bind_param('iiissss', $conversationId, $senderId, $validReplyId, $msgType, $body, $now, $now);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            return ['ok' => false, 'message' => 'Failed to save message.', 'code' => 500];
+        }
+        $msgId = (int)$stmt->insert_id;
+        $stmt->close();
+
+        // Store validated attachments securely
+        if (!empty($validatedFiles)) {
+            $subDir = date('Y/m');
+            $targetDir = self::ATTACHMENT_DIR . '/' . $subDir;
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0755, true);
+            }
+            $attStmt = $conn->prepare("
+                INSERT INTO `chat_attachments`
+                    (`message_id`, `conversation_id`, `uploaded_by`, `original_name`, `storage_path`, `mime_type`, `file_size`, `is_image`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            foreach ($validatedFiles as $vf) {
+                $uuid = bin2hex(random_bytes(16)) . '.' . $vf['ext'];
+                $relPath = $subDir . '/' . $uuid;
+                $destPath = self::ATTACHMENT_DIR . '/' . $relPath;
+                if (@move_uploaded_file($vf['tmp_name'], $destPath) || @rename($vf['tmp_name'], $destPath)) {
+                    $attStmt->bind_param(
+                        'iiisssii',
+                        $msgId,
+                        $conversationId,
+                        $senderId,
+                        $vf['original_name'],
+                        $relPath,
+                        $vf['mime_type'],
+                        $vf['file_size'],
+                        $vf['is_image']
+                    );
+                    $attStmt->execute();
+                }
+            }
+            if ($attStmt) {
+                $attStmt->close();
+            }
+        }
+
+        // Update conversation last_message pointer and mark sender as having read up to $msgId
+        $updConv = $conn->prepare("UPDATE `chat_conversations` SET `last_message_id` = ?, `last_message_at` = ? WHERE `id` = ?");
+        $updConv->bind_param('isi', $msgId, $now, $conversationId);
+        $updConv->execute();
+        $updConv->close();
+
+        $updRead = $conn->prepare("
+            UPDATE `chat_members`
+            SET `last_read_message_id` = GREATEST(`last_read_message_id`, ?), `last_read_at` = ?
+            WHERE `conversation_id` = ? AND `user_id` = ?
+        ");
+        $updRead->bind_param('isii', $msgId, $now, $conversationId, $senderId);
+        $updRead->execute();
+        $updRead->close();
+
+        // Clear sender typing state
+        $clrTyp = $conn->prepare("UPDATE `chat_presence` SET `typing_conversation_id` = NULL, `typing_until` = NULL, `last_seen_at` = ? WHERE `user_id` = ?");
+        if ($clrTyp) {
+            $clrTyp->bind_param('si', $now, $senderId);
+            $clrTyp->execute();
+            $clrTyp->close();
+        }
+
+        // Process @mentions and push in-app notification bell entry
+        $mentionedIds = self::processMentions($conn, $conversationId, $msgId, $senderId, $body, (string)($membership['name'] ?? 'Team Chat'));
+
+        $hydrated = self::getMessageById($conn, $msgId, $senderId);
+
+        // Broadcast real-time event (sender_id included so clients compute is_mine locally)
+        $eventId = ChatBroadcaster::publish($conn, $conversationId, 'message_new', $senderId, [
+            'message' => $hydrated,
+        ]);
+
+        // Dispatch Web Push notifications to conversation recipients (respecting per-channel mute & per-feature toggles)
+        try {
+            self::dispatchChatPush($conn, $conversationId, $msgId, $senderId, $body, $hydrated, $membership, $mentionedIds);
+        } catch (Throwable $e) {
+            error_log('[ChatService] Push dispatch error: ' . $e->getMessage());
+        }
+
+        return ['ok' => true, 'message' => $hydrated, 'event_id' => $eventId];
+    }
+
+    private static function dispatchChatPush(
+        mysqli $conn,
+        int $conversationId,
+        int $messageId,
+        int $senderId,
+        string $body,
+        ?array $hydrated,
+        array $membership,
+        array $mentionedIds = []
+    ): void {
+        require_once __DIR__ . '/../push/PushService.php';
+
+        $convType = strtolower((string)($membership['type'] ?? 'group'));
+        $convName = trim((string)($membership['name'] ?? ''));
+        $senderName = trim((string)($hydrated['sender_name'] ?? ($_SESSION['name'] ?? ($_SESSION['username'] ?? 'Teammate'))));
+
+        $preview = trim((string)preg_replace('/\s+/', ' ', $body));
+        if ($preview === '') {
+            $attCount = is_array($hydrated['attachments'] ?? null) ? count($hydrated['attachments']) : 0;
+            $preview = $attCount > 1 ? "Sent {$attCount} attachments" : 'Sent an attachment';
+        }
+
+        $mentionedSet = array_flip(array_map('intval', $mentionedIds));
+        $normalTargets = [];
+        $mentionTargets = [];
+
+        $mStmt = $conn->prepare("
+            SELECT user_id, COALESCE(notify_level, 'all') AS notify_level
+            FROM `chat_members`
+            WHERE `conversation_id` = ? AND `user_id` <> ?
+        ");
+        if (!$mStmt) return;
+        $mStmt->bind_param('ii', $conversationId, $senderId);
+        $mStmt->execute();
+        $res = $mStmt->get_result();
+        while ($row = $res->fetch_assoc()) {
+            $uid = (int)$row['user_id'];
+            $lvl = strtolower((string)$row['notify_level']);
+            if ($lvl === 'muted' || $lvl === 'mute') {
+                continue;
+            }
+            $isMentioned = isset($mentionedSet[$uid]);
+            if ($lvl === 'mentions' && !$isMentioned) {
+                continue;
+            }
+            if ($isMentioned) {
+                $mentionTargets[] = $uid;
+            } else {
+                $normalTargets[] = $uid;
+            }
+        }
+        $mStmt->close();
+
+        $targetUrl = "admin/team_chat.php?conv={$conversationId}&msg={$messageId}";
+        $tag = "chat-conv-{$conversationId}";
+        $extraData = ['conversation_id' => $conversationId, 'message_id' => $messageId];
+
+        if (!empty($mentionTargets)) {
+            $mTitle = ($convType === 'dm')
+                ? "{$senderName} mentioned you"
+                : "{$senderName} mentioned you in " . ($convName !== '' ? "#{$convName}" : 'Team Chat');
+            PushService::sendToUsers($conn, $mentionTargets, 'chat_messages', $mTitle, $preview, $targetUrl, [
+                'exclude_user_id' => $senderId,
+                'tag'             => $tag,
+                'urgency'         => 'high',
+                'data'            => $extraData,
+            ]);
+        }
+
+        if (!empty($normalTargets)) {
+            $nTitle = ($convType === 'dm')
+                ? $senderName
+                : ($convName !== '' ? "{$senderName} • #{$convName}" : "{$senderName} • Team Chat");
+            PushService::sendToUsers($conn, $normalTargets, 'chat_messages', $nTitle, $preview, $targetUrl, [
+                'exclude_user_id' => $senderId,
+                'tag'             => $tag,
+                'urgency'         => 'high',
+                'data'            => $extraData,
+            ]);
+        }
+    }
+
+    private static function processMentions(
+        mysqli $conn,
+        int $conversationId,
+        int $messageId,
+        int $senderId,
+        string $body,
+        string $convName
+    ): array {
+        if ($body === '' || strpos($body, '@') === false) {
+            return [];
+        }
+        if (!preg_match_all('/@([a-zA-Z0-9_.\-]{2,50})/', $body, $matches)) {
+            return [];
+        }
+        $tokens = array_unique(array_map('strtolower', $matches[1]));
+        if (empty($tokens)) {
+            return [];
+        }
+
+        $senderName = $_SESSION['name'] ?? ($_SESSION['username'] ?? 'A teammate');
+        $snippet = mb_substr(preg_replace('/\s+/', ' ', $body), 0, 110);
+        $notifTitle = "Mentioned in " . ($convName !== '' ? "#{$convName}" : "Team Chat");
+        $notifMsg = "{$senderName}: {$snippet}";
+        $notifLink = "team_chat.php?conv={$conversationId}&msg={$messageId}";
+        $now = date('Y-m-d H:i:s');
+
+        $mentionedUserIds = [];
+
+        if (in_array('channel', $tokens, true) || in_array('here', $tokens, true)) {
+            $mStmt = $conn->prepare("INSERT INTO `chat_mentions` (`message_id`, `conversation_id`, `mentioned_user_id`) VALUES (?, ?, 0)");
+            if ($mStmt) {
+                $mStmt->bind_param('ii', $messageId, $conversationId);
+                $mStmt->execute();
+                $mStmt->close();
+            }
+            $memRes = $conn->prepare("SELECT user_id FROM `chat_members` WHERE conversation_id = ? AND user_id <> ? AND notify_level <> 'muted'");
+            if ($memRes) {
+                $memRes->bind_param('ii', $conversationId, $senderId);
+                $memRes->execute();
+                $r = $memRes->get_result();
+                while ($row = $r->fetch_assoc()) {
+                    $mentionedUserIds[] = (int)$row['user_id'];
+                }
+                $memRes->close();
+            }
+        }
+
+        // Resolve individual @username mentions among conversation members
+        $userTokens = array_diff($tokens, ['channel', 'here']);
+        if (!empty($userTokens)) {
+            $uStmt = $conn->prepare("
+                SELECT u.user_id, LOWER(u.username) AS uname
+                FROM `chat_members` cm
+                INNER JOIN `users` u ON u.user_id = cm.user_id
+                WHERE cm.conversation_id = ? AND u.user_id <> ?
+            ");
+            if ($uStmt) {
+                $uStmt->bind_param('ii', $conversationId, $senderId);
+                $uStmt->execute();
+                $res = $uStmt->get_result();
+                while ($row = $res->fetch_assoc()) {
+                    if (in_array($row['uname'], $userTokens, true)) {
+                        $uid = (int)$row['user_id'];
+                        $mentionedUserIds[] = $uid;
+                        $insM = $conn->prepare("INSERT INTO `chat_mentions` (`message_id`, `conversation_id`, `mentioned_user_id`) VALUES (?, ?, ?)");
+                        if ($insM) {
+                            $insM->bind_param('iii', $messageId, $conversationId, $uid);
+                            $insM->execute();
+                            $insM->close();
+                        }
+                    }
+                }
+                $uStmt->close();
+            }
+        }
+
+        // Insert into existing notifications bell table (if present)
+        $mentionedUserIds = array_unique($mentionedUserIds);
+        if (!empty($mentionedUserIds)) {
+            $tblChk = @$conn->query("SHOW TABLES LIKE 'notifications'");
+            if ($tblChk && $tblChk->num_rows > 0) {
+                $nIns = @$conn->prepare("
+                    INSERT INTO `notifications` (`type`, `title`, `message`, `link`, `reference_id`, `user_id`, `created_at`)
+                    VALUES ('chat_mention', ?, ?, ?, ?, ?, ?)
+                ");
+                if ($nIns) {
+                    foreach ($mentionedUserIds as $uid) {
+                        $refStr = (string)$messageId;
+                        $nIns->bind_param('ssssis', $notifTitle, $notifMsg, $notifLink, $refStr, $uid, $now);
+                        @$nIns->execute();
+                    }
+                    $nIns->close();
+                }
+            }
+        }
+
+        return array_values($mentionedUserIds);
+    }
+
+    public static function insertSystemMessage(mysqli $conn, int $conversationId, int $actorId, string $text): int {
+        $now = date('Y-m-d H:i:s');
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_messages` (`conversation_id`, `sender_id`, `msg_type`, `body`, `created_at`, `updated_at`)
+            VALUES (?, ?, 'system', ?, ?, ?)
+        ");
+        if (!$stmt) {
+            return 0;
+        }
+        $stmt->bind_param('iisss', $conversationId, $actorId, $text, $now, $now);
+        $stmt->execute();
+        $id = (int)$stmt->insert_id;
+        $stmt->close();
+        if ($id > 0) {
+            $upd = $conn->prepare("UPDATE `chat_conversations` SET `last_message_id` = ?, `last_message_at` = ? WHERE `id` = ?");
+            $upd->bind_param('isi', $id, $now, $conversationId);
+            $upd->execute();
+            $upd->close();
+        }
+        return $id;
+    }
+
+    public static function editMessage(mysqli $conn, int $messageId, int $userId, string $newBody): array {
+        $newBody = trim($newBody);
+        if ($newBody === '' || mb_strlen($newBody) > self::MAX_MESSAGE_LENGTH) {
+            return ['ok' => false, 'message' => 'Message must be between 1 and 5,000 characters.'];
+        }
+
+        $stmt = $conn->prepare("SELECT conversation_id, sender_id, is_deleted, msg_type FROM `chat_messages` WHERE id = ? LIMIT 1");
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $msg = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$msg || !empty($msg['is_deleted']) || $msg['msg_type'] === 'system') {
+            return ['ok' => false, 'message' => 'Message cannot be edited.'];
+        }
+        if ((int)$msg['sender_id'] !== $userId) {
+            return ['ok' => false, 'message' => 'You can only edit your own messages.'];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $upd = $conn->prepare("UPDATE `chat_messages` SET `body` = ?, `is_edited` = 1, `edited_at` = ?, `updated_at` = ? WHERE `id` = ?");
+        $upd->bind_param('sssi', $newBody, $now, $now, $messageId);
+        $upd->execute();
+        $upd->close();
+
+        $convId = (int)$msg['conversation_id'];
+        ChatBroadcaster::publish($conn, $convId, 'message_edited', $userId, [
+            'message_id' => $messageId,
+            'body'       => $newBody,
+            'edited_at'  => $now,
+        ]);
+
+        return ['ok' => true, 'message_id' => $messageId, 'body' => $newBody, 'edited_at' => $now];
+    }
+
+    public static function deleteMessage(mysqli $conn, int $messageId, int $userId, string $role): array {
+        $stmt = $conn->prepare("SELECT conversation_id, sender_id, is_deleted FROM `chat_messages` WHERE id = ? LIMIT 1");
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $msg = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$msg || !empty($msg['is_deleted'])) {
+            return ['ok' => false, 'message' => 'Message not found.'];
+        }
+
+        $convId = (int)$msg['conversation_id'];
+        $membership = self::getMembership($conn, $convId, $userId);
+        if (!$membership) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        $canDelete = ((int)$msg['sender_id'] === $userId)
+            || self::isSuperAdminRole($role)
+            || in_array($membership['member_role'], ['owner', 'admin'], true);
+
+        if (!$canDelete) {
+            return ['ok' => false, 'message' => 'You do not have permission to delete this message.'];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $upd = $conn->prepare("UPDATE `chat_messages` SET `is_deleted` = 1, `deleted_at` = ?, `is_pinned` = 0 WHERE `id` = ?");
+        $upd->bind_param('si', $now, $messageId);
+        $upd->execute();
+        $upd->close();
+
+        ChatBroadcaster::publish($conn, $convId, 'message_deleted', $userId, [
+            'message_id' => $messageId,
+        ]);
+
+        if ((int)$msg['sender_id'] !== $userId && function_exists('logActivity')) {
+            logActivity($conn, 'chat_moderate_delete', "Moderated/deleted chat message #{$messageId}", 'chat_message', $messageId);
+        }
+
+        return ['ok' => true, 'message_id' => $messageId];
+    }
+
+    public static function togglePinMessage(mysqli $conn, int $messageId, int $userId): array {
+        $stmt = $conn->prepare("SELECT conversation_id, is_pinned, is_deleted FROM `chat_messages` WHERE id = ? LIMIT 1");
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $msg = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$msg || !empty($msg['is_deleted'])) {
+            return ['ok' => false, 'message' => 'Message not found.'];
+        }
+        $convId = (int)$msg['conversation_id'];
+        if (!self::getMembership($conn, $convId, $userId)) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        $newPinned = ((int)$msg['is_pinned'] === 1) ? 0 : 1;
+        $upd = $conn->prepare("UPDATE `chat_messages` SET `is_pinned` = ? WHERE `id` = ?");
+        $upd->bind_param('ii', $newPinned, $messageId);
+        $upd->execute();
+        $upd->close();
+
+        ChatBroadcaster::publish($conn, $convId, 'message_pinned', $userId, [
+            'message_id' => $messageId,
+            'is_pinned'  => $newPinned,
+        ]);
+
+        return ['ok' => true, 'message_id' => $messageId, 'is_pinned' => $newPinned];
+    }
+
+    public static function toggleReaction(mysqli $conn, int $messageId, int $userId, string $emoji): array {
+        $emoji = trim($emoji);
+        if ($emoji === '' || mb_strlen($emoji) > 16) {
+            return ['ok' => false, 'message' => 'Invalid reaction.'];
+        }
+
+        $stmt = $conn->prepare("SELECT conversation_id, is_deleted FROM `chat_messages` WHERE id = ? LIMIT 1");
+        $stmt->bind_param('i', $messageId);
+        $stmt->execute();
+        $msg = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$msg || !empty($msg['is_deleted'])) {
+            return ['ok' => false, 'message' => 'Message not found.'];
+        }
+        $convId = (int)$msg['conversation_id'];
+        if (!self::getMembership($conn, $convId, $userId)) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        $chk = $conn->prepare("SELECT 1 FROM `chat_reactions` WHERE message_id = ? AND user_id = ? AND emoji = ? LIMIT 1");
+        $chk->bind_param('iis', $messageId, $userId, $emoji);
+        $chk->execute();
+        $exists = $chk->get_result()->num_rows > 0;
+        $chk->close();
+
+        if ($exists) {
+            $del = $conn->prepare("DELETE FROM `chat_reactions` WHERE message_id = ? AND user_id = ? AND emoji = ?");
+            $del->bind_param('iis', $messageId, $userId, $emoji);
+            $del->execute();
+            $del->close();
+        } else {
+            $ins = $conn->prepare("INSERT IGNORE INTO `chat_reactions` (`message_id`, `user_id`, `emoji`) VALUES (?, ?, ?)");
+            $ins->bind_param('iis', $messageId, $userId, $emoji);
+            $ins->execute();
+            $ins->close();
+        }
+
+        // Rebuild grouped reactions for this message
+        $map = [$messageId => ['is_deleted' => 0, 'attachments' => [], 'reactions' => []]];
+        self::hydrateAttachmentsAndReactions($conn, $map, [$messageId], $userId);
+        $reactions = $map[$messageId]['reactions'];
+
+        // Broadcast raw reaction state (clients recalculate 'me' flag via actor or refetch)
+        ChatBroadcaster::publish($conn, $convId, 'reaction_updated', $userId, [
+            'message_id' => $messageId,
+            'reactions'  => $reactions,
+        ]);
+
+        return ['ok' => true, 'message_id' => $messageId, 'reactions' => $reactions];
+    }
+
+    public static function markRead(mysqli $conn, int $conversationId, int $userId, int $lastMessageId = 0): array {
+        $membership = self::getMembership($conn, $conversationId, $userId);
+        if (!$membership) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        if ($lastMessageId <= 0) {
+            $mRes = $conn->prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM `chat_messages` WHERE conversation_id = ?");
+            $mRes->bind_param('i', $conversationId);
+            $mRes->execute();
+            $lastMessageId = (int)($mRes->get_result()->fetch_assoc()['max_id'] ?? 0);
+            $mRes->close();
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $upd = $conn->prepare("
+            UPDATE `chat_members`
+            SET `last_read_message_id` = GREATEST(`last_read_message_id`, ?), `last_read_at` = ?
+            WHERE `conversation_id` = ? AND `user_id` = ?
+        ");
+        $upd->bind_param('isii', $lastMessageId, $now, $conversationId, $userId);
+        $upd->execute();
+        $upd->close();
+
+        // Mark mentions read for this user in this conversation
+        $mUpd = $conn->prepare("UPDATE `chat_mentions` SET `is_read` = 1 WHERE `conversation_id` = ? AND `mentioned_user_id` = ? AND `is_read` = 0");
+        if ($mUpd) {
+            $mUpd->bind_param('ii', $conversationId, $userId);
+            $mUpd->execute();
+            $mUpd->close();
+        }
+
+        if ($membership['type'] === 'dm' && $lastMessageId > (int)$membership['last_read_message_id']) {
+            ChatBroadcaster::publish($conn, $conversationId, 'read_receipt', $userId, [
+                'user_id'              => $userId,
+                'last_read_message_id' => $lastMessageId,
+                'read_at'              => $now,
+            ]);
+        }
+
+        return ['ok' => true, 'last_read_message_id' => $lastMessageId];
+    }
+
+    public static function updatePresence(mysqli $conn, int $userId, ?string $status = null, ?string $customStatus = null): void {
+        ensure_chat_schema($conn);
+        $now = date('Y-m-d H:i:s');
+        $validStatus = ($status !== null && in_array($status, ['online', 'away', 'busy', 'offline'], true)) ? $status : null;
+
+        if ($validStatus !== null && $customStatus !== null) {
+            $cs = mb_substr(trim($customStatus), 0, 100);
+            $stmt = $conn->prepare("
+                INSERT INTO `chat_presence` (`user_id`, `status`, `custom_status`, `last_seen_at`)
+                VALUES (?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE `status` = VALUES(`status`), `custom_status` = VALUES(`custom_status`), `last_seen_at` = VALUES(`last_seen_at`)
+            ");
+            $stmt->bind_param('isss', $userId, $validStatus, $cs, $now);
+            $stmt->execute();
+            $stmt->close();
+        } elseif ($validStatus !== null) {
+            $stmt = $conn->prepare("
+                INSERT INTO `chat_presence` (`user_id`, `status`, `last_seen_at`)
+                VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE `status` = VALUES(`status`), `last_seen_at` = VALUES(`last_seen_at`)
+            ");
+            $stmt->bind_param('iss', $userId, $validStatus, $now);
+            $stmt->execute();
+            $stmt->close();
+        } else {
+            $stmt = $conn->prepare("
+                INSERT INTO `chat_presence` (`user_id`, `status`, `last_seen_at`)
+                VALUES (?, 'online', ?)
+                ON DUPLICATE KEY UPDATE `last_seen_at` = VALUES(`last_seen_at`)
+            ");
+            $stmt->bind_param('is', $userId, $now);
+            $stmt->execute();
+            $stmt->close();
+        }
+    }
+
+    public static function setTyping(mysqli $conn, int $userId, int $conversationId, bool $isTyping = true): void {
+        $now = date('Y-m-d H:i:s');
+        $until = $isTyping ? date('Y-m-d H:i:s', time() + 5) : null;
+        $convVal = $isTyping ? $conversationId : null;
+
+        $stmt = $conn->prepare("
+            INSERT INTO `chat_presence` (`user_id`, `status`, `typing_conversation_id`, `typing_until`, `last_seen_at`)
+            VALUES (?, 'online', ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                `typing_conversation_id` = VALUES(`typing_conversation_id`),
+                `typing_until` = VALUES(`typing_until`),
+                `last_seen_at` = VALUES(`last_seen_at`)
+        ");
+        if ($stmt) {
+            $stmt->bind_param('iiss', $userId, $convVal, $until, $now);
+            $stmt->execute();
+            $stmt->close();
+        }
+    }
+
+    /**
+     * Returns currently typing users across the viewer's conversations.
+     */
+    public static function getActiveTypers(mysqli $conn, array $conversationIds, int $excludeUserId): array {
+        if (empty($conversationIds)) {
+            return [];
+        }
+        $in = implode(',', array_map('intval', $conversationIds));
+        $sql = "
+            SELECT p.typing_conversation_id AS conversation_id, u.user_id, u.name
+            FROM `chat_presence` p
+            INNER JOIN `users` u ON u.user_id = p.user_id
+            WHERE p.typing_conversation_id IN ({$in})
+              AND p.typing_until >= NOW()
+              AND p.user_id <> {$excludeUserId}
+        ";
+        $res = @$conn->query($sql);
+        $out = [];
+        if ($res) {
+            while ($row = $res->fetch_assoc()) {
+                $cid = (int)$row['conversation_id'];
+                $out[$cid][] = [
+                    'user_id' => (int)$row['user_id'],
+                    'name'    => (string)$row['name'],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Conversation details for right-hand drawer: members, pinned messages, shared files, and optional project metadata.
+     */
+    public static function getConversationDetails(mysqli $conn, int $conversationId, int $userId): array {
+        $membership = self::getMembership($conn, $conversationId, $userId);
+        if (!$membership) {
+            return ['ok' => false, 'message' => 'Access denied.'];
+        }
+
+        // Members with live presence
+        $memStmt = $conn->prepare("
+            SELECT cm.user_id, cm.member_role, cm.last_read_message_id, cm.joined_at,
+                   u.name, u.username, u.role,
+                   p.status AS presence_status, p.custom_status, p.last_seen_at
+            FROM `chat_members` cm
+            INNER JOIN `users` u ON u.user_id = cm.user_id
+            LEFT JOIN `chat_presence` p ON p.user_id = u.user_id
+            WHERE cm.conversation_id = ?
+            ORDER BY FIELD(cm.member_role, 'owner', 'admin', 'member'), u.name ASC
+        ");
+        $memStmt->bind_param('i', $conversationId);
+        $memStmt->execute();
+        $memRes = $memStmt->get_result();
+        $members = [];
+        $now = time();
+        while ($row = $memRes->fetch_assoc()) {
+            $members[] = [
+                'user_id'              => (int)$row['user_id'],
+                'name'                 => (string)($row['name'] ?: $row['username']),
+                'username'             => (string)$row['username'],
+                'role'                 => strtolower((string)$row['role']),
+                'role_label'           => self::roleLabel((string)$row['role']),
+                'member_role'          => (string)$row['member_role'],
+                'last_read_message_id' => (int)$row['last_read_message_id'],
+                'presence'             => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),
+                'custom_status'        => (string)($row['custom_status'] ?? ''),
+            ];
+        }
+        $memStmt->close();
+
+        // Pinned messages
+        $pinStmt = $conn->prepare("
+            SELECT m.id, m.body, m.created_at, u.name AS sender_name
+            FROM `chat_messages` m
+            INNER JOIN `users` u ON u.user_id = m.sender_id
+            WHERE m.conversation_id = ? AND m.is_pinned = 1 AND m.is_deleted = 0
+            ORDER BY m.id DESC
+            LIMIT 25
+        ");
+        $pinStmt->bind_param('i', $conversationId);
+        $pinStmt->execute();
+        $pinRes = $pinStmt->get_result();
+        $pinned = [];
+        while ($row = $pinRes->fetch_assoc()) {
+            $pinned[] = [
+                'id'          => (int)$row['id'],
+                'body'        => (string)$row['body'],
+                'sender_name' => (string)$row['sender_name'],
+                'created_at'  => (string)$row['created_at'],
+            ];
+        }
+        $pinStmt->close();
+
+        // Shared files
+        $fileStmt = $conn->prepare("
+            SELECT a.id, a.message_id, a.original_name, a.mime_type, a.file_size, a.is_image, a.created_at, u.name AS uploader_name
+            FROM `chat_attachments` a
+            INNER JOIN `chat_messages` m ON m.id = a.message_id AND m.is_deleted = 0
+            INNER JOIN `users` u ON u.user_id = a.uploaded_by
+            WHERE a.conversation_id = ?
+            ORDER BY a.id DESC
+            LIMIT 40
+        ");
+        $fileStmt->bind_param('i', $conversationId);
+        $fileStmt->execute();
+        $fileRes = $fileStmt->get_result();
+        $files = [];
+        while ($row = $fileRes->fetch_assoc()) {
+            $files[] = [
+                'id'            => (int)$row['id'],
+                'message_id'    => (int)$row['message_id'],
+                'original_name' => (string)$row['original_name'],
+                'mime_type'     => (string)$row['mime_type'],
+                'file_size'     => (int)$row['file_size'],
+                'is_image'      => (int)$row['is_image'],
+                'uploader_name' => (string)$row['uploader_name'],
+                'created_at'    => (string)$row['created_at'],
+                'url'           => 'chat_attachment.php?id=' . (int)$row['id'],
+                'inline_url'    => 'chat_attachment.php?id=' . (int)$row['id'] . '&inline=1',
+            ];
+        }
+        $fileStmt->close();
+
+        // Optional linked project info
+        $project = null;
+        if (!empty($membership['project_id'])) {
+            $pStmt = @$conn->prepare("SELECT id, project_name, status, progress, priority FROM `projects` WHERE id = ? LIMIT 1");
+            if ($pStmt) {
+                $pid = (int)$membership['project_id'];
+                $pStmt->bind_param('i', $pid);
+                $pStmt->execute();
+                if ($pr = $pStmt->get_result()->fetch_assoc()) {
+                    $project = [
+                        'id'           => (int)$pr['id'],
+                        'project_name' => (string)$pr['project_name'],
+                        'status'       => (string)$pr['status'],
+                        'progress'     => (int)($pr['progress'] ?? 0),
+                        'priority'     => (string)($pr['priority'] ?? 'Medium'),
+                        'url'          => 'project_details.php?id=' . (int)$pr['id'],
+                    ];
+                }
+                $pStmt->close();
+            }
+        }
+
+        return [
+            'ok'      => true,
+            'members' => $members,
+            'pinned'  => $pinned,
+            'files'   => $files,
+            'project' => $project,
+        ];
+    }
+
+    /**
+     * Searches messages across all conversations the user is a member of (or within one conversation).
+     */
+    public static function searchMessages(mysqli $conn, int $userId, string $query, int $conversationId = 0): array {
+        $query = trim($query);
+        if (mb_strlen($query) < 2) {
+            return [];
+        }
+
+        $like = '%' . $query . '%';
+        if ($conversationId > 0) {
+            if (!self::getMembership($conn, $conversationId, $userId)) {
+                return [];
+            }
+            $stmt = $conn->prepare("
+                SELECT m.id, m.conversation_id, m.body, m.created_at, u.name AS sender_name, c.name AS conv_name, c.type AS conv_type
+                FROM `chat_messages` m
+                INNER JOIN `users` u ON u.user_id = m.sender_id
+                INNER JOIN `chat_conversations` c ON c.id = m.conversation_id
+                WHERE m.conversation_id = ?
+                  AND m.is_deleted = 0
+                  AND m.body LIKE ?
+                ORDER BY m.id DESC
+                LIMIT 30
+            ");
+            $stmt->bind_param('is', $conversationId, $like);
+        } else {
+            $stmt = $conn->prepare("
+                SELECT m.id, m.conversation_id, m.body, m.created_at, u.name AS sender_name, c.name AS conv_name, c.type AS conv_type
+                FROM `chat_messages` m
+                INNER JOIN `chat_members` cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+                INNER JOIN `users` u ON u.user_id = m.sender_id
+                INNER JOIN `chat_conversations` c ON c.id = m.conversation_id AND c.is_archived = 0
+                WHERE m.is_deleted = 0
+                  AND m.body LIKE ?
+                ORDER BY m.id DESC
+                LIMIT 35
+            ");
+            $stmt->bind_param('is', $userId, $like);
+        }
+
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $results = [];
+        while ($row = $res->fetch_assoc()) {
+            $results[] = [
+                'id'              => (int)$row['id'],
+                'conversation_id' => (int)$row['conversation_id'],
+                'conv_name'       => (string)($row['conv_name'] ?: ($row['conv_type'] === 'dm' ? 'Direct Message' : 'Channel')),
+                'conv_type'       => (string)$row['conv_type'],
+                'sender_name'     => (string)$row['sender_name'],
+                'body'            => mb_substr((string)$row['body'], 0, 180),
+                'created_at'      => (string)$row['created_at'],
+            ];
+        }
+        $stmt->close();
+        return $results;
+    }
+
+    /**
+     * Lists active projects so staff can optionally create a project-linked channel.
+     */
+    public static function getActiveProjects(mysqli $conn): array {
+        $res = @$conn->query("SELECT id, project_name, status FROM `projects` ORDER BY id DESC LIMIT 60");
+        $projects = [];
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $projects[] = [
+                    'id'           => (int)$r['id'],
+                    'project_name' => (string)$r['project_name'],
+                    'status'       => (string)($r['status'] ?? ''),
+                ];
+            }
+        }
+        return $projects;
+    }
+}
