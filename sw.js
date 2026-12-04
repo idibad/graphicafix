@@ -5,7 +5,7 @@
  * - Falls back to offline.html (with inline logo) only for unvisited pages
  * - Automatically clears cached private pages on logout
  */
-const SHELL_CACHE = 'graphicafix-shell-v5';
+const SHELL_CACHE = 'graphicafix-shell-v6';
 const PAGES_CACHE = 'graphicafix-pages-v2';
 const MAX_CACHED_PAGES = 35;
 

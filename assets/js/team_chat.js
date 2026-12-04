@@ -201,6 +201,41 @@
             }
         }
         document.title = totalUnread > 0 ? `(${totalUnread}) Team Chat — Graphicafix` : 'Team Chat — Graphicafix';
+        if (navigator.setAppBadge && navigator.clearAppBadge) {
+            if (totalUnread > 0) navigator.setAppBadge(totalUnread).catch(() => {});
+            else navigator.clearAppBadge().catch(() => {});
+        }
+    }
+
+    function clearConversationNotifications(convId) {
+        if (!convId || !('serviceWorker' in navigator)) return;
+        navigator.serviceWorker.ready.then((reg) => {
+            if (!reg || typeof reg.getNotifications !== 'function') return;
+            return reg.getNotifications({ tag: 'chat-conv-' + convId }).then((list) => {
+                (list || []).forEach((n) => { try { n.close(); } catch (e) {} });
+            });
+        }).catch(() => {});
+    }
+
+    function getActivelyViewedConvId() {
+        const isMobile = window.innerWidth < 768;
+        const chatVisible = !isMobile || $('tcShell').classList.contains('mobile-chat-open');
+        if (document.visibilityState === 'visible' && document.hasFocus() && chatVisible && state.activeConvId) {
+            return state.activeConvId;
+        }
+        return 0;
+    }
+
+    function clearActiveBeacon() {
+        try {
+            if (navigator.sendBeacon) {
+                const fd = new FormData();
+                fd.append('csrf_token', state.csrf);
+                navigator.sendBeacon(`${API_URL}?action=clear_active`, fd);
+            } else {
+                apiGet('clear_active').catch(() => {});
+            }
+        } catch (e) {}
     }
 
     // ── API Layer (with AbortController timeout so requests never hang) ──────
@@ -357,7 +392,10 @@
         syncTickCount++;
         const includePresence = (syncTickCount % 12 === 0) ? 1 : 0; // Refresh presence every ~30s inside the same single request
         try {
-            const params = { since_event_id: state.latestEventId };
+            const params = {
+                since_event_id: state.latestEventId,
+                active_conv_id: getActivelyViewedConvId(),
+            };
             if (includePresence) params.include_presence = 1;
             const data = await apiGet('sync', params, 8000);
             if (data && data.ok) {
@@ -674,11 +712,16 @@
         renderTypingBar();
 
         try {
-            const data = await apiGet('get_messages', { conversation_id: convId, limit: 50 });
+            const data = await apiGet('get_messages', {
+                conversation_id: convId,
+                limit: 50,
+                active_conv_id: getActivelyViewedConvId() || convId,
+            });
             if (!data.ok) {
                 showNotice(data.message || 'Could not load messages.', true);
                 return;
             }
+            clearConversationNotifications(convId);
             state.messages = data.messages || [];
             state.hasMore = !!data.has_more;
             state.myLastReadOnOpen = Number(data.my_last_read_id || 0);
@@ -971,14 +1014,12 @@
         const el = document.getElementById('tc-msg-' + msgId);
         if (el) {
             el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            el.classList.remove('highlight');
-            void el.offsetWidth;
-            el.classList.add('highlight');
         }
     }
 
     // ── Message Actions ───────────────────────────────────────────────────────
     async function markConversationRead(convId, lastMsgId) {
+        clearConversationNotifications(convId);
         const conv = state.conversations.find((c) => c.id === convId);
         if (conv) {
             conv.unread_count = 0;
@@ -1472,6 +1513,7 @@
             $('tcShell').classList.remove('mobile-chat-open');
             $('tcShell').classList.remove('details-open');
             $('tcBtnDetails').classList.remove('active');
+            clearActiveBeacon();
         });
 
         // Header actions
@@ -1948,8 +1990,19 @@
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 runDeltaSync();
+                if (state.activeConvId) clearConversationNotifications(state.activeConvId);
+            } else {
+                clearActiveBeacon();
             }
         });
+        window.addEventListener('blur', clearActiveBeacon);
+        window.addEventListener('focus', () => {
+            if (state.activeConvId) {
+                clearConversationNotifications(state.activeConvId);
+                runDeltaSync();
+            }
+        });
+        window.addEventListener('beforeunload', clearActiveBeacon);
     }
 
     document.addEventListener('DOMContentLoaded', init);

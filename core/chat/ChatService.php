@@ -1094,11 +1094,25 @@ class ChatService {
         $mentionedSet = array_flip(array_map('intval', $mentionedIds));
         $normalTargets = [];
         $mentionTargets = [];
+        $unreadCountsByUser = [];
 
+        // Skip anyone currently viewing this exact conversation in a focused browser/PWA tab
+        // (avoids notification spam AND keeps iOS APNs compliant since no silent push is sent).
         $mStmt = $conn->prepare("
-            SELECT user_id, COALESCE(notify_level, 'all') AS notify_level
-            FROM `chat_members`
-            WHERE `conversation_id` = ? AND `user_id` <> ?
+            SELECT cm.user_id,
+                   COALESCE(cm.notify_level, 'all') AS notify_level,
+                   (p.active_conversation_id = cm.conversation_id AND p.active_until >= NOW()) AS is_actively_viewing,
+                   (
+                       SELECT COUNT(*)
+                       FROM `chat_messages` m2
+                       WHERE m2.conversation_id = cm.conversation_id
+                         AND m2.id > cm.last_read_message_id
+                         AND m2.sender_id <> cm.user_id
+                         AND m2.is_deleted = 0
+                   ) AS unread_in_conv
+            FROM `chat_members` cm
+            LEFT JOIN `chat_presence` p ON p.user_id = cm.user_id
+            WHERE cm.conversation_id = ? AND cm.user_id <> ?
         ");
         if (!$mStmt) return;
         $mStmt->bind_param('ii', $conversationId, $senderId);
@@ -1106,6 +1120,9 @@ class ChatService {
         $res = $mStmt->get_result();
         while ($row = $res->fetch_assoc()) {
             $uid = (int)$row['user_id'];
+            if (!empty($row['is_actively_viewing'])) {
+                continue; // User is actively looking at this chat right now — suppress push silently
+            }
             $lvl = strtolower((string)$row['notify_level']);
             if ($lvl === 'muted' || $lvl === 'mute') {
                 continue;
@@ -1114,6 +1131,7 @@ class ChatService {
             if ($lvl === 'mentions' && !$isMentioned) {
                 continue;
             }
+            $unreadCountsByUser[$uid] = max(1, (int)($row['unread_in_conv'] ?? 1));
             if ($isMentioned) {
                 $mentionTargets[] = $uid;
             } else {
@@ -1126,27 +1144,32 @@ class ChatService {
         $tag = "chat-conv-{$conversationId}";
         $extraData = ['conversation_id' => $conversationId, 'message_id' => $messageId];
 
-        if (!empty($mentionTargets)) {
-            $mTitle = ($convType === 'dm')
+        // Same `tag` per conversation causes OS Notification Center to stack/replace into 1 clean card
+        foreach ($mentionTargets as $uid) {
+            $cnt = $unreadCountsByUser[$uid] ?? 1;
+            $suffix = $cnt > 1 ? " ({$cnt} new)" : '';
+            $mTitle = (($convType === 'dm')
                 ? "{$senderName} mentioned you"
-                : "{$senderName} mentioned you in " . ($convName !== '' ? "#{$convName}" : 'Team Chat');
-            PushService::sendToUsers($conn, $mentionTargets, 'chat_messages', $mTitle, $preview, $targetUrl, [
+                : "{$senderName} mentioned you in " . ($convName !== '' ? "#{$convName}" : 'Team Chat')) . $suffix;
+            PushService::sendToUsers($conn, [$uid], 'chat_messages', $mTitle, $preview, $targetUrl, [
                 'exclude_user_id' => $senderId,
                 'tag'             => $tag,
                 'urgency'         => 'high',
-                'data'            => $extraData,
+                'data'            => array_merge($extraData, ['badge' => $cnt]),
             ]);
         }
 
-        if (!empty($normalTargets)) {
-            $nTitle = ($convType === 'dm')
+        foreach ($normalTargets as $uid) {
+            $cnt = $unreadCountsByUser[$uid] ?? 1;
+            $suffix = $cnt > 1 ? " ({$cnt} new)" : '';
+            $nTitle = (($convType === 'dm')
                 ? $senderName
-                : ($convName !== '' ? "{$senderName} • #{$convName}" : "{$senderName} • Team Chat");
-            PushService::sendToUsers($conn, $normalTargets, 'chat_messages', $nTitle, $preview, $targetUrl, [
+                : ($convName !== '' ? "{$senderName} • #{$convName}" : "{$senderName} • Team Chat")) . $suffix;
+            PushService::sendToUsers($conn, [$uid], 'chat_messages', $nTitle, $preview, $targetUrl, [
                 'exclude_user_id' => $senderId,
                 'tag'             => $tag,
                 'urgency'         => 'high',
-                'data'            => $extraData,
+                'data'            => array_merge($extraData, ['badge' => $cnt]),
             ]);
         }
     }
@@ -1462,6 +1485,15 @@ class ChatService {
             $mUpd->close();
         }
 
+        // Also silently mark matching in-app bell notifications for this conversation as read
+        $likeLink = "team_chat.php?conv={$conversationId}&%";
+        $nUpd = @$conn->prepare("UPDATE `notifications` SET `is_read` = 1 WHERE `type` = 'chat_mention' AND `user_id` = ? AND `is_read` = 0 AND `link` LIKE ?");
+        if ($nUpd) {
+            $nUpd->bind_param('is', $userId, $likeLink);
+            @$nUpd->execute();
+            $nUpd->close();
+        }
+
         if ($membership['type'] === 'dm' && $lastMessageId > (int)$membership['last_read_message_id']) {
             ChatBroadcaster::publish($conn, $conversationId, 'read_receipt', $userId, [
                 'user_id'              => $userId,
@@ -1471,6 +1503,35 @@ class ChatService {
         }
 
         return ['ok' => true, 'last_read_message_id' => $lastMessageId];
+    }
+
+    /**
+     * Records which conversation the user is actively viewing in a focused tab (or clears it when 0).
+     * Used by dispatchChatPush() to suppress redundant Web Push notifications while actively chatting.
+     */
+    public static function touchActiveConversation(mysqli $conn, int $userId, int $conversationId = 0): void {
+        if ($userId <= 0) return;
+        $now = date('Y-m-d H:i:s');
+        $convVal = $conversationId > 0 ? $conversationId : null;
+        $until   = $conversationId > 0 ? date('Y-m-d H:i:s', time() + 12) : null;
+
+        try {
+            $stmt = @$conn->prepare("
+                INSERT INTO `chat_presence` (`user_id`, `status`, `active_conversation_id`, `active_until`, `last_seen_at`)
+                VALUES (?, 'online', ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    `active_conversation_id` = VALUES(`active_conversation_id`),
+                    `active_until` = VALUES(`active_until`),
+                    `last_seen_at` = VALUES(`last_seen_at`)
+            ");
+            if ($stmt) {
+                $stmt->bind_param('iiss', $userId, $convVal, $until, $now);
+                @$stmt->execute();
+                $stmt->close();
+            }
+        } catch (Throwable $e) {
+            // Silently ignore if column is mid-migration
+        }
     }
 
     public static function updatePresence(mysqli $conn, int $userId, ?string $status = null, ?string $customStatus = null): void {

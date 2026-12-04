@@ -182,6 +182,9 @@ switch ($action) {
 
     case 'sync': {
         $sinceEventId = (int)($input['since_event_id'] ?? 0);
+        if (array_key_exists('active_conv_id', $input)) {
+            ChatService::touchActiveConversation($conn, $userId, (int)$input['active_conv_id']);
+        }
         $convIds = ChatService::getUserConversationIds($conn, $userId);
         $events = ChatBroadcaster::fetchEventsSince($conn, $sinceEventId, $convIds, 60);
         $latestEventId = $sinceEventId;
@@ -245,6 +248,10 @@ switch ($action) {
         $membership = ChatService::getMembership($conn, $convId, $userId);
         if (!$membership) {
             chatJson(['ok' => false, 'message' => 'You do not have access to this conversation.'], 403);
+        }
+
+        if (!empty($input['active_conv_id'])) {
+            ChatService::touchActiveConversation($conn, $userId, $convId);
         }
 
         $messages = ChatService::getMessages($conn, $convId, $userId, $beforeId, $afterId, $limit);
@@ -583,6 +590,11 @@ switch ($action) {
         $status       = isset($input['status']) ? (string)$input['status'] : null;
         $customStatus = isset($input['custom_status']) ? (string)$input['custom_status'] : null;
         ChatService::updatePresence($conn, $userId, $status, $customStatus);
+        chatJson(['ok' => true]);
+    }
+
+    case 'clear_active': {
+        ChatService::touchActiveConversation($conn, $userId, 0);
         chatJson(['ok' => true]);
     }
 

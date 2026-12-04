@@ -17,19 +17,23 @@ if (!function_exists('ensure_chat_schema')) {
         }
 
         // Fast path: already verified during this user session — zero DDL or SHOW TABLES queries!
-        if (!empty($_SESSION['gfx_chat_schema_v1'])) {
+        if (!empty($_SESSION['gfx_chat_schema_v2'])) {
             $initialized = true;
             return true;
         }
 
         // Second fast path: check once if the final table (`chat_events`) already exists
-        // Avoids running 8 CREATE TABLE IF NOT EXISTS DDLs (which acquire MariaDB Metadata Locks)
+        // and ensure v2 active-conversation columns exist on `chat_presence` (zero DDL on subsequent requests)
         try {
             $chk = @$conn->query("SHOW TABLES LIKE 'chat_events'");
             if ($chk && $chk->num_rows > 0) {
+                $colChk = @$conn->query("SHOW COLUMNS FROM `chat_presence` LIKE 'active_conversation_id'");
+                if ($colChk && $colChk->num_rows === 0) {
+                    @$conn->query("ALTER TABLE `chat_presence` ADD COLUMN `active_conversation_id` INT NULL DEFAULT NULL AFTER `typing_until`, ADD COLUMN `active_until` DATETIME NULL DEFAULT NULL AFTER `active_conversation_id`, ADD KEY `idx_chat_pres_active` (`active_conversation_id`, `active_until`)");
+                }
                 $initialized = true;
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['gfx_chat_schema_v1'] = 1;
+                    $_SESSION['gfx_chat_schema_v2'] = 1;
                 }
                 return true;
             }
@@ -146,9 +150,12 @@ if (!function_exists('ensure_chat_schema')) {
                 `custom_status` VARCHAR(120) NULL DEFAULT NULL,
                 `typing_conversation_id` INT NULL DEFAULT NULL,
                 `typing_until` DATETIME NULL DEFAULT NULL,
+                `active_conversation_id` INT NULL DEFAULT NULL,
+                `active_until` DATETIME NULL DEFAULT NULL,
                 `last_seen_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 KEY `idx_chat_pres_typing` (`typing_conversation_id`, `typing_until`),
+                KEY `idx_chat_pres_active` (`active_conversation_id`, `active_until`),
                 KEY `idx_chat_pres_seen` (`last_seen_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
@@ -207,7 +214,7 @@ if (!function_exists('ensure_chat_schema')) {
             }
 
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['gfx_chat_schema_v1'] = 1;
+                $_SESSION['gfx_chat_schema_v2'] = 1;
             }
 
             return true;
