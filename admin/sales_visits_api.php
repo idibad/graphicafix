@@ -228,6 +228,23 @@ try {
                         $ins_notif->execute();
                         $ins_notif->close();
                     }
+
+                    // Dispatch Web Push to management/admin roles with admin_alerts enabled
+                    try {
+                        require_once __DIR__ . '/../core/push/PushService.php';
+                        PushService::sendToManagement(
+                            $conn,
+                            'admin_alerts',
+                            $notif_title,
+                            $notif_msg,
+                            'admin/' . $notif_link,
+                            [
+                                'exclude_user_id' => (int)$current_user_id,
+                                'tag'             => 'sales-visit-' . $new_id,
+                                'urgency'         => $is_urgent ? 'high' : 'normal',
+                            ]
+                        );
+                    } catch (Throwable $e) {}
                 }
 
                 echo json_encode([

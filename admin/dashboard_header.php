@@ -143,6 +143,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -254,6 +255,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -341,6 +343,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'My Attendance',        'link' => 'attendance.php',          'icon' => 'fas fa-user-clock'],
                 ['title' => 'My Salary & Slips',    'link' => 'my_salary.php',           'icon' => 'fas fa-receipt'],
@@ -455,6 +458,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Entertainment Hub',    'link' => 'entertainment.php',       'icon' => 'fas fa-dice'],
             ]
@@ -488,6 +492,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
             ]
         ],
@@ -531,6 +536,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'Notifications',        'link' => 'manage_notifications.php', 'icon' => 'fas fa-bell'],
@@ -596,6 +602,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
                 ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
                 ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
                 ['title' => 'Company Notices',      'link' => 'manage_notices.php',      'icon' => 'fas fa-bullhorn'],
                 ['title' => 'My Attendance',        'link' => 'attendance.php',          'icon' => 'fas fa-user-clock'],
@@ -673,6 +680,17 @@ $notifications_html = ob_get_clean();
     <link href="<?= BASE_URL ?>assets/css/style.css?v=<?= time() ?>" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" referrerpolicy="no-referrer" />
     <link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/pwa/icon-192.png">
+    <?php
+    $is_push_eligible_staff = in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm', 'hrm', 'sales', 'user', 'teacher'], true);
+    if ($is_push_eligible_staff):
+    ?>
+    <script>
+        window.GFX_PUSH_ELIGIBLE = true;
+        window.GFX_PWA_BASE = <?= json_encode(rtrim(BASE_URL, '/') . '/') ?>;
+        window.GFX_ADMIN_BASE = <?= json_encode(rtrim(BASE_URL, '/') . '/admin/') ?>;
+    </script>
+    <script defer src="<?= BASE_URL ?>assets/js/push-notifications.js?v=1"></script>
+    <?php endif; ?>
     <script defer src="<?= BASE_URL ?>assets/js/pwa-install.js?v=2"></script>
     <script defer src="<?= BASE_URL ?>assets/js/offline-sync.js?v=1"></script>
     <link href='https://cdn.jsdelivr.net/npm/bootstrap@5.0.0-beta1/dist/css/bootstrap.min.css' rel='stylesheet'>
@@ -947,8 +965,20 @@ $notifications_html = ob_get_clean();
 
         <?php if ($role !== 'client' && $role !== 'client_sub' && $role !== 'student'):
             require_once __DIR__ . '/../core/mail/MailSyncService.php';
-            $header_mail_unread = MailSyncService::getTotalUnreadForUser($conn, (int)$user_id, (bool)$is_super_admin);
+            require_once __DIR__ . '/../core/chat/ChatService.php';
+            $header_mail_unread = ($conn instanceof mysqli) ? MailSyncService::getTotalUnreadForUser($conn, (int)$user_id, (bool)$is_super_admin) : 0;
+            $header_chat_unread = ($conn instanceof mysqli) ? ChatService::getTotalUnreadCount($conn, (int)$user_id, (string)$role) : 0;
+            $is_on_team_chat    = ($current_admin_script === 'team_chat.php');
         ?>
+        <a href="team_chat.php" <?= $is_on_team_chat ? '' : 'id="headerChatBtn"' ?> class="notif-bell" title="Team Chat" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
+            <i class="fas fa-comments"></i>
+            <span id="headerChatUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_chat_unread > 0 ? 'inline-flex' : 'none' ?>;">
+                <?= $header_chat_unread > 99 ? '99+' : $header_chat_unread ?>
+            </span>
+        </a>
+        <?php if (!$is_on_team_chat): ?>
+        <script defer src="<?= BASE_URL ?>assets/js/chat_global_badge.js?v=<?= time() ?>"></script>
+        <?php endif; ?>
         <a href="mailbox.php" class="notif-bell" title="Mailbox" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
             <i class="fas fa-envelope"></i>
             <span id="headerMailUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_mail_unread > 0 ? 'inline-flex' : 'none' ?>;">
@@ -994,6 +1024,12 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
+                <?php if (!empty($is_push_eligible_staff)): ?>
+                <a class="header-dropdown-item" href="javascript:void(0)" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="display:flex;align-items:center;justify-content:space-between;">
+                    <span><i class="fas fa-bell"></i> Push Alerts</span>
+                    <span data-push-status-dot style="width:8px;height:8px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
+                </a>
+                <?php endif; ?>
                 <a class="header-dropdown-item" href="login_history.php"><i class="fas fa-clock"></i> Login History</a>
                 <?php if (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager)): ?>
                 <a class="header-dropdown-item" href="activity_logs.php"><i class="fas fa-clipboard-list"></i> Activity Logs</a>
