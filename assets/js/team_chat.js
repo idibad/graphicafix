@@ -268,11 +268,17 @@
             renderConversations();
             updateGlobalBadge(data.total_unread || 0);
 
-            // Auto-open requested conversation or first channel (#general)
+            // Auto-open requested conversation, or on desktop auto-open #general.
+            // On mobile (< 768px) without a deep-link, show the conversations list first.
+            const isMobileView = window.innerWidth < 768;
             let startConvId = state.activeConvId;
             if (!startConvId || !state.conversations.some((c) => c.id === startConvId)) {
-                const general = state.conversations.find((c) => c.slug === 'general') || state.conversations[0];
-                startConvId = general ? general.id : 0;
+                if (!isMobileView) {
+                    const general = state.conversations.find((c) => c.slug === 'general') || state.conversations[0];
+                    startConvId = general ? general.id : 0;
+                } else {
+                    startConvId = 0;
+                }
             }
             if (startConvId) {
                 await openConversation(startConvId, { scrollToMsgId: state.pendingHighlightMsgId });
@@ -1464,6 +1470,8 @@
         // Mobile back
         $('tcMobileBackBtn').addEventListener('click', () => {
             $('tcShell').classList.remove('mobile-chat-open');
+            $('tcShell').classList.remove('details-open');
+            $('tcBtnDetails').classList.remove('active');
         });
 
         // Header actions
