@@ -680,6 +680,17 @@ $notifications_html = ob_get_clean();
     <link href="<?= BASE_URL ?>assets/css/style.css?v=<?= time() ?>" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" referrerpolicy="no-referrer" />
     <link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/pwa/icon-192.png">
+    <?php
+    $is_push_eligible_staff = in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm', 'hrm', 'sales', 'user', 'teacher'], true);
+    if ($is_push_eligible_staff):
+    ?>
+    <script>
+        window.GFX_PUSH_ELIGIBLE = true;
+        window.GFX_PWA_BASE = <?= json_encode(rtrim(BASE_URL, '/') . '/') ?>;
+        window.GFX_ADMIN_BASE = <?= json_encode(rtrim(BASE_URL, '/') . '/admin/') ?>;
+    </script>
+    <script defer src="<?= BASE_URL ?>assets/js/push-notifications.js?v=2"></script>
+    <?php endif; ?>
     <script defer src="<?= BASE_URL ?>assets/js/pwa-install.js?v=2"></script>
     <script defer src="<?= BASE_URL ?>assets/js/offline-sync.js?v=1"></script>
     <link href='https://cdn.jsdelivr.net/npm/bootstrap@5.0.0-beta1/dist/css/bootstrap.min.css' rel='stylesheet'>
@@ -1013,6 +1024,12 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
+                <?php if (!empty($is_push_eligible_staff)): ?>
+                <a class="header-dropdown-item" href="javascript:void(0)" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="display:flex;align-items:center;justify-content:space-between;">
+                    <span><i class="fas fa-bell"></i> Push Alerts</span>
+                    <span data-push-status-dot style="width:8px;height:8px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
+                </a>
+                <?php endif; ?>
                 <a class="header-dropdown-item" href="login_history.php"><i class="fas fa-clock"></i> Login History</a>
                 <?php if (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager)): ?>
                 <a class="header-dropdown-item" href="activity_logs.php"><i class="fas fa-clipboard-list"></i> Activity Logs</a>

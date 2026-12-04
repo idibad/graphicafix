@@ -50,12 +50,23 @@ if ($action === 'add') {
             @$notifStmt->execute();
         }
 
-        // Email broadcast notification
+        // Email + Push broadcast notification
         if ($send_email) {
             require_once __DIR__ . '/../core/notification_mailer.php';
             if (function_exists('notifyNoticePublished')) {
                 @notifyNoticePublished($conn, $new_notice_id, $title, $body, $date, $by);
             }
+        } else {
+            // Even when email broadcast is skipped, still deliver PWA push to subscribed staff
+            require_once __DIR__ . '/../core/push/PushService.php';
+            @PushService::sendToAllStaff(
+                $conn,
+                'announcements',
+                'Official Notice: ' . $title,
+                $body !== '' ? $body : ('Posted by ' . $by),
+                'admin/notice_details.php?id=' . $new_notice_id,
+                ['tag' => 'notice-' . $new_notice_id]
+            );
         }
 
         logActivity($conn, 'create_notice', "Created notice: '$title' (Date: $date)", 'notice', $new_notice_id);

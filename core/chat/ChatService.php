@@ -1075,7 +1075,11 @@ class ChatService {
         array $membership,
         array $mentionedIds = []
     ): void {
-        require_once __DIR__ . '/../push/PushService.php';
+        $pushFile = __DIR__ . '/../push/PushService.php';
+        if (!is_file($pushFile)) {
+            return;
+        }
+        require_once $pushFile;
 
         $convType = strtolower((string)($membership['type'] ?? 'group'));
         $convName = trim((string)($membership['name'] ?? ''));
