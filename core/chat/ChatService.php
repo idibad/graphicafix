@@ -1746,6 +1746,72 @@ class ChatService {
     }
 
     /**
+     * Soft-deletes (archives) a group chat or custom channel.
+     * Allowed for the conversation owner/creator or Super Admin.
+     * Default channels (#general, #announcements) and 1-on-1 DMs cannot be deleted.
+     */
+    public static function deleteConversation(mysqli $conn, int $conversationId, int $userId, string $role): array {
+        if ($conversationId <= 0) {
+            return ['ok' => false, 'message' => 'Invalid conversation ID.'];
+        }
+
+        $stmt = $conn->prepare("
+            SELECT c.id, c.type, c.name, c.is_default, c.is_archived, c.created_by, cm.member_role
+            FROM `chat_conversations` c
+            LEFT JOIN `chat_members` cm ON cm.conversation_id = c.id AND cm.user_id = ?
+            WHERE c.id = ?
+            LIMIT 1
+        ");
+        if (!$stmt) {
+            return ['ok' => false, 'message' => 'Database error.'];
+        }
+        $stmt->bind_param('ii', $userId, $conversationId);
+        $stmt->execute();
+        $conv = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$conv || !empty($conv['is_archived'])) {
+            return ['ok' => false, 'message' => 'Conversation not found.'];
+        }
+        if (!empty($conv['is_default'])) {
+            return ['ok' => false, 'message' => 'Default company channels cannot be deleted.'];
+        }
+        if ($conv['type'] === 'dm') {
+            return ['ok' => false, 'message' => 'Direct messages cannot be deleted.'];
+        }
+
+        $isOwner = (($conv['member_role'] ?? '') === 'owner') || ((int)($conv['created_by'] ?? 0) === $userId);
+        if (!$isOwner && !self::isSuperAdminRole($role)) {
+            return ['ok' => false, 'message' => 'Only the creator/owner or a Super Admin can delete this ' . ($conv['type'] === 'group' ? 'group.' : 'channel.')];
+        }
+
+        $upd = $conn->prepare("UPDATE `chat_conversations` SET `is_archived` = 1, `slug` = NULL WHERE `id` = ?");
+        if (!$upd) {
+            return ['ok' => false, 'message' => 'Failed to delete conversation.'];
+        }
+        $upd->bind_param('i', $conversationId);
+        $ok = $upd->execute();
+        $upd->close();
+
+        if (!$ok) {
+            return ['ok' => false, 'message' => 'Failed to delete conversation.'];
+        }
+
+        ChatBroadcaster::publish($conn, 0, 'conversation_deleted', $userId, [
+            'conversation_id' => $conversationId,
+            'name'            => (string)($conv['name'] ?? ''),
+            'type'            => (string)$conv['type'],
+        ]);
+
+        if (function_exists('logActivity')) {
+            $kind = $conv['type'] === 'group' ? 'group' : 'channel';
+            logActivity($conn, 'chat_delete_conversation', "Deleted team chat {$kind} \"{$conv['name']}\"", 'chat_conversation', $conversationId);
+        }
+
+        return ['ok' => true, 'conversation_id' => $conversationId];
+    }
+
+    /**
      * Lists active projects so staff can optionally create a project-linked channel.
      */
     public static function getActiveProjects(mysqli $conn): array {

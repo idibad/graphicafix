@@ -423,6 +423,20 @@ switch ($action) {
         ]);
     }
 
+    case 'delete_conversation': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            chatJson(['ok' => false, 'message' => 'POST required.'], 405);
+        }
+        $convId = (int)($input['conversation_id'] ?? 0);
+        $res = ChatService::deleteConversation($conn, $convId, $userId, $role);
+        if ($res['ok']) {
+            $res['conversations'] = ChatService::getUserConversations($conn, $userId, $role);
+            $res['browseable']    = ChatService::getBrowseablePublicChannels($conn, $userId);
+            $res['total_unread']  = ChatService::getTotalUnreadCount($conn, $userId, $role);
+        }
+        chatJson($res, $res['ok'] ? 200 : 403);
+    }
+
     case 'start_dm': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             chatJson(['ok' => false, 'message' => 'POST required.'], 405);

@@ -120,6 +120,9 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
                     <button type="button" class="tc-icon-btn" id="tcBtnMuteConv" title="Mute / Unmute">
                         <i class="fas fa-bell"></i>
                     </button>
+                    <button type="button" class="tc-icon-btn tc-danger-btn" id="tcBtnDeleteConv" title="Delete group / channel" style="display:none;">
+                        <i class="far fa-trash-alt"></i>
+                    </button>
                     <button type="button" class="tc-icon-btn" id="tcBtnDetails" title="Conversation info, members & files">
                         <i class="fas fa-info-circle"></i>
                     </button>
@@ -194,15 +197,11 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
                     <button type="button" class="tc-composer-btn" id="tcEmojiBtn" title="Insert emoji">
                         <i class="far fa-smile"></i>
                     </button>
-                    <textarea id="tcMessageInput" rows="1" placeholder="Type a message… Use @name to mention, #task-12 or #project-5 to link"></textarea>
-                    <button type="submit" class="tc-send-btn" id="tcSendBtn" title="Send (Enter)">
+                    <textarea id="tcMessageInput" rows="1" placeholder="Write a message…"></textarea>
+                    <button type="submit" class="tc-send-btn" id="tcSendBtn" title="Send">
                         <i class="fas fa-paper-plane"></i>
                     </button>
                 </form>
-                <div class="tc-composer-hint">
-                    <span><kbd>Enter</kbd> Send &middot; <kbd>Shift+Enter</kbd> New line &middot; Paste screenshots directly</span>
-                    <span id="tcCharCount"></span>
-                </div>
             </div>
         </main>
 

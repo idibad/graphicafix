@@ -402,14 +402,28 @@
             try { state.bc.postMessage({ type: 'chat_event', event: ev }); } catch (e) {}
         }
 
-        if (type === 'conversation_created' || type === 'members_updated') {
+        if (type === 'conversation_created' || type === 'members_updated' || type === 'conversation_deleted') {
+            const deletedId = type === 'conversation_deleted' ? Number(payload.conversation_id || cid) : 0;
             const initData = await apiGet('init');
             if (initData.ok) {
                 state.conversations = initData.conversations || state.conversations;
                 state.browseable = initData.browseable || state.browseable;
                 renderConversations();
                 updateGlobalBadge(initData.total_unread || 0);
-                if (cid === state.activeConvId && $('tcShell').classList.contains('details-open')) {
+                if (deletedId && deletedId === state.activeConvId) {
+                    $('tcShell').classList.remove('details-open');
+                    $('tcBtnDetails').classList.remove('active');
+                    showNotice('This conversation was deleted.');
+                    if (state.conversations[0]) {
+                        openConversation(state.conversations[0].id);
+                    } else {
+                        state.activeConvId = 0;
+                        $('tcEmptyState').style.display = 'flex';
+                        $('tcMessagesList').innerHTML = '';
+                        $('tcComposerWrap').style.display = 'none';
+                        $('tcHeaderActions').style.display = 'none';
+                    }
+                } else if (cid === state.activeConvId && $('tcShell').classList.contains('details-open')) {
                     loadConversationDetails(cid);
                 }
             }
@@ -687,6 +701,50 @@
         }
     }
 
+    function canDeleteConversation(conv) {
+        if (!conv || !state.me) return false;
+        if (conv.is_default || conv.type === 'dm') return false;
+        return !!(state.me.is_superadmin || conv.member_role === 'owner' || Number(conv.created_by) === Number(state.me.user_id));
+    }
+
+    async function handleDeleteConversation() {
+        const conv = getActiveConv();
+        if (!conv || !canDeleteConversation(conv)) return;
+        const kind = conv.type === 'group' ? 'Group' : 'Channel';
+        const ok = typeof window.showConfirmDialog === 'function'
+            ? await window.showConfirmDialog({
+                title: `Delete ${kind}`,
+                message: `Are you sure you want to delete <strong>${esc(conv.name)}</strong>? All members will lose access to this ${kind.toLowerCase()}.`,
+                confirmText: `Delete ${kind}`,
+                confirmClass: 'btn-danger',
+                icon: 'fas fa-trash-alt',
+            })
+            : confirm(`Delete ${kind} "${conv.name}" for all members?`);
+        if (!ok) return;
+
+        const res = await apiPost('delete_conversation', { conversation_id: conv.id });
+        if (res.ok) {
+            state.conversations = res.conversations || [];
+            state.browseable = res.browseable || state.browseable;
+            renderConversations();
+            updateGlobalBadge(res.total_unread || 0);
+            $('tcShell').classList.remove('details-open');
+            $('tcBtnDetails').classList.remove('active');
+            showNotice(`${kind} deleted.`);
+            if (state.conversations[0]) {
+                openConversation(state.conversations[0].id);
+            } else {
+                state.activeConvId = 0;
+                $('tcEmptyState').style.display = 'flex';
+                $('tcMessagesList').innerHTML = '';
+                $('tcComposerWrap').style.display = 'none';
+                $('tcHeaderActions').style.display = 'none';
+            }
+        } else {
+            showNotice(res.message || `Could not delete ${kind.toLowerCase()}.`, true);
+        }
+    }
+
     function renderChatHeader(conv) {
         const av = $('tcHeaderAvatar');
         const isDm = conv.type === 'dm';
@@ -727,20 +785,25 @@
         $('tcBtnPinConv').classList.toggle('active', !!conv.is_pinned);
         $('tcBtnMuteConv').classList.toggle('active', conv.notify_level === 'muted');
         $('tcBtnMuteConv').innerHTML = conv.notify_level === 'muted' ? '<i class="fas fa-bell-slash"></i>' : '<i class="fas fa-bell"></i>';
+        const delBtn = $('tcBtnDeleteConv');
+        if (delBtn) {
+            const canDel = canDeleteConversation(conv);
+            delBtn.style.display = canDel ? 'inline-flex' : 'none';
+            delBtn.title = conv.type === 'group' ? 'Delete group' : 'Delete channel';
+        }
     }
 
     function renderComposerPermissions(conv) {
         const readonly = !conv.can_post;
         $('tcReadonlyBanner').style.display = readonly ? 'block' : 'none';
         $('tcComposerForm').style.display = readonly ? 'none' : 'flex';
-        document.querySelector('.tc-composer-hint').style.display = readonly ? 'none' : 'flex';
     }
 
     function renderMessages() {
         const list = $('tcMessagesList');
         const conv = getActiveConv();
         if (!state.messages.length) {
-            list.innerHTML = `<div class="tc-msg-system" style="padding:40px 10px;">No messages here yet. Say hello to start the conversation! 👋</div>`;
+            list.innerHTML = `<div class="tc-msg-system" style="padding:48px 12px;">No messages yet. Start the conversation.</div>`;
             return;
         }
 
@@ -777,14 +840,16 @@
             prevSender = m.sender_id;
             prevTs = ts;
 
-            const canEdit = m.is_mine && !m.is_deleted;
-            const canDelete = !m.is_deleted && (m.is_mine || (state.me && state.me.is_superadmin) || (conv && ['owner', 'admin'].includes(conv.member_role)));
+            const isMine = !!m.is_mine;
+            const showSenderName = !isMine && !isGrouped && (!conv || conv.type !== 'dm');
+            const canEdit = isMine && !m.is_deleted;
+            const canDelete = !m.is_deleted && (isMine || (state.me && state.me.is_superadmin) || (conv && ['owner', 'admin'].includes(conv.member_role)));
 
             let replyHtml = '';
             if (m.reply_to && !m.is_deleted) {
                 replyHtml = `
                     <div class="tc-reply-quote" data-jump-msg="${m.reply_to.id}">
-                        <strong><i class="fas fa-reply" style="font-size:10px;margin-right:4px;"></i>${esc(m.reply_to.sender_name)}</strong>
+                        <strong>${esc(m.reply_to.sender_name)}</strong>
                         <span>${esc(m.reply_to.body || 'Attachment')}</span>
                     </div>
                 `;
@@ -832,30 +897,39 @@
             `;
 
             const bodyHtml = m.is_deleted
-                ? `<div class="tc-msg-body deleted"><i class="fas fa-ban" style="font-size:11px;margin-right:4px;"></i>This message was deleted</div>`
-                : (m.body ? `<div class="tc-msg-body">${formatMessageBody(m.body)}${m.is_edited ? '<span class="tc-edited-tag">(edited)</span>' : ''}</div>` : '');
+                ? `<div class="tc-msg-body deleted"><i class="fas fa-ban" style="font-size:11px;margin-right:4px;"></i>Message deleted</div>`
+                : (m.body ? `<div class="tc-msg-body">${formatMessageBody(m.body)}</div>` : '');
+
+            const metaLine = `
+                <div class="tc-bubble-meta">
+                    ${m.is_pinned ? `<span class="tc-meta-pin" title="Pinned"><i class="fas fa-thumbtack"></i></span>` : ''}
+                    ${m.is_edited && !m.is_deleted ? `<span class="tc-edited-tag">edited</span>` : ''}
+                    <span class="tc-msg-time">${esc(formatTime(m.created_at))}</span>
+                </div>
+            `;
+
+            const avatarCol = isMine
+                ? ''
+                : (isGrouped
+                    ? `<div class="tc-msg-avatar-spacer"></div>`
+                    : `<div class="tc-msg-avatar" title="${esc(m.sender_name)}">${esc(initials(m.sender_name))}</div>`);
 
             html += `
-                <div class="tc-msg-row ${isGrouped ? 'grouped' : ''}" id="tc-msg-${m.id}" data-msg-id="${m.id}">
-                    ${isGrouped
-                        ? `<div class="tc-msg-avatar-spacer">${esc(formatTime(m.created_at))}</div>`
-                        : `<div class="tc-msg-avatar ${m.is_mine ? 'mine' : ''}">${esc(initials(m.sender_name))}</div>`
-                    }
-                    <div class="tc-msg-content">
-                        ${isGrouped ? '' : `
-                            <div class="tc-msg-head">
-                                <span class="tc-msg-author">${esc(m.sender_name)}</span>
-                                <span class="tc-msg-role">${esc(m.sender_role_lbl || '')}</span>
-                                <span class="tc-msg-time">${esc(formatTime(m.created_at))}</span>
-                                ${m.is_pinned ? `<span class="tc-msg-pin-badge"><i class="fas fa-thumbtack"></i> Pinned</span>` : ''}
+                <div class="tc-msg-row ${isMine ? 'mine' : 'other'} ${isGrouped ? 'grouped' : ''}" id="tc-msg-${m.id}" data-msg-id="${m.id}">
+                    ${avatarCol}
+                    <div class="tc-msg-stack">
+                        ${showSenderName ? `<div class="tc-msg-author">${esc(m.sender_name)}</div>` : ''}
+                        <div class="tc-bubble-wrap">
+                            <div class="tc-bubble ${m.is_deleted ? 'is-deleted' : ''}">
+                                ${replyHtml}
+                                ${bodyHtml}
+                                ${attHtml}
+                                ${metaLine}
                             </div>
-                        `}
-                        ${replyHtml}
-                        ${bodyHtml}
-                        ${attHtml}
+                            ${toolbarHtml}
+                        </div>
                         ${reactHtml}
                     </div>
-                    ${toolbarHtml}
                 </div>
             `;
 
@@ -960,7 +1034,6 @@
             if (res.ok && res.message) {
                 input.value = '';
                 autoGrowTextarea(input);
-                $('tcCharCount').textContent = '';
                 clearContextBanner();
                 clearStagedFiles();
 
@@ -1099,7 +1172,12 @@
             `).join('');
 
             if (conv.type !== 'dm' && !conv.is_default) {
-                html += `<button type="button" class="tc-btn-secondary" id="tcLeaveConvBtn" style="width:100%;margin-top:12px;color:#dc2626;border-color:#fecaca;"><i class="fas fa-sign-out-alt"></i> Leave ${conv.type === 'group' ? 'Group' : 'Channel'}</button>`;
+                html += `<div class="tc-details-danger-zone">`;
+                html += `<button type="button" class="tc-btn-secondary" id="tcLeaveConvBtn" style="width:100%;"><i class="fas fa-sign-out-alt"></i> Leave ${conv.type === 'group' ? 'Group' : 'Channel'}</button>`;
+                if (canDeleteConversation(conv)) {
+                    html += `<button type="button" class="tc-btn-danger" id="tcDeleteConvBtn" style="width:100%;"><i class="far fa-trash-alt"></i> Delete ${conv.type === 'group' ? 'Group' : 'Channel'}</button>`;
+                }
+                html += `</div>`;
             }
         } else if (state.detailsTab === 'pinned') {
             if (!d.pinned || !d.pinned.length) {
@@ -1412,6 +1490,10 @@
             }
         });
 
+        if ($('tcBtnDeleteConv')) {
+            $('tcBtnDeleteConv').addEventListener('click', handleDeleteConversation);
+        }
+
         $('tcBtnDetails').addEventListener('click', () => {
             const shell = $('tcShell');
             const opening = !shell.classList.contains('details-open');
@@ -1437,6 +1519,10 @@
         $('tcDetailsBody').addEventListener('click', async (e) => {
             if (e.target.closest('#tcOpenAddMembersBtn')) {
                 openAddMembersModal();
+                return;
+            }
+            if (e.target.closest('#tcDeleteConvBtn')) {
+                handleDeleteConversation();
                 return;
             }
             if (e.target.closest('#tcLeaveConvBtn')) {
@@ -1638,7 +1724,6 @@
         msgInput.addEventListener('input', () => {
             autoGrowTextarea(msgInput);
             const len = msgInput.value.length;
-            $('tcCharCount').textContent = len > 3500 ? `${len}/5000` : '';
             handleMentionAutocomplete(msgInput);
 
             // Throttled typing beacon (every 3s)
