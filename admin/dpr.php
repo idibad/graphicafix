@@ -51,9 +51,38 @@ if ($preset === 'today') {
     $filter_end_date   = date('Y-m-d');
 }
 
+// Determine active quick preset for UI highlight
+$active_preset = $preset;
+if ($active_preset === '') {
+    $today_d = date('Y-m-d');
+    $week_d  = date('Y-m-d', strtotime('monday this week'));
+    $month_d = date('Y-m-01');
+    if ($filter_start_date === '' && $filter_end_date === '' && $filter_date === '') {
+        $active_preset = 'all';
+    } elseif ($filter_start_date === $today_d && $filter_end_date === $today_d) {
+        $active_preset = 'today';
+    } elseif ($filter_start_date === $week_d && $filter_end_date === $today_d) {
+        $active_preset = 'week';
+    } elseif ($filter_start_date === $month_d && $filter_end_date === $today_d) {
+        $active_preset = 'month';
+    }
+}
+
+// Count active advanced filters (to badge & auto-expand drawer)
+$advanced_filter_count = 0;
+if ($is_manager && $filter_user !== '') $advanced_filter_count++;
+if ($filter_project !== '') $advanced_filter_count++;
+if ($filter_severity !== '') $advanced_filter_count++;
+if ($filter_blockers === 1) $advanced_filter_count++;
+if ($active_preset === '' && ($filter_start_date !== '' || $filter_end_date !== '' || $filter_date !== '')) {
+    $advanced_filter_count++;
+}
+
+$has_any_filter = ($search_q !== '' || $advanced_filter_count > 0 || ($active_preset !== 'all' && $active_preset !== ''));
+
 // Handle pagination
-$page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
-$limit = 10;
+$page   = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
+$limit  = 10;
 $offset = ($page - 1) * $limit;
 
 // ── Build Query & WHERE Clause ────────────────────────────────────────────────
@@ -110,8 +139,8 @@ $stats_sql = "
     LEFT JOIN projects p ON dpr.project_id = p.id
     WHERE $where_clause
 ";
-$stats_res = $conn->query($stats_sql);
-$stats_data = $stats_res ? $stats_res->fetch_assoc() : [];
+$stats_res         = $conn->query($stats_sql);
+$stats_data        = $stats_res ? $stats_res->fetch_assoc() : [];
 $total_records     = intval($stats_data['total_reports'] ?? 0);
 $total_hours       = floatval($stats_data['total_hours'] ?? 0);
 $avg_rating        = round(floatval($stats_data['avg_rating'] ?? 5.0), 1);
@@ -120,17 +149,18 @@ $critical_blockers = intval($stats_data['critical_blockers'] ?? 0);
 
 // Today's submissions & Team compliance
 $today_str = date('Y-m-d');
+$total_team_count = 1;
 if ($is_manager) {
-    $today_sub_res = $conn->query("SELECT COUNT(DISTINCT user_id) as count FROM daily_progress_reports WHERE report_date = '$today_str'");
+    $today_sub_res         = $conn->query("SELECT COUNT(DISTINCT user_id) as count FROM daily_progress_reports WHERE report_date = '$today_str'");
     $today_submitted_count = $today_sub_res ? intval($today_sub_res->fetch_assoc()['count']) : 0;
-    
-    $total_team_res = $conn->query("SELECT COUNT(*) as count FROM users WHERE role NOT IN ('student', 'client', 'client_sub') AND (status = 'active' OR status IS NULL)");
+
+    $total_team_res   = $conn->query("SELECT COUNT(*) as count FROM users WHERE role NOT IN ('student', 'client', 'client_sub') AND (status = 'active' OR status IS NULL)");
     $total_team_count = $total_team_res ? intval($total_team_res->fetch_assoc()['count']) : count($users);
     $today_pending_count = max(0, $total_team_count - $today_submitted_count);
 } else {
-    $today_sub_res = $conn->query("SELECT COUNT(*) as count FROM daily_progress_reports WHERE user_id = $user_id AND report_date = '$today_str'");
+    $today_sub_res         = $conn->query("SELECT COUNT(*) as count FROM daily_progress_reports WHERE user_id = $user_id AND report_date = '$today_str'");
     $today_submitted_count = $today_sub_res ? intval($today_sub_res->fetch_assoc()['count']) : 0;
-    $today_pending_count = $today_submitted_count > 0 ? 0 : 1;
+    $today_pending_count   = $today_submitted_count > 0 ? 0 : 1;
 }
 
 // ── Fetch Paginated Reports ──────────────────────────────────────────────────
@@ -144,7 +174,7 @@ $reports_sql = "
     LIMIT $limit OFFSET $offset
 ";
 $reports_result = $conn->query($reports_sql);
-$total_pages = ceil($total_records / $limit);
+$total_pages    = (int)ceil($total_records / $limit);
 
 // Check if current user already submitted today (with project details)
 $stmt = $conn->prepare("
@@ -158,1780 +188,1443 @@ $stmt->bind_param("is", $user_id, $today_str);
 $stmt->execute();
 $today_report = $stmt->get_result()->fetch_assoc();
 
-// Build URL query strings for exports and pagination
+// Build URL query strings for exports, blockers shortcut, and pagination
 $current_params = $_GET;
 unset($current_params['page']);
-$export_csv_url = 'dpr_export.php?' . http_build_query(array_merge($current_params, ['format' => 'csv']));
-$export_pdf_url = 'dpr_export.php?' . http_build_query(array_merge($current_params, ['format' => 'pdf']));
+
+$blocker_toggle_params = $current_params;
+if ($filter_blockers === 1) {
+    unset($blocker_toggle_params['has_blockers']);
+} else {
+    $blocker_toggle_params['has_blockers'] = 1;
+}
+$blocker_toggle_url = 'dpr.php' . (!empty($blocker_toggle_params) ? '?' . http_build_query($blocker_toggle_params) : '');
 ?>
 
 <style>
-/* ── DPR Executive Design Tokens ── */
-:root,
-.dpr-wrapper,
-.modal-overlay,
-.modal-content,
-#dprModal,
-#viewModal,
-#exportModal {
-    --dpr-primary: #024442;
-    --dpr-primary-light: #035c59;
-    --dpr-primary-dark: #012b2a;
-    --dpr-primary-subtle: #f0fdf9;
-    --dpr-accent: #B6F763;
-    --dpr-accent-hover: #a3e84e;
-    --dpr-accent-dark: #193b0b;
-    --dpr-text-dark: #0f172a;
-    --dpr-text-main: #334155;
-    --dpr-text-muted: #64748b;
-    --dpr-text-light: #94a3b8;
-    --dpr-border: #cbd5e1;
-    --dpr-border-light: #e2e8f0;
-    --dpr-card-bg: #ffffff;
-    --dpr-radius: 14px;
+/* ── DPR Clean Workspace Styles ── */
+.dpr-page,
+.dpr-modal-overlay {
+    --dpr-brand: #024442;
+    --dpr-brand-hover: #035c59;
+    --dpr-brand-soft: #eef7f6;
+    --dpr-ink: #0f172a;
+    --dpr-text: #334155;
+    --dpr-muted: #64748b;
+    --dpr-subtle: #94a3b8;
+    --dpr-line: #e2e8f0;
+    --dpr-line-soft: #f1f5f9;
+    --dpr-surface: #ffffff;
+    --dpr-bg-soft: #f8fafc;
+    --dpr-radius: 12px;
     --dpr-radius-sm: 8px;
-    --dpr-radius-md: 10px;
-    --dpr-radius-lg: 18px;
-    --dpr-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-    --dpr-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.03);
-    --dpr-shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -1px rgba(15, 23, 42, 0.03);
-    --dpr-shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -2px rgba(15, 23, 42, 0.04);
 }
-
-.dpr-wrapper {
-    max-width: 1440px;
+.dpr-page {
+    max-width: 1360px;
     margin: 0 auto;
     padding-bottom: 40px;
+    color: var(--dpr-text);
     font-family: inherit;
-    color: var(--dpr-text-main);
 }
 
-/* ── Page Header ── */
-.dpr-header {
+/* ── Top Header ── */
+.dpr-topbar {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: center;
+    gap: 16px;
     flex-wrap: wrap;
-    gap: 18px;
-    margin-bottom: 24px;
-    padding: 6px 0;
+    margin-bottom: 18px;
 }
-.dpr-header-left {
-    flex: 1;
-    min-width: 280px;
-}
-.dpr-header-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: #ecfdf5;
-    color: #065f46;
-    border: 1px solid #a7f3d0;
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 11.5px;
-    font-weight: 700;
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-    margin-bottom: 8px;
-}
-.dpr-badge-pulse {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #10b981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
-}
-.dpr-header-title {
-    font-size: 26px;
-    font-weight: 800;
-    color: var(--dpr-text-dark);
-    margin: 0 0 6px 0;
+.dpr-topbar-title {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 12px;
+    flex-wrap: wrap;
+}
+.dpr-topbar-title h1 {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--dpr-ink);
+    margin: 0;
     letter-spacing: -0.3px;
 }
-.dpr-header-icon {
+.dpr-topbar-meta {
+    font-size: 13px;
+    color: var(--dpr-muted);
+    font-weight: 500;
+}
+.dpr-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* ── Buttons ── */
+.dpr-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
-    background: var(--dpr-primary);
-    color: var(--dpr-accent);
+    gap: 7px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: var(--dpr-radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    border: 1px solid transparent;
+    line-height: 1;
+    white-space: nowrap;
+}
+.dpr-btn-primary,
+button.dpr-btn-primary {
+    background: var(--dpr-brand) !important;
+    color: #ffffff !important;
+    border-color: var(--dpr-brand) !important;
+}
+.dpr-btn-primary *,
+button.dpr-btn-primary * {
+    color: #ffffff !important;
+}
+.dpr-btn-primary:hover,
+button.dpr-btn-primary:hover {
+    background: var(--dpr-brand-hover) !important;
+    border-color: var(--dpr-brand-hover) !important;
+    color: #ffffff !important;
+}
+.dpr-btn-ghost,
+button.dpr-btn-ghost {
+    background: var(--dpr-surface) !important;
+    color: var(--dpr-text) !important;
+    border-color: var(--dpr-line) !important;
+}
+.dpr-btn-ghost:hover,
+button.dpr-btn-ghost:hover {
+    background: var(--dpr-bg-soft) !important;
+    border-color: #cbd5e1 !important;
+    color: var(--dpr-ink) !important;
+}
+.dpr-btn-sm {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+}
+.dpr-btn-link {
+    background: transparent !important;
+    border: none !important;
+    color: var(--dpr-brand) !important;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.dpr-btn-link:hover {
+    background: var(--dpr-brand-soft) !important;
+}
+
+/* ── Unified Summary Strip ── */
+.dpr-summary-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--dpr-surface);
+    border: 1px solid var(--dpr-line);
+    border-radius: var(--dpr-radius);
+    margin-bottom: 14px;
+    overflow: hidden;
+}
+.dpr-stat {
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    position: relative;
+    text-decoration: none;
+    color: inherit;
+    transition: background 0.15s ease;
+}
+.dpr-stat + .dpr-stat {
+    border-left: 1px solid var(--dpr-line-soft);
+}
+.dpr-stat-link:hover {
+    background: var(--dpr-bg-soft);
+}
+.dpr-stat-link.is-active {
+    background: #fef2f2;
+}
+.dpr-stat-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--dpr-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.dpr-stat-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.dpr-stat-val {
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--dpr-ink);
+    letter-spacing: -0.4px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+.dpr-stat-note {
+    font-size: 12px;
+    color: var(--dpr-muted);
+    font-weight: 500;
+}
+.dpr-stat-note.ok { color: #059669; font-weight: 600; }
+.dpr-stat-note.warn { color: #b45309; font-weight: 600; }
+.dpr-stat-note.danger { color: #dc2626; font-weight: 600; }
+
+/* ── Slim Today Status Bar ── */
+.dpr-today-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
     border-radius: 10px;
-    font-size: 18px;
-    box-shadow: 0 4px 10px rgba(2, 68, 66, 0.2);
+    margin-bottom: 14px;
+    font-size: 13px;
+    border: 1px solid var(--dpr-line);
+    background: var(--dpr-bg-soft);
 }
-.dpr-header-sub {
-    color: var(--dpr-text-muted);
-    font-size: 13.5px;
-    margin: 0;
-    line-height: 1.5;
+.dpr-today-bar.is-done {
+    background: #f4fbf8;
+    border-color: #ccece2;
 }
-.dpr-header-actions {
+.dpr-today-left {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-}
-
-/* ── Standard Button Styles ── */
-.btn-dpr {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 10px 18px;
-    border-radius: 10px;
-    font-size: 13.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    text-decoration: none;
-    line-height: 1.4;
-    border: none;
-    outline: none;
-}
-
-/* Primary Button - Strictly Primary #024442 and Text White */
-.btn-dpr-primary,
-button.btn-dpr-primary,
-#dprSubmitBtn,
-button#dprSubmitBtn {
-    background: #024442 !important;
-    background-color: #024442 !important;
-    color: #ffffff !important;
-    border: 1.5px solid #024442 !important;
-    box-shadow: 0 2px 8px rgba(2, 68, 66, 0.25) !important;
-    font-weight: 700 !important;
-    text-decoration: none !important;
-}
-
-.btn-dpr-primary *,
-button.btn-dpr-primary *,
-#dprSubmitBtn *,
-button#dprSubmitBtn *,
-#dprBtnText,
-#dprBtnText * {
-    color: #ffffff !important;
-}
-
-.btn-dpr-primary:hover,
-button.btn-dpr-primary:hover,
-#dprSubmitBtn:hover,
-button#dprSubmitBtn:hover {
-    background: #035c59 !important;
-    background-color: #035c59 !important;
-    color: #ffffff !important;
-    border-color: #035c59 !important;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.35) !important;
-}
-
-.btn-dpr-primary:hover *,
-button.btn-dpr-primary:hover *,
-#dprSubmitBtn:hover *,
-button#dprSubmitBtn:hover * {
-    color: #ffffff !important;
-}
-
-.btn-dpr-primary:active,
-#dprSubmitBtn:active {
-    background: #012b2a !important;
-    background-color: #012b2a !important;
-    color: #ffffff !important;
-    transform: translateY(0);
-}
-
-.btn-dpr-accent {
-    background: var(--dpr-accent);
-    color: var(--dpr-primary-dark);
-    box-shadow: 0 2px 10px rgba(182, 247, 99, 0.4);
-}
-.btn-dpr-accent:hover {
-    background: var(--dpr-accent-hover);
-    color: var(--dpr-primary-dark);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 14px rgba(182, 247, 99, 0.5);
-}
-
-.btn-dpr-secondary,
-button.btn-dpr-secondary {
-    background: #ffffff !important;
-    background-color: #ffffff !important;
-    color: #334155 !important;
-    border: 1.5px solid #cbd5e1 !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
-    font-weight: 700 !important;
-}
-.btn-dpr-secondary:hover,
-button.btn-dpr-secondary:hover {
-    background: #f8fafc !important;
-    background-color: #f8fafc !important;
-    border-color: #94a3b8 !important;
-    color: #024442 !important;
-    transform: translateY(-1px);
-}
-
-.btn-dpr-sm {
-    padding: 6px 12px;
-    font-size: 12px;
-    border-radius: 8px;
-}
-
-/* ── KPI Metric Cards ── */
-.dpr-kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 16px;
-    margin-bottom: 24px;
-}
-.dpr-kpi-card {
-    background: var(--dpr-card-bg);
-    border: 1px solid var(--dpr-border);
-    border-radius: var(--dpr-radius);
-    padding: 18px 20px;
-    box-shadow: var(--dpr-shadow-xs);
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    transition: all 0.25s ease;
-}
-.dpr-kpi-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--dpr-shadow-md);
-    border-color: #cbd5e1;
-}
-.dpr-kpi-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    flex-shrink: 0;
-}
-.kpi-icon-blue    { background: #e0f2fe; color: #0284c7; }
-.kpi-icon-purple  { background: #ede9fe; color: #7c3aed; }
-.kpi-icon-emerald { background: #d1fae5; color: #059669; }
-.kpi-icon-rose    { background: #fee2e2; color: #dc2626; }
-.kpi-icon-slate   { background: #f1f5f9; color: #64748b; }
-
-.dpr-kpi-body {
-    flex: 1;
     min-width: 0;
 }
-.dpr-kpi-value {
-    font-size: 25px;
-    font-weight: 800;
-    color: var(--dpr-text-dark);
-    line-height: 1.1;
-    letter-spacing: -0.5px;
-}
-.dpr-kpi-value span {
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--dpr-text-muted);
-    margin-left: 2px;
-}
-.dpr-kpi-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--dpr-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-top: 4px;
-}
-.dpr-kpi-sub {
-    font-size: 12px;
-    color: var(--dpr-text-light);
-    margin-top: 3px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.dpr-rating-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    background: #fffbeb;
-    color: #b45309;
-    font-weight: 700;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 11px;
-}
-
-/* ── Featured Today's Submission Card ── */
-.today-showcase-card {
-    background: linear-gradient(135deg, #024442 0%, #033634 100%);
-    color: #ffffff;
-    border-radius: var(--dpr-radius-lg);
-    padding: 24px 28px;
-    margin-bottom: 24px;
-    box-shadow: 0 10px 25px -5px rgba(2, 68, 66, 0.3);
-    border: 1px solid rgba(182, 247, 99, 0.3);
-    position: relative;
-    overflow: hidden;
-}
-.today-showcase-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 16px;
-    margin-bottom: 18px;
-}
-.today-badge-verified {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(182, 247, 99, 0.18);
-    color: #B6F763;
-    border: 1px solid rgba(182, 247, 99, 0.35);
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 11.5px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 8px;
-}
-.today-showcase-title {
-    font-size: 20px;
-    font-weight: 800;
-    margin: 0 0 4px 0;
-    color: #ffffff;
-    letter-spacing: -0.2px;
-}
-.today-showcase-meta {
-    font-size: 12.5px;
-    color: rgba(255, 255, 255, 0.75);
-}
-.today-showcase-actions {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-}
-.btn-glass-action {
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    color: #ffffff;
-    padding: 8px 14px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    transition: all 0.2s;
-    text-decoration: none;
-}
-.btn-glass-action:hover {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.4);
-}
-
-.today-metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 12px;
-    margin-bottom: 16px;
-}
-.today-metric-cell {
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-    padding: 10px 14px;
-    backdrop-filter: blur(4px);
-}
-.today-metric-cell .label {
-    font-size: 11px;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.65);
-    font-weight: 700;
-    letter-spacing: 0.5px;
-}
-.today-metric-cell .val {
-    font-size: 15px;
-    font-weight: 800;
-    color: #ffffff;
-    margin-top: 3px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.today-preview-box {
-    background: rgba(0, 0, 0, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 10px;
-    padding: 12px 16px;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.9);
-    line-height: 1.55;
-    white-space: pre-line;
-    max-height: 90px;
-    overflow-y: auto;
-}
-
-/* ── Today's Pending Banner ── */
-.today-pending-banner {
-    background: linear-gradient(135deg, #ffffff 0%, #f0fdf9 100%);
-    border: 1.5px solid #a7f3d0;
-    border-radius: var(--dpr-radius-lg);
-    padding: 22px 26px;
-    margin-bottom: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    flex-wrap: wrap;
-    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.05);
-}
-.today-pending-left {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    flex: 1;
-    min-width: 260px;
-}
-.today-pending-icon {
-    width: 48px;
-    height: 48px;
-    background: #ecfdf5;
-    color: var(--dpr-primary);
-    border: 1px solid #bbf7d0;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 22px;
+.dpr-today-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
     flex-shrink: 0;
+    background: #d97706;
 }
-.today-pending-title {
-    font-size: 16.5px;
-    font-weight: 800;
-    color: var(--dpr-text-dark);
-    margin: 0 0 4px 0;
+.dpr-today-bar.is-done .dpr-today-dot {
+    background: #10b981;
 }
-.today-pending-sub {
-    font-size: 13px;
-    color: var(--dpr-text-muted);
-    margin: 0;
-    line-height: 1.45;
+.dpr-today-text {
+    color: var(--dpr-ink);
+    font-weight: 600;
 }
-
-/* ── Filter Card ── */
-.dpr-filter-card {
-    background: var(--dpr-card-bg);
-    border: 1px solid var(--dpr-border);
-    border-radius: var(--dpr-radius);
-    padding: 18px 22px;
-    margin-bottom: 24px;
-    box-shadow: var(--dpr-shadow-xs);
+.dpr-today-sep {
+    color: #cbd5e1;
 }
-.filter-row-top {
+.dpr-today-detail {
+    color: var(--dpr-muted);
+    font-weight: 500;
+}
+.dpr-today-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: flex-end;
-}
-.filter-group {
-    flex: 1;
-    min-width: 150px;
-}
-.filter-label {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--dpr-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 6px;
-}
-.filter-input-wrap {
-    position: relative;
-    width: 100%;
-}
-.filter-input-wrap i.search-icon {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--dpr-text-light);
-    font-size: 13px;
-}
-/* ── Form Inputs & Textareas with Crisp Visible Outline ── */
-.filter-input,
-.modal-content input.filter-input,
-.modal-content select.filter-input,
-.modal-content textarea.filter-input,
-#dprModal input,
-#dprModal select,
-#dprModal textarea,
-.modal-body input[type="text"],
-.modal-body input[type="number"],
-.modal-body input[type="date"],
-.modal-body select,
-.modal-body textarea {
-    width: 100%;
-    padding: 10px 13px !important;
-    border: 1.5px solid #94a3b8 !important;
-    border-radius: var(--dpr-radius-sm, 8px) !important;
-    background: #ffffff !important;
-    font-size: 13.5px !important;
-    color: #0f172a !important;
-    font-weight: 500 !important;
-    transition: all 0.2s ease !important;
-    outline: none !important;
-    font-family: inherit !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
-}
-.filter-input.with-icon {
-    padding-left: 36px !important;
-}
-.filter-input::placeholder,
-#dprModal input::placeholder,
-#dprModal textarea::placeholder {
-    color: #94a3b8 !important;
-    font-weight: 400 !important;
-}
-.filter-input:hover,
-#dprModal input:hover,
-#dprModal select:hover,
-#dprModal textarea:hover {
-    border-color: #64748b !important;
-}
-.filter-input:focus,
-#dprModal input:focus,
-#dprModal select:focus,
-#dprModal textarea:focus {
-    border-color: #024442 !important;
-    background: #ffffff !important;
-    outline: 2px solid #024442 !important;
-    outline-offset: 1px !important;
-    box-shadow: 0 0 0 3px rgba(2, 68, 66, 0.2) !important;
-}
-.preset-pills {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--dpr-border-light);
-    align-items: center;
-}
-.preset-pill-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--dpr-text-muted);
-    margin-right: 4px;
-    display: inline-flex;
     align-items: center;
     gap: 4px;
+    flex-shrink: 0;
 }
-.preset-btn {
-    background: #f1f5f9;
-    border: 1px solid transparent;
-    color: var(--dpr-text-main);
-    padding: 4px 12px;
-    border-radius: 20px;
+
+/* ── Main Reports Surface ── */
+.dpr-surface {
+    background: var(--dpr-surface);
+    border: 1px solid var(--dpr-line);
+    border-radius: var(--dpr-radius);
+    overflow: hidden;
+}
+
+/* ── Integrated Toolbar ── */
+.dpr-toolbar {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--dpr-line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.dpr-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 240px;
+    flex-wrap: wrap;
+}
+.dpr-search {
+    position: relative;
+    flex: 1;
+    min-width: 200px;
+    max-width: 340px;
+}
+.dpr-search i {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dpr-subtle);
+    font-size: 12.5px;
+    pointer-events: none;
+}
+.dpr-search input {
+    width: 100%;
+    height: 34px;
+    padding: 0 12px 0 32px !important;
+    border: 1px solid var(--dpr-line) !important;
+    border-radius: var(--dpr-radius-sm) !important;
+    background: var(--dpr-bg-soft) !important;
+    font-size: 13px !important;
+    color: var(--dpr-ink) !important;
+    outline: none !important;
+    box-shadow: none !important;
+    transition: border-color 0.15s, background 0.15s;
+}
+.dpr-search input:focus {
+    background: #ffffff !important;
+    border-color: var(--dpr-brand) !important;
+}
+.dpr-search input::placeholder {
+    color: var(--dpr-subtle) !important;
+}
+
+/* Segmented Date Control */
+.dpr-seg {
+    display: inline-flex;
+    background: var(--dpr-bg-soft);
+    border: 1px solid var(--dpr-line);
+    border-radius: var(--dpr-radius-sm);
+    padding: 2px;
+    gap: 2px;
+}
+.dpr-seg-btn {
+    height: 28px;
+    padding: 0 11px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dpr-muted);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s;
-    outline: none;
+    transition: background 0.15s, color 0.15s;
 }
-.preset-btn:hover {
-    background: #e2e8f0;
-    color: var(--dpr-text-dark);
+.dpr-seg-btn:hover {
+    color: var(--dpr-ink);
 }
-.preset-btn.active {
-    background: var(--dpr-primary);
-    color: #ffffff;
-    font-weight: 700;
+.dpr-seg-btn.active {
+    background: #ffffff;
+    color: var(--dpr-ink);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-/* ── Table Card & Responsive Feed ── */
-.dpr-table-card {
-    background: var(--dpr-card-bg);
-    border: 1px solid var(--dpr-border);
-    border-radius: var(--dpr-radius);
-    box-shadow: var(--dpr-shadow-xs);
-    overflow: hidden;
-}
-.dpr-table-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 18px 22px;
-    border-bottom: 1px solid var(--dpr-border);
-    background: #ffffff;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-.dpr-table-title {
-    font-size: 16px;
-    font-weight: 800;
-    color: var(--dpr-text-dark);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0;
-}
-.dpr-count-badge {
-    background: #f1f5f9;
-    color: var(--dpr-text-muted);
-    font-size: 11.5px;
-    font-weight: 700;
-    padding: 3px 9px;
-    border-radius: 20px;
-}
-.dpr-table-actions {
+.dpr-toolbar-right {
     display: flex;
     align-items: center;
     gap: 8px;
 }
+.dpr-filter-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--dpr-brand);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+}
 
+/* Collapsible Advanced Filters Drawer */
+.dpr-filters-drawer {
+    display: none;
+    padding: 12px 16px;
+    background: var(--dpr-bg-soft);
+    border-bottom: 1px solid var(--dpr-line);
+}
+.dpr-filters-drawer.is-open {
+    display: block;
+}
+.dpr-filters-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+}
+.dpr-filter-field {
+    flex: 1;
+    min-width: 145px;
+}
+.dpr-filter-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dpr-muted);
+    margin-bottom: 4px;
+}
+
+/* Shared Clean Form Control */
+.dpr-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 10px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: var(--dpr-radius-sm) !important;
+    background: #ffffff !important;
+    font-size: 13px !important;
+    color: var(--dpr-ink) !important;
+    font-weight: 500 !important;
+    outline: none !important;
+    box-shadow: none !important;
+    font-family: inherit !important;
+    transition: border-color 0.15s ease;
+}
+textarea.dpr-input {
+    height: auto;
+    padding: 9px 11px !important;
+    line-height: 1.5;
+    resize: vertical;
+}
+.dpr-input:focus {
+    border-color: var(--dpr-brand) !important;
+    box-shadow: 0 0 0 3px rgba(2, 68, 66, 0.1) !important;
+}
+.dpr-input::placeholder {
+    color: var(--dpr-subtle) !important;
+    font-weight: 400 !important;
+}
+
+/* ── Quiet Scannable Table ── */
+.dpr-table-wrap {
+    overflow-x: auto;
+}
 .dpr-table {
     width: 100%;
     border-collapse: collapse;
 }
 .dpr-table th {
-    background: #f8fafc;
-    color: var(--dpr-text-muted);
+    padding: 10px 16px;
     font-size: 11px;
-    font-weight: 800;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.6px;
-    padding: 12px 18px;
-    border-bottom: 1px solid var(--dpr-border);
+    letter-spacing: 0.45px;
+    color: var(--dpr-muted);
+    background: var(--dpr-bg-soft);
+    border-bottom: 1px solid var(--dpr-line);
     text-align: left;
     white-space: nowrap;
 }
 .dpr-table td {
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--dpr-border-light);
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--dpr-line-soft);
     font-size: 13px;
     vertical-align: top;
-    color: var(--dpr-text-main);
+    color: var(--dpr-text);
 }
-.dpr-table tr:hover td {
-    background-color: #fcfdfe;
+.dpr-table tbody tr {
+    transition: background 0.12s ease;
+    cursor: pointer;
+}
+.dpr-table tbody tr:hover td {
+    background: #fafcfd;
+}
+.dpr-table tbody tr:last-child td {
+    border-bottom: none;
 }
 
-/* Cell content helpers */
-.dpr-user-cell {
+/* Member cell */
+.dpr-member {
     display: flex;
     align-items: center;
     gap: 10px;
 }
 .dpr-avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, var(--dpr-primary) 0%, #064e3b 100%);
-    color: #ffffff;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--dpr-brand-soft);
+    color: var(--dpr-brand);
+    font-size: 12.5px;
+    font-weight: 700;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: 13px;
     flex-shrink: 0;
-    box-shadow: 0 2px 6px rgba(2, 68, 66, 0.2);
 }
-.dpr-user-name {
-    font-weight: 700;
-    color: var(--dpr-text-dark);
-    line-height: 1.25;
-}
-.dpr-user-role {
-    font-size: 11px;
-    color: var(--dpr-text-muted);
+.dpr-member-name {
     font-weight: 600;
+    color: var(--dpr-ink);
+    line-height: 1.3;
+}
+.dpr-member-role {
+    font-size: 11.5px;
+    color: var(--dpr-muted);
 }
 
+/* Date cell */
 .dpr-date-main {
-    font-weight: 700;
-    color: var(--dpr-text-dark);
-    font-size: 13px;
-}
-.dpr-date-day {
-    font-size: 11.5px;
-    color: var(--dpr-text-muted);
+    font-weight: 600;
+    color: var(--dpr-ink);
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 6px;
+}
+.dpr-tag-today {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--dpr-brand);
+    background: var(--dpr-brand-soft);
+    padding: 1px 6px;
+    border-radius: 999px;
+}
+.dpr-date-sub {
+    font-size: 12px;
+    color: var(--dpr-muted);
     margin-top: 2px;
+    white-space: nowrap;
 }
 
-/* Badges & Tags */
-.badge-hours {
-    display: inline-flex;
+/* Summary cell */
+.dpr-summary-meta {
+    display: flex;
     align-items: center;
-    gap: 4px;
-    background: #f1f5f9;
-    color: var(--dpr-text-dark);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 6px;
-    border: 1px solid var(--dpr-border);
-    margin-top: 4px;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
 }
-.badge-project {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: #ecfdf5;
-    color: #065f46;
-    border: 1px solid #a7f3d0;
-    padding: 3px 9px;
-    border-radius: 6px;
+.dpr-proj-chip {
+    display: inline-block;
     font-size: 11.5px;
-    font-weight: 700;
-    max-width: 190px;
+    font-weight: 600;
+    color: var(--dpr-brand);
+    background: var(--dpr-brand-soft);
+    padding: 1px 8px;
+    border-radius: 5px;
+    max-width: 220px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.badge-project-general {
-    background: #f8fafc;
-    color: var(--dpr-text-muted);
-    border-color: var(--dpr-border);
+.dpr-proj-chip.is-general {
+    color: var(--dpr-muted);
+    background: var(--dpr-line-soft);
 }
-.badge-blocker-critical {
-    background: #fef2f2;
-    color: #b91c1c;
-    border: 1px solid #fecaca;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 800;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-.badge-blocker-minor {
-    background: #fffbeb;
-    color: #b45309;
-    border: 1px solid #fde68a;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-.badge-smooth {
-    background: #f0fdf4;
-    color: #16a34a;
-    border: 1px solid #bbf7d0;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-.badge-today {
-    background: #e0f2fe;
-    color: #0284c7;
-    font-size: 10.5px;
-    font-weight: 800;
-    padding: 1px 6px;
-    border-radius: 10px;
-}
-.badge-yesterday {
-    background: #f1f5f9;
-    color: var(--dpr-text-main);
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 1px 6px;
-    border-radius: 10px;
-}
-.badge-rating {
+.dpr-meta-item {
+    font-size: 11.5px;
+    color: var(--dpr-muted);
+    font-weight: 500;
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    background: #fffbeb;
-    color: #b45309;
-    border: 1px solid #fef08a;
-    padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    font-weight: 700;
 }
-.dpr-tasks-clamp {
-    line-height: 1.5;
-    color: var(--dpr-text-dark);
-    font-size: 12.5px;
+.dpr-tasks-preview {
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--dpr-ink);
     display: -webkit-box;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
     white-space: pre-line;
 }
-.dpr-wip-tag {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    color: #1d4ed8;
-    border-radius: 6px;
-    padding: 3px 8px;
-    font-size: 11.5px;
-    line-height: 1.35;
-    margin-top: 6px;
-    display: block;
-}
-.dpr-waiting-tag {
-    background: #fff7ed;
-    border: 1px solid #fed7aa;
-    color: #c2410c;
-    border-radius: 6px;
-    padding: 3px 6px;
-    font-size: 11px;
+.dpr-wip-line {
+    font-size: 12px;
+    color: var(--dpr-muted);
     margin-top: 4px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 440px;
 }
-.badge-deliverables {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: #f5f3ff;
-    color: #6d28d9;
-    border: 1px solid #ddd6fe;
-    padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    margin-top: 5px;
+.dpr-wip-line strong {
+    color: #2563eb;
+    font-weight: 600;
 }
 
-/* Action buttons */
-.dpr-actions-cell {
-    display: flex;
+/* Status cell */
+.dpr-status {
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
     white-space: nowrap;
 }
-.btn-icon-action {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    border: 1px solid var(--dpr-border);
-    background: #ffffff;
-    color: var(--dpr-text-muted);
+.dpr-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.dpr-status.is-ok { color: #047857; }
+.dpr-status.is-ok .dpr-status-dot { background: #10b981; }
+.dpr-status.is-minor { color: #b45309; }
+.dpr-status.is-minor .dpr-status-dot { background: #f59e0b; }
+.dpr-status.is-critical { color: #b91c1c; }
+.dpr-status.is-critical .dpr-status-dot { background: #ef4444; }
+.dpr-blocker-snippet {
+    font-size: 12px;
+    color: var(--dpr-muted);
+    margin-top: 3px;
+    line-height: 1.38;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Row icon actions (borderless ghost icons) */
+.dpr-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    white-space: nowrap;
+}
+.dpr-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--dpr-subtle);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.15s;
     text-decoration: none;
+    transition: background 0.14s ease, color 0.14s ease;
 }
-.btn-icon-action:hover {
-    background: #f8fafc;
-    color: var(--dpr-primary);
-    border-color: #cbd5e1;
-    transform: translateY(-1px);
+.dpr-table tbody tr:hover .dpr-icon-btn {
+    color: var(--dpr-muted);
 }
-.btn-icon-action.text-danger:hover {
+.dpr-icon-btn:hover {
+    background: var(--dpr-line-soft);
+    color: var(--dpr-brand) !important;
+}
+.dpr-icon-btn.is-danger:hover {
     background: #fef2f2;
     color: #dc2626 !important;
-    border-color: #fca5a5;
 }
 
-/* ── Modals & Overlay ── */
-.modal-overlay {
+/* Table Footer & Pagination */
+.dpr-table-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 16px;
+    border-top: 1px solid var(--dpr-line-soft);
+    background: var(--dpr-bg-soft);
+    font-size: 12.5px;
+    color: var(--dpr-muted);
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.dpr-pager {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.dpr-page-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--dpr-line);
+    background: #ffffff;
+    color: var(--dpr-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s;
+}
+.dpr-page-btn:hover {
+    border-color: #94a3b8;
+    color: var(--dpr-ink);
+}
+.dpr-page-btn.active {
+    background: var(--dpr-brand);
+    border-color: var(--dpr-brand);
+    color: #ffffff;
+}
+
+/* Empty State */
+.dpr-empty {
+    text-align: center;
+    padding: 52px 20px;
+    color: var(--dpr-muted);
+}
+.dpr-empty-icon {
+    font-size: 30px;
+    color: #cbd5e1;
+    margin-bottom: 10px;
+}
+.dpr-empty h4 {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--dpr-ink);
+    margin: 0 0 4px;
+}
+.dpr-empty p {
+    font-size: 13px;
+    margin: 0 0 16px;
+}
+
+/* ── Scoped Modals (Zero Bootstrap Collision) ── */
+.dpr-modal-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(15, 23, 42, 0.65);
-    backdrop-filter: blur(5px);
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(3px);
     z-index: 9999;
     display: none;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    overflow-y: auto;
-}
-.modal-overlay.active {
-    display: flex;
-}
-.modal-content {
-    background: #ffffff;
-    border-radius: 18px;
-    width: 100%;
-    box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
-    overflow: hidden;
-    animation: modalSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    display: flex;
-    flex-direction: column;
-    max-height: 90vh;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-}
-@keyframes modalSlideUp {
-    from { transform: translateY(20px) scale(0.98); opacity: 0; }
-    to { transform: translateY(0) scale(1); opacity: 1; }
-}
-.modal-header {
-    background: var(--dpr-primary);
-    color: #ffffff;
-    padding: 18px 24px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-shrink: 0;
-}
-.modal-header h4 {
-    margin: 0;
-    font-size: 1.15rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: #ffffff;
-}
-.modal-header-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    background: rgba(255,255,255,0.15);
-    border-radius: 8px;
-    font-size: 14px;
-    color: var(--dpr-accent);
-}
-.modal-close {
-    background: none;
-    border: none;
-    color: rgba(255,255,255,0.7);
-    font-size: 22px;
-    cursor: pointer;
-    line-height: 1;
-    padding: 4px;
-    border-radius: 6px;
-    transition: all 0.15s;
-}
-.modal-close:hover {
-    color: #ffffff;
-    background: rgba(255,255,255,0.1);
-}
-.modal-content form {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    flex: 1 1 auto;
-    margin: 0;
-    min-height: 0;
-}
-.modal-body {
-    padding: 22px 26px;
-    overflow-y: auto !important;
-    flex: 1 1 auto;
-    min-height: 0;
-}
-.modal-footer {
-    padding: 14px 24px;
-    border-top: 1px solid var(--dpr-border);
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    background: #f8fafc;
-    flex-shrink: 0;
-}
-
-/* Modal Form Cards */
-.form-section-card {
-    background: #ffffff;
-    border: 1px solid var(--dpr-border);
-    border-radius: 12px;
     padding: 16px;
-    margin-bottom: 16px;
 }
-.form-section-title {
-    font-size: 11.5px;
-    font-weight: 800;
-    color: var(--dpr-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    margin-bottom: 12px;
+.dpr-modal-overlay.active {
     display: flex;
-    align-items: center;
-    gap: 6px;
 }
-.form-field-label {
-    display: block;
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--dpr-text-dark);
-    margin-bottom: 5px;
+.dpr-modal {
+    background: #ffffff;
+    border-radius: 14px;
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.22);
+    animation: dprFadeUp 0.18s ease-out;
 }
-
-/* Modal Date Banner */
-.dpr-locked-date-banner {
+@keyframes dprFadeUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.dpr-modal-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--dpr-line);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #f0fdf9;
-    border: 1.5px solid #a7f3d0;
-    border-radius: 12px;
-    padding: 14px 18px;
-    margin-bottom: 16px;
     gap: 12px;
-}
-.dpr-locked-icon {
-    width: 40px;
-    height: 40px;
-    background: var(--dpr-primary);
-    color: var(--dpr-accent);
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 18px;
     flex-shrink: 0;
 }
-.dpr-locked-info {
-    flex-grow: 1;
+.dpr-modal-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
 }
-.dpr-locked-label {
-    font-size: 11px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: #065f46;
-}
-.dpr-locked-date {
-    font-size: 15px;
-    font-weight: 800;
-    color: var(--dpr-text-dark);
-    margin-top: 2px;
-}
-.dpr-locked-tag {
-    background: var(--dpr-primary);
-    color: #ffffff;
-    font-size: 11px;
+.dpr-modal-head h3 {
+    margin: 0;
+    font-size: 16px;
     font-weight: 700;
-    padding: 4px 10px;
-    border-radius: 20px;
+    color: var(--dpr-ink);
+}
+.dpr-date-chip {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--dpr-brand);
+    background: var(--dpr-brand-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+.dpr-modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--dpr-muted);
+    cursor: pointer;
+    font-size: 16px;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.dpr-modal-close:hover {
+    background: var(--dpr-line-soft);
+    color: var(--dpr-ink);
+}
+.dpr-modal form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+}
+.dpr-modal-body {
+    padding: 18px 20px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.dpr-modal-foot {
+    padding: 12px 20px;
+    border-top: 1px solid var(--dpr-line);
+    background: var(--dpr-bg-soft);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
     flex-shrink: 0;
 }
 
-/* Preset Hour Pills */
-.hour-pill-btn {
-    border: 1.5px solid #cbd5e1 !important;
-    background: #ffffff !important;
-    color: #334155 !important;
-    font-size: 11.5px !important;
-    font-weight: 700 !important;
-    padding: 4px 10px !important;
-    border-radius: 6px !important;
-    cursor: pointer !important;
-    transition: all 0.15s !important;
-    outline: none !important;
-}
-.hour-pill-btn:hover {
-    background: #f1f5f9 !important;
-    border-color: #94a3b8 !important;
-    color: #0f172a !important;
-}
-.hour-pill-btn.active {
-    background: #024442 !important;
-    color: #ffffff !important;
-    border-color: #024442 !important;
-}
-
-/* Rating Pill Buttons */
-.rating-pill-opt {
-    flex: 1;
-    text-align: center;
-    padding: 8px 4px;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 8px !important;
-    background: #ffffff !important;
-    cursor: pointer !important;
-    font-size: 12px !important;
-    font-weight: 700 !important;
-    color: #334155 !important;
-    transition: all 0.2s !important;
-}
-.rating-pill-opt:hover {
-    border-color: #94a3b8 !important;
-    background: #f8fafc !important;
-}
-.rating-pill-opt.active {
-    background: #fffbeb !important;
-    border-color: #f59e0b !important;
-    color: #b45309 !important;
-}
-
-/* Severity Pill Buttons */
-.severity-pill-opt {
-    flex: 1;
-    text-align: center;
-    padding: 8px 6px;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 8px !important;
-    background: #ffffff !important;
-    cursor: pointer !important;
-    font-size: 12px !important;
-    font-weight: 700 !important;
-    color: #334155 !important;
-    transition: all 0.2s !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 6px !important;
-}
-.severity-pill-opt:hover {
-    border-color: #94a3b8 !important;
-}
-.severity-pill-opt.active-none {
-    background: #f0fdf4 !important;
-    border-color: #10b981 !important;
-    color: #047857 !important;
-}
-.severity-pill-opt.active-minor {
-    background: #fffbeb !important;
-    border-color: #f59e0b !important;
-    color: #b45309 !important;
-}
-.severity-pill-opt.active-critical {
-    background: #fef2f2 !important;
-    border-color: #ef4444 !important;
-    color: #b91c1c !important;
-}
-
-/* Bullet helper button */
-.btn-bullet-pill {
-    background: #f0fdf9 !important;
-    color: #024442 !important;
-    border: 1px solid #a7f3d0 !important;
-    font-size: 11.5px !important;
-    font-weight: 700 !important;
-    padding: 3px 10px !important;
-    border-radius: 6px !important;
-    cursor: pointer !important;
-    transition: all 0.15s !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-}
-.btn-bullet-pill:hover {
-    background: #024442 !important;
-    color: #ffffff !important;
-    border-color: #024442 !important;
-}
-
-/* View Dossier Section Cards */
-.dossier-card {
-    background: #ffffff;
-    border: 1px solid var(--dpr-border);
-    border-radius: 10px;
-    padding: 14px 16px;
+/* Modal Form Layout */
+.dpr-form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
     margin-bottom: 14px;
-    border-left: 4px solid var(--dpr-border);
 }
-.dossier-card.card-emerald {
-    border-left-color: #10b981;
-    background: #fcfdfd;
+.dpr-field {
+    margin-bottom: 14px;
 }
-.dossier-card.card-blue {
-    border-left-color: #3b82f6;
-    background: #fcfdfd;
+.dpr-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
 }
-.dossier-card.card-amber {
-    border-left-color: #f59e0b;
-    background: #fffdfa;
+.dpr-field-label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--dpr-ink);
+    margin-bottom: 5px;
 }
-.dossier-card.card-purple {
-    border-left-color: #8b5cf6;
-    background: #fdfcff;
+.dpr-field-head .dpr-field-label {
+    margin-bottom: 0;
 }
-.dossier-card.card-sky {
-    border-left-color: #0284c7;
-    background: #fbfdfd;
+.dpr-req {
+    color: #dc2626;
 }
-.dossier-title {
-    font-size: 11.5px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 6px;
+.dpr-bullet-btn {
+    border: none;
+    background: transparent;
+    color: var(--dpr-brand);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 5px;
+}
+.dpr-bullet-btn:hover {
+    background: var(--dpr-brand-soft);
+}
+
+/* Compact Hours + Pills */
+.dpr-hours-row {
     display: flex;
     align-items: center;
     gap: 6px;
 }
-.dossier-content {
-    font-size: 13.5px;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    color: var(--dpr-text-dark);
+.dpr-hours-row input {
+    width: 74px !important;
+    flex-shrink: 0;
+    text-align: center;
+    font-weight: 700 !important;
+}
+.dpr-hour-pills {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.dpr-hour-pill {
+    height: 36px;
+    padding: 0 9px;
+    border: 1px solid var(--dpr-line);
+    border-radius: 7px;
+    background: #ffffff;
+    color: var(--dpr-text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+.dpr-hour-pill:hover {
+    border-color: #94a3b8;
+}
+.dpr-hour-pill.active {
+    background: var(--dpr-brand);
+    border-color: var(--dpr-brand);
+    color: #ffffff;
 }
 
-/* Export format card */
-.export-format-card {
-    border: 2px solid var(--dpr-border);
+/* Rating & Severity Segmented Pickers */
+.dpr-choice-group {
+    display: flex;
+    gap: 5px;
+}
+.dpr-choice {
+    flex: 1;
+    height: 34px;
+    border: 1px solid var(--dpr-line);
+    border-radius: 7px;
     background: #ffffff;
-    border-radius: 10px;
-    padding: 14px;
+    color: var(--dpr-text);
+    font-size: 12.5px;
+    font-weight: 600;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: all 0.14s ease;
+}
+.dpr-choice:hover {
+    border-color: #94a3b8;
+}
+.dpr-choice.active-rate {
+    background: #fffbeb;
+    border-color: #f59e0b;
+    color: #b45309;
+}
+.dpr-choice.active-none {
+    background: #f0fdf4;
+    border-color: #10b981;
+    color: #047857;
+}
+.dpr-choice.active-minor {
+    background: #fffbeb;
+    border-color: #f59e0b;
+    color: #b45309;
+}
+.dpr-choice.active-critical {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #b91c1c;
+}
+
+/* Progressive Disclosure Panels */
+.dpr-subpanel {
+    display: none;
+    background: var(--dpr-bg-soft);
+    border: 1px solid var(--dpr-line);
+    border-radius: 10px;
+    padding: 13px 14px;
+    margin-bottom: 14px;
+}
+.dpr-subpanel.is-open {
+    display: block;
+}
+.dpr-toggle-extra {
+    border: none;
+    background: transparent;
+    color: var(--dpr-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 4px 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+.dpr-toggle-extra:hover {
+    color: var(--dpr-brand);
+}
+
+/* View Dossier Modal Clean Sections */
+.dpr-view-meta {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    transition: all 0.2s;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--dpr-line-soft);
+    margin-bottom: 14px;
 }
-.export-format-card.active {
-    border-color: var(--dpr-primary);
-    background: #f0fdf9;
+.dpr-view-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+.dpr-view-chip {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--dpr-bg-soft);
+    border: 1px solid var(--dpr-line);
+    color: var(--dpr-ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.dpr-view-section {
+    padding: 12px 0;
+    border-top: 1px solid var(--dpr-line-soft);
+}
+.dpr-view-section:first-of-type {
+    border-top: none;
+    padding-top: 0;
+}
+.dpr-view-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    color: var(--dpr-muted);
+    margin-bottom: 5px;
+}
+.dpr-view-body {
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--dpr-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
-/* Responsiveness */
-@media (max-width: 768px) {
-    .dpr-header {
-        flex-direction: column;
-        align-items: flex-start;
+/* Export Format Cards */
+.dpr-export-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+.dpr-export-opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 12px;
+    border: 1.5px solid var(--dpr-line);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+.dpr-export-opt.active {
+    border-color: var(--dpr-brand);
+    background: var(--dpr-brand-soft);
+}
+.dpr-export-opt input {
+    margin: 0;
+    accent-color: var(--dpr-brand);
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+    .dpr-summary-strip {
+        grid-template-columns: repeat(2, 1fr);
     }
-    .dpr-header-actions {
-        width: 100%;
+    .dpr-stat:nth-child(3) {
+        border-left: none;
+        border-top: 1px solid var(--dpr-line-soft);
     }
-    .dpr-header-actions .btn-dpr {
-        flex: 1;
+    .dpr-stat:nth-child(4) {
+        border-top: 1px solid var(--dpr-line-soft);
     }
-    .filter-row-top {
+}
+@media (max-width: 640px) {
+    .dpr-form-row,
+    .dpr-export-grid {
+        grid-template-columns: 1fr;
+    }
+    .dpr-toolbar {
         flex-direction: column;
         align-items: stretch;
     }
-    .today-showcase-card {
-        padding: 18px 20px;
+    .dpr-search {
+        max-width: none;
+    }
+    .dpr-topbar-actions {
+        width: 100%;
+    }
+    .dpr-topbar-actions .dpr-btn-primary {
+        flex: 1;
     }
 }
 </style>
 
 <div class="height-100">
-    <div class="dpr-wrapper">
+    <div class="dpr-page">
 
-        <!-- ── Page Header ────────────────────────────────────────────────────── -->
-        <div class="dpr-header">
-            <div class="dpr-header-left">
-                <div class="dpr-header-badge">
-                    <span class="dpr-badge-pulse"></span>
-                    <span>Daily Progress & Standup</span>
-                </div>
-                <h1 class="dpr-header-title">
-                    <span class="dpr-header-icon"><i class="fas fa-calendar-check"></i></span>
-                    <span>Daily Progress Reports</span>
-                </h1>
-                <p class="dpr-header-sub">
-                    <?= $is_manager 
-                        ? 'Executive dashboard for team work logs, billable hours, project milestones, and blocker mitigation.' 
-                        : 'Submit and track your daily work achievements, billable project time, obstacles, and next objectives.' ?>
-                </p>
+        <!-- ── Clean Page Header ── -->
+        <div class="dpr-topbar">
+            <div class="dpr-topbar-title">
+                <h1>Daily Progress Reports</h1>
+                <span class="dpr-topbar-meta">
+                    <?php if ($is_manager): ?>
+                        <?= $today_submitted_count ?> of <?= $total_team_count ?> submitted today
+                    <?php else: ?>
+                        <?= date('l, M j') ?>
+                    <?php endif; ?>
+                </span>
             </div>
-            <div class="dpr-header-actions">
+
+            <div class="dpr-topbar-actions">
                 <?php if ($is_manager && $today_pending_count > 0): ?>
-                <button type="button" class="btn-dpr btn-dpr-secondary" id="dprPushRemindBtn" onclick="sendDprPushReminder()" title="Send push notification reminder to staff who haven't submitted today's DPR">
-                    <i class="fas fa-bell" style="color:#d97706;"></i>
-                    <span>Remind Pending (<?= (int)$today_pending_count ?>)</span>
-                </button>
-                <script>
-                async function sendDprPushReminder() {
-                    const btn = document.getElementById('dprPushRemindBtn');
-                    if (!btn || btn.disabled) return;
-                    const ok = window.showConfirmDialog
-                        ? await showConfirmDialog({
-                            title: 'Send DPR Push Reminder',
-                            message: 'Send a push notification reminder to all team members who have not submitted today\'s DPR yet?',
-                            confirmText: 'Send Reminder'
-                        })
-                        : confirm('Send DPR push reminder to pending staff?');
-                    if (!ok) return;
-                    btn.disabled = true;
-                    try {
-                        const res = await fetch('push_api.php?action=send_dpr_reminder', {
-                            method: 'POST',
-                            credentials: 'include',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: '{}'
-                        });
-                        const data = await res.json();
-                        if (window.showAlertDialog) {
-                            showAlertDialog({ title: data.ok ? 'DPR Reminder Sent' : 'Reminder Error', message: data.message || 'Done.', type: data.ok ? 'success' : 'error' });
-                        } else {
-                            alert(data.message || 'Done.');
-                        }
-                    } catch (e) {
-                        if (window.showAlertDialog) showAlertDialog({ title: 'Error', message: 'Network error while sending DPR reminders.', type: 'error' });
-                    } finally {
-                        btn.disabled = false;
-                    }
-                }
-                </script>
+                    <button type="button" class="dpr-btn dpr-btn-ghost" id="dprPushRemindBtn" onclick="sendDprPushReminder()" title="Send push reminder to staff who haven't submitted today">
+                        <i class="far fa-bell"></i>
+                        <span>Remind (<?= (int)$today_pending_count ?>)</span>
+                    </button>
                 <?php endif; ?>
 
-                <!-- Export Trigger -->
-                <button type="button" class="btn-dpr btn-dpr-secondary" onclick="openExportModal()" title="Export Reports">
-                    <i class="fas fa-file-export" style="color:var(--dpr-primary);"></i>
-                    <span>Export Reports</span>
+                <button type="button" class="dpr-btn dpr-btn-ghost" onclick="openExportModal()">
+                    <i class="fas fa-download"></i>
+                    <span>Export</span>
                 </button>
 
-                <!-- DPR Submission / Edit Trigger -->
                 <?php if (!$today_report): ?>
-                    <button type="button" class="btn-dpr btn-dpr-primary" onclick="openDprModal(false)">
-                        <i class="fas fa-plus-circle"></i>
+                    <button type="button" class="dpr-btn dpr-btn-primary" onclick="openDprModal(false)">
+                        <i class="fas fa-plus"></i>
                         <span>Submit Today's Report</span>
                     </button>
                 <?php else: ?>
-                    <button type="button" class="btn-dpr btn-dpr-accent" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report)) ?>)">
-                        <i class="fas fa-edit"></i>
+                    <button type="button" class="dpr-btn dpr-btn-primary" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                        <i class="fas fa-pen"></i>
                         <span>Edit Today's Report</span>
                     </button>
                 <?php endif; ?>
             </div>
         </div>
 
-        <!-- ── KPI Metrics Grid ────────────────────────────────────────────────── -->
-        <div class="dpr-kpi-grid">
-            <!-- KPI 1: Total Reports -->
-            <div class="dpr-kpi-card">
-                <div class="dpr-kpi-icon kpi-icon-blue">
-                    <i class="fas fa-clipboard-list"></i>
-                </div>
-                <div class="dpr-kpi-body">
-                    <div class="dpr-kpi-value"><?= number_format($total_records) ?></div>
-                    <div class="dpr-kpi-label"><?= ($where_clause !== '1=1') ? 'Filtered Reports' : 'Total Work Reports' ?></div>
-                    <div class="dpr-kpi-sub"><?= $is_manager ? 'Across all team members' : 'Your submitted logs' ?></div>
+        <!-- ── Unified Summary Strip ── -->
+        <div class="dpr-summary-strip">
+            <div class="dpr-stat">
+                <div class="dpr-stat-label"><?= ($where_clause !== '1=1') ? 'Matching Reports' : 'Total Reports' ?></div>
+                <div class="dpr-stat-row">
+                    <span class="dpr-stat-val"><?= number_format($total_records) ?></span>
                 </div>
             </div>
 
-            <!-- KPI 2: Total Hours Logged -->
-            <div class="dpr-kpi-card">
-                <div class="dpr-kpi-icon kpi-icon-purple">
-                    <i class="fas fa-clock"></i>
-                </div>
-                <div class="dpr-kpi-body">
-                    <div class="dpr-kpi-value"><?= number_format($total_hours, 1) ?><span>h</span></div>
-                    <div class="dpr-kpi-label">Work Hours Logged</div>
-                    <div class="dpr-kpi-sub">
-                        <span class="dpr-rating-pill"><i class="fas fa-star"></i> <?= number_format($avg_rating, 1) ?></span> / 5.0 Productivity
-                    </div>
+            <div class="dpr-stat">
+                <div class="dpr-stat-label">Hours Logged</div>
+                <div class="dpr-stat-row">
+                    <span class="dpr-stat-val"><?= number_format($total_hours, 1) ?>h</span>
+                    <span class="dpr-stat-note"><?= number_format($avg_rating, 1) ?>/5 avg</span>
                 </div>
             </div>
 
-            <!-- KPI 3: Today's Submissions -->
-            <div class="dpr-kpi-card">
-                <div class="dpr-kpi-icon kpi-icon-emerald">
-                    <i class="fas fa-check-double"></i>
-                </div>
-                <div class="dpr-kpi-body">
-                    <div class="dpr-kpi-value"><?= $today_submitted_count ?></div>
-                    <div class="dpr-kpi-label"><?= $is_manager ? "Submitted Today" : "Today's Status" ?></div>
-                    <div class="dpr-kpi-sub">
-                        <?php if ($is_manager): ?>
-                            <?= $today_pending_count > 0 ? "<span style='color:#b45309;font-weight:700;'>$today_pending_count pending</span>" : "<span style='color:#059669;font-weight:700;'>100% compliance</span>" ?>
-                        <?php else: ?>
-                            <?= $today_report ? "<span style='color:#059669;font-weight:700;'>Logged at " . date('h:i A', strtotime($today_report['created_at'])) . "</span>" : "<span style='color:#b45309;font-weight:700;'>Pending submission</span>" ?>
-                        <?php endif; ?>
-                    </div>
+            <div class="dpr-stat">
+                <div class="dpr-stat-label">Today</div>
+                <div class="dpr-stat-row">
+                    <?php if ($is_manager): ?>
+                        <span class="dpr-stat-val"><?= $today_submitted_count ?>/<?= $total_team_count ?></span>
+                        <span class="dpr-stat-note <?= $today_pending_count > 0 ? 'warn' : 'ok' ?>">
+                            <?= $today_pending_count > 0 ? "$today_pending_count pending" : 'All in' ?>
+                        </span>
+                    <?php else: ?>
+                        <span class="dpr-stat-val"><?= $today_report ? 'Logged' : 'Pending' ?></span>
+                        <span class="dpr-stat-note <?= $today_report ? 'ok' : 'warn' ?>">
+                            <?= $today_report ? date('h:i A', strtotime($today_report['created_at'])) : 'Due today' ?>
+                        </span>
+                    <?php endif; ?>
                 </div>
             </div>
 
-            <!-- KPI 4: Roadblocks Flagged -->
-            <div class="dpr-kpi-card">
-                <div class="dpr-kpi-icon <?= $total_blockers > 0 ? 'kpi-icon-rose' : 'kpi-icon-slate' ?>">
-                    <i class="fas fa-shield-alt"></i>
+            <a href="<?= htmlspecialchars($blocker_toggle_url) ?>" class="dpr-stat dpr-stat-link <?= $filter_blockers === 1 ? 'is-active' : '' ?>" title="Click to toggle blockers filter">
+                <div class="dpr-stat-label">
+                    <span>Roadblocks</span>
+                    <?php if ($filter_blockers === 1): ?>
+                        <span style="color:#dc2626; font-size:11px;">Filtered</span>
+                    <?php endif; ?>
                 </div>
-                <div class="dpr-kpi-body">
-                    <div class="dpr-kpi-value" style="<?= $total_blockers > 0 ? 'color:#dc2626;' : '' ?>"><?= $total_blockers ?></div>
-                    <div class="dpr-kpi-label">Roadblocks Flagged</div>
-                    <div class="dpr-kpi-sub">
-                        <?php if ($critical_blockers > 0): ?>
-                            <span class="badge-blocker-critical"><i class="fas fa-exclamation-circle"></i> <?= $critical_blockers ?> critical</span>
-                        <?php elseif ($total_blockers > 0): ?>
-                            <span class="badge-blocker-minor">Minor delays noted</span>
-                        <?php else: ?>
-                            <span class="badge-smooth"><i class="fas fa-check"></i> Operating smoothly</span>
-                        <?php endif; ?>
-                    </div>
+                <div class="dpr-stat-row">
+                    <span class="dpr-stat-val" style="<?= $total_blockers > 0 ? 'color:#dc2626;' : '' ?>"><?= $total_blockers ?></span>
+                    <?php if ($critical_blockers > 0): ?>
+                        <span class="dpr-stat-note danger"><?= $critical_blockers ?> critical</span>
+                    <?php elseif ($total_blockers > 0): ?>
+                        <span class="dpr-stat-note warn">Minor</span>
+                    <?php else: ?>
+                        <span class="dpr-stat-note ok">Clear</span>
+                    <?php endif; ?>
                 </div>
-            </div>
+            </a>
         </div>
 
-        <!-- ── FEATURED: Today's Submission Showcase Card (If Submitted) ──────── -->
+        <!-- ── Slim Today Status Strip ── -->
         <?php if ($today_report): ?>
-        <div class="today-showcase-card">
-            <div class="today-showcase-header">
-                <div>
-                    <div class="today-badge-verified">
-                        <i class="fas fa-check-circle"></i> Today's Report Recorded & Verified
-                    </div>
-                    <h2 class="today-showcase-title">
-                        Work Log: <?= date('l, F j, Y', strtotime($today_report['report_date'])) ?>
-                    </h2>
-                    <div class="today-showcase-meta">
-                        Submitted at <?= date('h:i A', strtotime($today_report['created_at'])) ?> &bull; Logged by <?= htmlspecialchars($today_report['user_name'] ?? 'You') ?>
-                    </div>
+            <div class="dpr-today-bar is-done">
+                <div class="dpr-today-left">
+                    <span class="dpr-today-dot"></span>
+                    <span class="dpr-today-text">Today's report submitted</span>
+                    <span class="dpr-today-sep">&middot;</span>
+                    <span class="dpr-today-detail"><?= date('h:i A', strtotime($today_report['created_at'])) ?></span>
+                    <span class="dpr-today-sep">&middot;</span>
+                    <span class="dpr-today-detail"><?= number_format($today_report['hours_worked'] ?? 8, 1) ?>h</span>
+                    <span class="dpr-today-sep">&middot;</span>
+                    <span class="dpr-today-detail"><?= htmlspecialchars($today_report['project_name'] ?? 'General') ?></span>
                 </div>
-
-                <!-- Quick Actions on Today's Card -->
-                <div class="today-showcase-actions">
-                    <button type="button" class="btn-dpr btn-dpr-accent btn-dpr-sm" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report)) ?>)">
-                        <i class="fas fa-pencil-alt"></i> Edit Today's Report
+                <div class="dpr-today-actions">
+                    <button type="button" class="dpr-btn-link" onclick="openViewModalFromObj(<?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                        View
                     </button>
-                    <a href="dpr_export.php?format=pdf&id=<?= $today_report['id'] ?>&preview=1" target="_blank" class="btn-glass-action" title="Preview PDF Dossier">
-                        <i class="fas fa-file-pdf" style="color:#ef4444;"></i> PDF Dossier
-                    </a>
-                    <button type="button" class="btn-glass-action" onclick="openViewModalFromObj(<?= htmlspecialchars(json_encode($today_report)) ?>)">
-                        <i class="fas fa-eye"></i> View Details
+                    <button type="button" class="dpr-btn-link" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                        Edit
                     </button>
                 </div>
             </div>
-
-            <!-- Quick Metrics Strip -->
-            <div class="today-metrics-grid">
-                <div class="today-metric-cell">
-                    <div class="label">Hours Worked</div>
-                    <div class="val">⏱ <?= number_format($today_report['hours_worked'] ?? 8, 1) ?>h</div>
-                </div>
-                <div class="today-metric-cell">
-                    <div class="label">Project Engagement</div>
-                    <div class="val" style="color:#B6F763;">
-                        📁 <?= htmlspecialchars($today_report['project_name'] ?? 'General / Internal') ?>
-                    </div>
-                </div>
-                <div class="today-metric-cell">
-                    <div class="label">Productivity</div>
-                    <div class="val" style="color:#fde047;">★ <?= intval($today_report['productivity_rating'] ?? 5) ?> / 5</div>
-                </div>
-                <div class="today-metric-cell">
-                    <div class="label">Obstacle Status</div>
-                    <div class="val">
-                        <?php if (($today_report['blocker_severity'] ?? '') === 'critical'): ?>
-                            <span style="color:#fca5a5;">🔴 Critical Blocker</span>
-                        <?php elseif (($today_report['blocker_severity'] ?? '') === 'minor' || !empty(trim($today_report['challenges'] ?? ''))): ?>
-                            <span style="color:#fde047;">🟡 Minor Delay</span>
-                        <?php else: ?>
-                            <span style="color:#86efac;">🟢 Operating Smoothly</span>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Accomplishments Snippet -->
-            <div class="today-preview-box">
-                <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:rgba(255,255,255,0.6); margin-bottom:4px; letter-spacing:0.5px;">
-                    <i class="fas fa-check-circle" style="color:#B6F763;"></i> Key Accomplishments
-                </div>
-                <?= htmlspecialchars($today_report['tasks_completed']) ?>
-            </div>
-        </div>
         <?php else: ?>
-        <!-- ── Pending Today's Report Banner ─────────────────────────────────── -->
-        <div class="today-pending-banner">
-            <div class="today-pending-left">
-                <div class="today-pending-icon"><i class="fas fa-calendar-day"></i></div>
-                <div>
-                    <h3 class="today-pending-title">Today's Progress Report Pending &bull; <?= date('l, F j, Y') ?></h3>
-                    <p class="today-pending-sub">You have not submitted your daily work update for today yet. Logging your accomplishments keeps the entire team aligned.</p>
+            <div class="dpr-today-bar">
+                <div class="dpr-today-left">
+                    <span class="dpr-today-dot"></span>
+                    <span class="dpr-today-text">You haven't submitted today's report yet</span>
+                    <span class="dpr-today-detail">(<?= date('D, M j') ?>)</span>
+                </div>
+                <div class="dpr-today-actions">
+                    <button type="button" class="dpr-btn-link" onclick="openDprModal(false)">
+                        Submit now <i class="fas fa-arrow-right" style="font-size:11px;"></i>
+                    </button>
                 </div>
             </div>
-            <button type="button" class="btn-dpr btn-dpr-primary" onclick="openDprModal(false)" style="white-space:nowrap;">
-                <i class="fas fa-plus-circle"></i> Submit Today's Report
-            </button>
-        </div>
         <?php endif; ?>
 
-        <!-- ── Advanced Filter & Search Bar ───────────────────────────────────── -->
-        <div class="dpr-filter-card">
+        <!-- ── Reports Surface (Toolbar + Table + Pagination) ── -->
+        <div class="dpr-surface">
             <form method="GET" id="filterForm">
-                <div class="filter-row-top">
-                    <!-- Search Input -->
-                    <div class="filter-group" style="flex: 2; min-width: 220px;">
-                        <label class="filter-label"><i class="fas fa-search"></i> Search Keyword</label>
-                        <div class="filter-input-wrap">
-                            <i class="fas fa-search search-icon"></i>
-                            <input type="text" name="q" value="<?= htmlspecialchars($search_q) ?>" class="filter-input with-icon" placeholder="Search tasks, deliverables, blockers, projects...">
+                <input type="hidden" name="preset" id="inputPreset" value="<?= htmlspecialchars($preset) ?>">
+                <?php if ($filter_blockers === 1): ?>
+                    <input type="hidden" name="has_blockers" value="1">
+                <?php endif; ?>
+
+                <!-- Single-row Toolbar -->
+                <div class="dpr-toolbar">
+                    <div class="dpr-toolbar-left">
+                        <div class="dpr-search">
+                            <i class="fas fa-search"></i>
+                            <input type="text" name="q" value="<?= htmlspecialchars($search_q) ?>" placeholder="Search tasks, projects, members...">
+                        </div>
+
+                        <div class="dpr-seg" role="group" aria-label="Date range">
+                            <button type="button" class="dpr-seg-btn <?= $active_preset === 'all' ? 'active' : '' ?>" onclick="setPreset('')">All</button>
+                            <button type="button" class="dpr-seg-btn <?= $active_preset === 'today' ? 'active' : '' ?>" onclick="setPreset('today')">Today</button>
+                            <button type="button" class="dpr-seg-btn <?= $active_preset === 'week' ? 'active' : '' ?>" onclick="setPreset('week')">Week</button>
+                            <button type="button" class="dpr-seg-btn <?= $active_preset === 'month' ? 'active' : '' ?>" onclick="setPreset('month')">Month</button>
                         </div>
                     </div>
 
-                    <?php if ($is_manager): ?>
-                    <!-- Member Selector for Managers -->
-                    <div class="filter-group">
-                        <label class="filter-label"><i class="fas fa-user-tag"></i> Team Member</label>
-                        <select name="user_id" class="filter-input">
-                            <option value="">All Team Members</option>
-                            <?php foreach ($users as $u): ?>
-                                <option value="<?= $u['user_id'] ?>" <?= $filter_user == $u['user_id'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($u['name']) ?> (<?= ucfirst($u['role']) ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <?php endif; ?>
-
-                    <!-- Project Selector -->
-                    <div class="filter-group">
-                        <label class="filter-label"><i class="fas fa-folder"></i> Project</label>
-                        <select name="project_id" class="filter-input">
-                            <option value="">All Projects</option>
-                            <?php foreach ($projects as $p): ?>
-                                <option value="<?= $p['id'] ?>" <?= $filter_project == $p['id'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($p['project_name']) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-
-                    <!-- Start Date -->
-                    <div class="filter-group" style="min-width: 140px;">
-                        <label class="filter-label"><i class="fas fa-calendar-day"></i> From Date</label>
-                        <input type="date" name="start_date" id="inputStartDate" value="<?= htmlspecialchars($filter_start_date) ?>" class="filter-input">
-                    </div>
-
-                    <!-- End Date -->
-                    <div class="filter-group" style="min-width: 140px;">
-                        <label class="filter-label"><i class="fas fa-calendar-day"></i> To Date</label>
-                        <input type="date" name="end_date" id="inputEndDate" value="<?= htmlspecialchars($filter_end_date) ?>" class="filter-input">
-                    </div>
-
-                    <!-- Blockers / Severity Filter -->
-                    <div class="filter-group" style="min-width: 150px;">
-                        <label class="filter-label"><i class="fas fa-filter"></i> Severity</label>
-                        <select name="severity" class="filter-input">
-                            <option value="">All Statuses</option>
-                            <option value="none" <?= $filter_severity === 'none' ? 'selected' : '' ?>>🟢 Smooth (None)</option>
-                            <option value="minor" <?= $filter_severity === 'minor' ? 'selected' : '' ?>>🟡 Minor Blocker</option>
-                            <option value="critical" <?= $filter_severity === 'critical' ? 'selected' : '' ?>>🔴 Critical Blocker</option>
-                        </select>
-                    </div>
-
-                    <!-- Action Buttons -->
-                    <div style="display:flex; gap:8px; align-items:flex-end;">
-                        <button type="submit" class="btn-dpr btn-dpr-primary" style="padding: 9px 18px;">
-                            <i class="fas fa-filter"></i> Apply
+                    <div class="dpr-toolbar-right">
+                        <button type="button" class="dpr-btn dpr-btn-ghost dpr-btn-sm" id="toggleFiltersBtn" onclick="toggleFiltersDrawer()">
+                            <i class="fas fa-sliders-h"></i>
+                            <span>Filters</span>
+                            <?php if ($advanced_filter_count > 0): ?>
+                                <span class="dpr-filter-count"><?= $advanced_filter_count ?></span>
+                            <?php endif; ?>
                         </button>
-                        <a href="dpr.php" class="btn-dpr btn-dpr-secondary" style="padding: 9px 14px;" title="Reset filters">
-                            <i class="fas fa-undo"></i>
-                        </a>
+
+                        <?php if ($has_any_filter): ?>
+                            <a href="dpr.php" class="dpr-btn-link" style="color:var(--dpr-muted) !important;">Clear</a>
+                        <?php endif; ?>
                     </div>
                 </div>
 
-                <!-- Quick Preset Pills -->
-                <div class="preset-pills">
-                    <span class="preset-pill-label"><i class="fas fa-bolt" style="color:var(--dpr-primary);"></i> Quick Presets:</span>
-                    <button type="button" class="preset-btn <?= ($preset === '' && empty($filter_start_date) && empty($filter_end_date)) ? 'active' : '' ?>" onclick="setPreset('')">All Time</button>
-                    <button type="button" class="preset-btn <?= $preset === 'today' || ($filter_start_date === date('Y-m-d') && $filter_end_date === date('Y-m-d')) ? 'active' : '' ?>" onclick="setPreset('today')">Today</button>
-                    <button type="button" class="preset-btn <?= $preset === 'yesterday' ? 'active' : '' ?>" onclick="setPreset('yesterday')">Yesterday</button>
-                    <button type="button" class="preset-btn <?= $preset === 'week' ? 'active' : '' ?>" onclick="setPreset('week')">This Week</button>
-                    <button type="button" class="preset-btn <?= $preset === 'month' ? 'active' : '' ?>" onclick="setPreset('month')">This Month</button>
+                <!-- Collapsible Advanced Filters -->
+                <div class="dpr-filters-drawer <?= $advanced_filter_count > 0 ? 'is-open' : '' ?>" id="filtersDrawer">
+                    <div class="dpr-filters-grid">
+                        <?php if ($is_manager): ?>
+                        <div class="dpr-filter-field">
+                            <label for="flt_user">Team Member</label>
+                            <select name="user_id" id="flt_user" class="dpr-input">
+                                <option value="">All members</option>
+                                <?php foreach ($users as $u): ?>
+                                    <option value="<?= $u['user_id'] ?>" <?= $filter_user == $u['user_id'] ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($u['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <?php endif; ?>
+
+                        <div class="dpr-filter-field">
+                            <label for="flt_project">Project</label>
+                            <select name="project_id" id="flt_project" class="dpr-input">
+                                <option value="">All projects</option>
+                                <?php foreach ($projects as $p): ?>
+                                    <option value="<?= $p['id'] ?>" <?= $filter_project == $p['id'] ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($p['project_name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="dpr-filter-field" style="max-width:155px;">
+                            <label for="inputStartDate">From Date</label>
+                            <input type="date" name="start_date" id="inputStartDate" value="<?= htmlspecialchars($filter_start_date) ?>" class="dpr-input" onchange="document.getElementById('inputPreset').value=''">
+                        </div>
+
+                        <div class="dpr-filter-field" style="max-width:155px;">
+                            <label for="inputEndDate">To Date</label>
+                            <input type="date" name="end_date" id="inputEndDate" value="<?= htmlspecialchars($filter_end_date) ?>" class="dpr-input" onchange="document.getElementById('inputPreset').value=''">
+                        </div>
+
+                        <div class="dpr-filter-field" style="max-width:160px;">
+                            <label for="flt_severity">Status</label>
+                            <select name="severity" id="flt_severity" class="dpr-input">
+                                <option value="">All statuses</option>
+                                <option value="none" <?= $filter_severity === 'none' ? 'selected' : '' ?>>On track</option>
+                                <option value="minor" <?= $filter_severity === 'minor' ? 'selected' : '' ?>>Minor delay</option>
+                                <option value="critical" <?= $filter_severity === 'critical' ? 'selected' : '' ?>>Critical blocker</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <button type="submit" class="dpr-btn dpr-btn-primary">Apply</button>
+                        </div>
+                    </div>
                 </div>
             </form>
-        </div>
 
-        <!-- ── Progress Reports Table Card ────────────────────────────────────── -->
-        <div class="dpr-table-card">
-            <div class="dpr-table-header">
-                <div>
-                    <h3 class="dpr-table-title">
-                        <i class="fas fa-stream" style="color:var(--dpr-primary);"></i>
-                        <span>Progress Reports Feed</span>
-                        <span class="dpr-count-badge"><?= $total_records ?> record<?= $total_records != 1 ? 's' : '' ?></span>
-                    </h3>
-                </div>
-                <div class="dpr-table-actions">
-                    <!-- Direct Export Shortcuts for Current View -->
-                    <a href="<?= htmlspecialchars($export_csv_url) ?>" class="btn-dpr btn-dpr-secondary btn-dpr-sm" title="Export current filtered view to CSV">
-                        <i class="fas fa-file-csv" style="color:#10b981;"></i> CSV
-                    </a>
-                    <a href="<?= htmlspecialchars($export_pdf_url) ?>&preview=1" target="_blank" class="btn-dpr btn-dpr-secondary btn-dpr-sm" title="Preview PDF Dossier">
-                        <i class="fas fa-file-pdf" style="color:#ef4444;"></i> PDF Dossier
-                    </a>
-                </div>
-            </div>
-
-            <!-- Table -->
-            <div style="overflow-x:auto;">
+            <!-- Reports Table -->
+            <div class="dpr-table-wrap">
                 <table class="dpr-table">
                     <thead>
                         <tr>
                             <?php if ($is_manager): ?>
-                                <th style="width: 17%;">Team Member</th>
+                                <th style="width: 18%;">Member</th>
                             <?php endif; ?>
-                            <th style="width: 14%;">Report Date</th>
-                            <th style="width: 16%;">Project Engagement</th>
-                            <th style="width: 26%;">Accomplishments & WIP</th>
-                            <th style="width: 16%;">Roadblocks</th>
-                            <th style="width: 6%;">Score</th>
-                            <th style="width: 5%; text-align:right;">Actions</th>
+                            <th style="width: 14%;">Date</th>
+                            <th style="width: <?= $is_manager ? '40%' : '54%' ?>;">Summary</th>
+                            <th style="width: 18%;">Status</th>
+                            <th style="width: 10%; text-align:right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ($reports_result && $reports_result->num_rows > 0): ?>
                             <?php while ($row = $reports_result->fetch_assoc()): ?>
-                                <?php 
+                                <?php
                                     $report_date_ts = strtotime($row['report_date']);
-                                    $is_today = ($row['report_date'] === date('Y-m-d'));
-                                    $is_yesterday = ($row['report_date'] === date('Y-m-d', strtotime('-1 day')));
+                                    $is_today       = ($row['report_date'] === date('Y-m-d'));
+                                    $is_yesterday   = ($row['report_date'] === date('Y-m-d', strtotime('-1 day')));
                                     $has_challenges = !empty(trim($row['challenges'] ?? ''));
-                                    $has_wip = !empty(trim($row['tasks_in_progress'] ?? ''));
-                                    $has_links = !empty(trim($row['deliverable_links'] ?? ''));
-                                    $has_waiting = !empty(trim($row['waiting_on'] ?? ''));
-                                    $severity = $row['blocker_severity'] ?? 'none';
-                                    $can_delete = ($is_manager || $row['user_id'] == $user_id);
-                                    $can_edit = ($is_manager || $row['user_id'] == $user_id);
+                                    $has_wip        = !empty(trim($row['tasks_in_progress'] ?? ''));
+                                    $has_links      = !empty(trim($row['deliverable_links'] ?? ''));
+                                    $has_waiting    = !empty(trim($row['waiting_on'] ?? ''));
+                                    $severity       = $row['blocker_severity'] ?? 'none';
+                                    $can_delete     = ($is_manager || $row['user_id'] == $user_id);
+                                    $can_edit_row   = ($is_manager || $row['user_id'] == $user_id);
+                                    $row_json       = htmlspecialchars(json_encode($row, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8');
                                 ?>
-                                <tr id="dpr-row-<?= $row['id'] ?>">
+                                <tr id="dpr-row-<?= $row['id'] ?>" onclick="openViewModalFromObj(<?= $row_json ?>)">
                                     <?php if ($is_manager): ?>
                                     <td>
-                                        <div class="dpr-user-cell">
+                                        <div class="dpr-member">
                                             <div class="dpr-avatar">
                                                 <?= strtoupper(substr($row['user_name'] ?? 'U', 0, 1)) ?>
                                             </div>
                                             <div>
-                                                <div class="dpr-user-name"><?= htmlspecialchars($row['user_name'] ?? 'Unknown') ?></div>
-                                                <div class="dpr-user-role"><?= ucfirst($row['user_role'] ?? 'User') ?></div>
+                                                <div class="dpr-member-name"><?= htmlspecialchars($row['user_name'] ?? 'Unknown') ?></div>
+                                                <div class="dpr-member-role"><?= ucfirst($row['user_role'] ?? 'Staff') ?></div>
                                             </div>
                                         </div>
                                     </td>
                                     <?php endif; ?>
 
                                     <td>
-                                        <div class="dpr-date-main"><?= date('M j, Y', $report_date_ts) ?></div>
-                                        <div class="dpr-date-day">
-                                            <span><?= date('l', $report_date_ts) ?></span>
+                                        <div class="dpr-date-main">
+                                            <span><?= date('M j, Y', $report_date_ts) ?></span>
                                             <?php if ($is_today): ?>
-                                                <span class="badge-today">Today</span>
+                                                <span class="dpr-tag-today">Today</span>
                                             <?php elseif ($is_yesterday): ?>
-                                                <span class="badge-yesterday">Y'day</span>
+                                                <span class="dpr-meta-item">Y'day</span>
                                             <?php endif; ?>
                                         </div>
-                                        <span class="badge-hours">
-                                            <i class="fas fa-clock" style="color:var(--dpr-primary);"></i> <?= number_format($row['hours_worked'] ?? 8, 1) ?>h Logged
-                                        </span>
-                                    </td>
-
-                                    <td>
-                                        <?php if (!empty($row['project_name'])): ?>
-                                            <span class="badge-project" title="<?= htmlspecialchars($row['project_name']) ?>">
-                                                <i class="fas fa-folder-open"></i> <?= htmlspecialchars($row['project_name']) ?>
-                                            </span>
-                                        <?php else: ?>
-                                            <span class="badge-project badge-project-general">
-                                                <i class="fas fa-layer-group"></i> General Work
-                                            </span>
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <td>
-                                        <div class="dpr-tasks-clamp" title="<?= htmlspecialchars($row['tasks_completed']) ?>">
-                                            <?= htmlspecialchars($row['tasks_completed']) ?>
+                                        <div class="dpr-date-sub">
+                                            <?= date('D', $report_date_ts) ?> &middot; <?= number_format($row['hours_worked'] ?? 8, 1) ?>h
                                         </div>
-                                        <?php if ($has_wip): ?>
-                                            <div class="dpr-wip-tag" title="<?= htmlspecialchars($row['tasks_in_progress']) ?>">
-                                                <i class="fas fa-spinner fa-spin"></i> <strong>WIP:</strong> <?= htmlspecialchars(mb_strimwidth($row['tasks_in_progress'], 0, 75, '...')) ?>
-                                            </div>
-                                        <?php endif; ?>
-                                        <?php if ($has_links): ?>
-                                            <span class="badge-deliverables" title="<?= htmlspecialchars($row['deliverable_links']) ?>">
-                                                <i class="fas fa-link"></i> Deliverables Attached
+                                    </td>
+
+                                    <td>
+                                        <div class="dpr-summary-meta">
+                                            <?php if (!empty($row['project_name'])): ?>
+                                                <span class="dpr-proj-chip" title="<?= htmlspecialchars($row['project_name']) ?>">
+                                                    <?= htmlspecialchars($row['project_name']) ?>
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="dpr-proj-chip is-general">General</span>
+                                            <?php endif; ?>
+
+                                            <span class="dpr-meta-item" title="Productivity rating">
+                                                <i class="fas fa-star" style="color:#eab308; font-size:10.5px;"></i>
+                                                <?= intval($row['productivity_rating'] ?? 5) ?>/5
                                             </span>
+
+                                            <?php if ($has_links): ?>
+                                                <span class="dpr-meta-item" title="Deliverable links attached">
+                                                    <i class="fas fa-paperclip" style="font-size:11px;"></i> Links
+                                                </span>
+                                            <?php endif; ?>
+                                        </div>
+
+                                        <div class="dpr-tasks-preview"><?= htmlspecialchars($row['tasks_completed']) ?></div>
+
+                                        <?php if ($has_wip): ?>
+                                            <div class="dpr-wip-line">
+                                                <strong>WIP:</strong> <?= htmlspecialchars($row['tasks_in_progress']) ?>
+                                            </div>
                                         <?php endif; ?>
                                     </td>
 
                                     <td>
                                         <?php if ($severity === 'critical'): ?>
-                                            <div class="badge-blocker-critical">
-                                                <i class="fas fa-radiation"></i> Critical Block
-                                            </div>
+                                            <span class="dpr-status is-critical">
+                                                <span class="dpr-status-dot"></span> Critical
+                                            </span>
                                         <?php elseif ($severity === 'minor' || $has_challenges): ?>
-                                            <div class="badge-blocker-minor">
-                                                <i class="fas fa-exclamation-triangle"></i> Minor Delay
-                                            </div>
+                                            <span class="dpr-status is-minor">
+                                                <span class="dpr-status-dot"></span> Minor delay
+                                            </span>
                                         <?php else: ?>
-                                            <span class="badge-smooth"><i class="fas fa-check-circle"></i> On Track</span>
+                                            <span class="dpr-status is-ok">
+                                                <span class="dpr-status-dot"></span> On track
+                                            </span>
                                         <?php endif; ?>
 
                                         <?php if ($has_challenges): ?>
-                                            <div style="color:#b91c1c; font-size:12px; margin-top:4px; line-height:1.4;">
-                                                <?= htmlspecialchars(mb_strimwidth($row['challenges'], 0, 70, '...')) ?>
-                                            </div>
-                                        <?php endif; ?>
-
-                                        <?php if ($has_waiting): ?>
-                                            <div class="dpr-waiting-tag" title="Waiting on: <?= htmlspecialchars($row['waiting_on']) ?>">
-                                                <i class="fas fa-user-clock"></i> <strong>Wait:</strong> <?= htmlspecialchars(mb_strimwidth($row['waiting_on'], 0, 30, '...')) ?>
-                                            </div>
+                                            <div class="dpr-blocker-snippet"><?= htmlspecialchars($row['challenges']) ?></div>
+                                        <?php elseif ($has_waiting): ?>
+                                            <div class="dpr-blocker-snippet">Waiting: <?= htmlspecialchars($row['waiting_on']) ?></div>
                                         <?php endif; ?>
                                     </td>
 
-                                    <td>
-                                        <span class="badge-rating">
-                                            <i class="fas fa-star" style="color:#f59e0b;"></i> <?= intval($row['productivity_rating'] ?? 5) ?>/5
-                                        </span>
-                                    </td>
-
-                                    <td style="text-align:right;">
-                                        <div class="dpr-actions-cell" style="justify-content:flex-end;">
-                                            <!-- View Details Modal Trigger -->
-                                            <button type="button" class="btn-icon-action" title="View Report Dossier"
-                                                data-id="<?= $row['id'] ?>"
-                                                data-name="<?= htmlspecialchars($row['user_name'] ?? 'Team Member') ?>"
-                                                data-role="<?= htmlspecialchars(ucfirst($row['user_role'] ?? 'User')) ?>"
-                                                data-email="<?= htmlspecialchars($row['user_email'] ?? '') ?>"
-                                                data-date="<?= date('l, F j, Y', $report_date_ts) ?>"
-                                                data-rawdate="<?= $row['report_date'] ?>"
-                                                data-created="<?= date('M j, Y h:i A', strtotime($row['created_at'])) ?>"
-                                                data-hours="<?= number_format($row['hours_worked'] ?? 8, 1) ?>"
-                                                data-project="<?= htmlspecialchars($row['project_name'] ?? 'General / Internal Work') ?>"
-                                                data-projectid="<?= $row['project_id'] ?? '' ?>"
-                                                data-rating="<?= intval($row['productivity_rating'] ?? 5) ?>"
-                                                data-severity="<?= htmlspecialchars($row['blocker_severity'] ?? 'none') ?>"
-                                                data-tasks="<?= htmlspecialchars($row['tasks_completed']) ?>"
-                                                data-inprogress="<?= htmlspecialchars($row['tasks_in_progress'] ?? '') ?>"
-                                                data-challenges="<?= htmlspecialchars($row['challenges'] ?? '') ?>"
-                                                data-waiting="<?= htmlspecialchars($row['waiting_on'] ?? '') ?>"
-                                                data-links="<?= htmlspecialchars($row['deliverable_links'] ?? '') ?>"
-                                                data-plan="<?= htmlspecialchars($row['plan_tomorrow'] ?? '') ?>"
-                                                onclick="openViewModal(this)">
-                                                <i class="fas fa-eye"></i>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <div class="dpr-row-actions">
+                                            <button type="button" class="dpr-icon-btn" title="View details" onclick="openViewModalFromObj(<?= $row_json ?>)">
+                                                <i class="far fa-eye"></i>
                                             </button>
 
-                                            <!-- View / Print Single PDF Dossier -->
-                                            <a href="dpr_export.php?format=pdf&id=<?= $row['id'] ?>&preview=1" target="_blank" class="btn-icon-action" title="View PDF Dossier">
-                                                <i class="fas fa-file-pdf" style="color:#ef4444;"></i>
+                                            <a href="dpr_export.php?format=pdf&id=<?= $row['id'] ?>&preview=1" target="_blank" class="dpr-icon-btn" title="PDF Dossier">
+                                                <i class="far fa-file-pdf"></i>
                                             </a>
 
-                                            <?php if ($can_edit): ?>
-                                            <!-- Edit Report -->
-                                            <button type="button" class="btn-icon-action" title="Edit Report" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($row)) ?>)">
-                                                <i class="fas fa-pencil-alt" style="color:var(--dpr-primary);"></i>
-                                            </button>
+                                            <?php if ($can_edit_row): ?>
+                                                <button type="button" class="dpr-icon-btn" title="Edit report" onclick="openDprModal(true, <?= $row_json ?>)">
+                                                    <i class="fas fa-pen" style="font-size:12px;"></i>
+                                                </button>
                                             <?php endif; ?>
 
                                             <?php if ($can_delete): ?>
-                                            <!-- Delete Report -->
-                                            <button type="button" class="btn-icon-action text-danger" title="Delete Report" onclick="deleteReport(<?= $row['id'] ?>, '<?= date('M j, Y', $report_date_ts) ?>')">
-                                                <i class="fas fa-trash-alt"></i>
-                                            </button>
+                                                <button type="button" class="dpr-icon-btn is-danger" title="Delete report" onclick="deleteReport(<?= $row['id'] ?>, '<?= date('M j, Y', $report_date_ts) ?>')">
+                                                    <i class="far fa-trash-alt"></i>
+                                                </button>
                                             <?php endif; ?>
                                         </div>
                                     </td>
@@ -1939,21 +1632,21 @@ button.btn-dpr-secondary:hover {
                             <?php endwhile; ?>
                         <?php else: ?>
                             <tr>
-                                <td colspan="<?= $is_manager ? 7 : 6 ?>" style="text-align:center; padding: 60px 20px;">
-                                    <div style="max-width: 420px; margin: 0 auto; color: var(--dpr-text-muted);">
-                                        <div style="font-size: 46px; color: #cbd5e1; margin-bottom: 14px;">
-                                            <i class="fas fa-clipboard-check"></i>
-                                        </div>
-                                        <h4 style="font-weight: 800; color: var(--dpr-text-dark); margin-bottom: 6px; font-size:17px;">No Progress Reports Found</h4>
-                                        <p style="font-size: 13.5px; margin-bottom: 20px; line-height: 1.5;">No reports matched your current filter criteria. Try resetting your search filters or submit today's work report.</p>
-                                        <?php if (!$today_report): ?>
-                                            <button type="button" class="btn-dpr btn-dpr-primary" onclick="openDprModal(false)">
+                                <td colspan="<?= $is_manager ? 5 : 4 ?>" style="cursor:default;">
+                                    <div class="dpr-empty">
+                                        <div class="dpr-empty-icon"><i class="far fa-clipboard"></i></div>
+                                        <h4>No reports found</h4>
+                                        <p>
+                                            <?= $has_any_filter
+                                                ? 'Try adjusting or clearing your filters to see more reports.'
+                                                : 'No daily progress reports have been logged yet.' ?>
+                                        </p>
+                                        <?php if ($has_any_filter): ?>
+                                            <a href="dpr.php" class="dpr-btn dpr-btn-ghost dpr-btn-sm">Reset Filters</a>
+                                        <?php elseif (!$today_report): ?>
+                                            <button type="button" class="dpr-btn dpr-btn-primary dpr-btn-sm" onclick="openDprModal(false)">
                                                 <i class="fas fa-plus"></i> Submit Today's Report
                                             </button>
-                                        <?php else: ?>
-                                            <a href="dpr.php" class="btn-dpr btn-dpr-secondary">
-                                                <i class="fas fa-undo"></i> Reset Filters
-                                            </a>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -1963,40 +1656,40 @@ button.btn-dpr-secondary:hover {
                 </table>
             </div>
 
-            <!-- ── Pagination Controls ────────────────────────────────────────── -->
-            <?php if ($total_pages > 1): ?>
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 22px; border-top:1px solid var(--dpr-border); flex-wrap:wrap; gap:12px; background:#fafbfc;">
-                <div style="font-size:13px; color:var(--dpr-text-muted);">
-                    Showing <strong><?= min($offset + 1, $total_records) ?></strong> to <strong><?= min($offset + $limit, $total_records) ?></strong> of <strong><?= $total_records ?></strong> reports
-                </div>
-                <div style="display:flex; gap:6px;">
-                    <?php if ($page > 1): ?>
-                        <a href="?<?= http_build_query(array_merge($current_params, ['page' => $page - 1])) ?>" class="btn-icon-action" style="width:34px; height:34px;">
-                            <i class="fas fa-chevron-left"></i>
-                        </a>
-                    <?php endif; ?>
+            <!-- Table Footer & Pagination -->
+            <?php if ($total_records > 0): ?>
+                <div class="dpr-table-foot">
+                    <div>
+                        Showing <strong><?= min($offset + 1, $total_records) ?>–<?= min($offset + $limit, $total_records) ?></strong> of <strong><?= $total_records ?></strong> reports
+                    </div>
 
-                    <?php for ($i = 1; $i <= $total_pages; $i++): ?>
-                        <?php if ($i == 1 || $i == $total_pages || ($i >= $page - 2 && $i <= $page + 2)): ?>
-                            <a href="?<?= http_build_query(array_merge($current_params, ['page' => $i])) ?>" 
-                               class="btn-icon-action <?= $i === $page ? 'active' : '' ?>" 
-                               style="width:34px; height:34px; font-weight:700; <?= $i === $page ? 'background:var(--dpr-primary); color:#fff; border-color:var(--dpr-primary);' : '' ?>">
-                                <?= $i ?>
-                            </a>
-                        <?php elseif ($i == $page - 3 || $i == $page + 3): ?>
-                            <span style="display:inline-flex; align-items:center; justify-content:center; width:34px; color:var(--dpr-text-light);">...</span>
-                        <?php endif; ?>
-                    <?php endfor; ?>
+                    <?php if ($total_pages > 1): ?>
+                        <div class="dpr-pager">
+                            <?php if ($page > 1): ?>
+                                <a href="?<?= http_build_query(array_merge($current_params, ['page' => $page - 1])) ?>" class="dpr-page-btn" aria-label="Previous">
+                                    <i class="fas fa-chevron-left" style="font-size:11px;"></i>
+                                </a>
+                            <?php endif; ?>
 
-                    <?php if ($page < $total_pages): ?>
-                        <a href="?<?= http_build_query(array_merge($current_params, ['page' => $page + 1])) ?>" class="btn-icon-action" style="width:34px; height:34px;">
-                            <i class="fas fa-chevron-right"></i>
-                        </a>
+                            <?php for ($i = 1; $i <= $total_pages; $i++): ?>
+                                <?php if ($i == 1 || $i == $total_pages || ($i >= $page - 2 && $i <= $page + 2)): ?>
+                                    <a href="?<?= http_build_query(array_merge($current_params, ['page' => $i])) ?>" class="dpr-page-btn <?= $i === $page ? 'active' : '' ?>">
+                                        <?= $i ?>
+                                    </a>
+                                <?php elseif ($i == $page - 3 || $i == $page + 3): ?>
+                                    <span style="padding:0 4px; color:var(--dpr-subtle);">…</span>
+                                <?php endif; ?>
+                            <?php endfor; ?>
+
+                            <?php if ($page < $total_pages): ?>
+                                <a href="?<?= http_build_query(array_merge($current_params, ['page' => $page + 1])) ?>" class="dpr-page-btn" aria-label="Next">
+                                    <i class="fas fa-chevron-right" style="font-size:11px;"></i>
+                                </a>
+                            <?php endif; ?>
+                        </div>
                     <?php endif; ?>
                 </div>
-            </div>
             <?php endif; ?>
-
         </div>
 
     </div>
@@ -2005,180 +1698,132 @@ button.btn-dpr-secondary:hover {
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
 <!-- MODAL 1: Submit / Edit Daily Progress Report                                -->
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<div id="dprModal" class="modal-overlay" onclick="if(event.target===this)closeDprModal()">
-    <div class="modal-content" style="max-width:720px;">
-        <div class="modal-header">
-            <h4>
-                <div class="modal-header-icon"><i class="fas fa-pen-alt"></i></div>
-                <span id="modalTitle">Daily Progress Report (DPR) Submission</span>
-            </h4>
-            <button class="modal-close" onclick="closeDprModal()"><i class="fas fa-times"></i></button>
+<div id="dprModal" class="dpr-modal-overlay" onclick="if(event.target===this)closeDprModal()">
+    <div class="dpr-modal">
+        <div class="dpr-modal-head">
+            <div class="dpr-modal-head-left">
+                <h3 id="modalTitle">Submit Today's Report</h3>
+                <span class="dpr-date-chip" id="modalHumanDate"><?= date('D, M j, Y') ?></span>
+            </div>
+            <button type="button" class="dpr-modal-close" onclick="closeDprModal()" aria-label="Close">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
+
         <form id="dprForm">
             <input type="hidden" name="action" id="formAction" value="save_dpr">
+            <input type="hidden" name="report_date" id="f_report_date" value="<?= date('Y-m-d') ?>">
             <input type="hidden" name="productivity_rating" id="f_productivity_rating" value="5">
             <input type="hidden" name="blocker_severity" id="f_blocker_severity" value="none">
 
-            <div class="modal-body">
-                <!-- Locked Date Indicator: Strictly Today by Default -->
-                <div class="dpr-locked-date-banner">
-                    <div class="dpr-locked-icon">
-                        <i class="fas fa-calendar-check"></i>
-                    </div>
-                    <div class="dpr-locked-info">
-                        <div class="dpr-locked-label">Reporting For</div>
-                        <div class="dpr-locked-date" id="modalHumanDate"><?= date('l, F j, Y') ?></div>
-                    </div>
-                    <div class="dpr-locked-tag" id="modalLockedTag">
-                        <i class="fas fa-lock"></i> Today Only
-                    </div>
-                </div>
-                <input type="hidden" name="report_date" id="f_report_date" value="<?= date('Y-m-d') ?>">
-
-                <!-- Section 1: Time, Project & Productivity Rating -->
-                <div class="form-section-card">
-                    <div class="form-section-title">
-                        <i class="fas fa-clock"></i> Time Allocation & Project Focus
-                    </div>
-                    
-                    <div style="display:grid; grid-template-columns: 1fr 1.2fr; gap:16px; margin-bottom:14px;">
-                        <!-- Hours Worked -->
-                        <div>
-                            <label class="form-field-label">
-                                Hours Worked <span style="color:#ef4444;">*</span>
-                            </label>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <input type="number" step="0.5" min="0.5" max="24" name="hours_worked" id="f_hours_worked" value="8.0" required class="filter-input" style="font-weight:700; font-size:14px; width:95px;">
-                                <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                                    <button type="button" class="hour-pill-btn" onclick="setHours(4.0)">4h</button>
-                                    <button type="button" class="hour-pill-btn" onclick="setHours(6.0)">6h</button>
-                                    <button type="button" class="hour-pill-btn active" id="btnHour8" onclick="setHours(8.0)">8h</button>
-                                    <button type="button" class="hour-pill-btn" onclick="setHours(10.0)">10h</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Associated Project -->
-                        <div>
-                            <label class="form-field-label">
-                                Project Engagement
-                            </label>
-                            <select name="project_id" id="f_project_id" class="filter-input">
-                                <option value="">-- General / Internal / Multiple --</option>
-                                <?php foreach ($projects as $p): ?>
-                                    <option value="<?= $p['id'] ?>">
-                                        <?= htmlspecialchars($p['project_name']) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                    </div>
-
-                    <!-- Productivity / Morale Rating -->
+            <div class="dpr-modal-body">
+                <!-- Hours & Project -->
+                <div class="dpr-form-row">
                     <div>
-                        <label class="form-field-label">
-                            Productivity & Morale Self-Assessment
-                        </label>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <div class="rating-pill-opt" onclick="setRating(1)" id="rate-1">1 • Blocked</div>
-                            <div class="rating-pill-opt" onclick="setRating(2)" id="rate-2">2 • Low</div>
-                            <div class="rating-pill-opt" onclick="setRating(3)" id="rate-3">3 • Normal</div>
-                            <div class="rating-pill-opt" onclick="setRating(4)" id="rate-4">4 • High</div>
-                            <div class="rating-pill-opt active" onclick="setRating(5)" id="rate-5">5 • Peak Velocity ★</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 2: Tasks Completed Today -->
-                <div style="margin-bottom:16px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <label class="form-field-label" style="margin:0;">
-                            <i class="fas fa-check-circle" style="color:#10b981;"></i> Key Accomplishments & Deliverables <span style="color:#ef4444;">*</span>
-                        </label>
-                        <button type="button" class="btn-bullet-pill" onclick="addBullet('f_tasks')">
-                            <i class="fas fa-plus"></i> Bullet
-                        </button>
-                    </div>
-                    <textarea name="tasks_completed" id="f_tasks" rows="3" required class="filter-input" style="width:100%; resize:vertical; line-height:1.5;" placeholder="• Completed UI revamp for DPR&#10;• Implemented CSV and PDF export&#10;• Fixed responsive mobile layout and verified on staging"></textarea>
-                </div>
-
-                <!-- Section 3: In-Progress / Ongoing Work -->
-                <div style="margin-bottom:16px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <label class="form-field-label" style="margin:0;">
-                            <i class="fas fa-spinner fa-spin" style="color:#0284c7;"></i> In-Progress & Continuing Objectives (Optional)
-                        </label>
-                        <button type="button" class="btn-bullet-pill" onclick="addBullet('f_inprogress')">
-                            <i class="fas fa-plus"></i> Bullet
-                        </button>
-                    </div>
-                    <textarea name="tasks_in_progress" id="f_inprogress" rows="2" class="filter-input" style="width:100%; resize:vertical; line-height:1.5;" placeholder="• Migrating payment gateway webhook (approx 70% complete)&#10;• Drafting new client onboarding wireframes"></textarea>
-                </div>
-
-                <!-- Section 4: Roadblocks, Risks & Dependencies -->
-                <div class="form-section-card">
-                    <div class="form-section-title" style="color:#dc2626;">
-                        <i class="fas fa-exclamation-triangle"></i> Roadblocks, Obstacles & Dependency Log
-                    </div>
-
-                    <div style="margin-bottom:12px;">
-                        <label class="form-field-label">
-                            Blocker Severity Classification
-                        </label>
-                        <div style="display:flex; gap:8px;">
-                            <div class="severity-pill-opt active-none" id="sev-none" onclick="setSeverity('none')">
-                                <i class="fas fa-check-circle"></i> On Track / None
-                            </div>
-                            <div class="severity-pill-opt" id="sev-minor" onclick="setSeverity('minor')">
-                                <i class="fas fa-exclamation-circle"></i> Minor Delay
-                            </div>
-                            <div class="severity-pill-opt" id="sev-critical" onclick="setSeverity('critical')">
-                                <i class="fas fa-radiation"></i> Critical Impediment
+                        <label class="dpr-field-label" for="f_hours_worked">Hours Worked <span class="dpr-req">*</span></label>
+                        <div class="dpr-hours-row">
+                            <input type="number" step="0.5" min="0.5" max="24" name="hours_worked" id="f_hours_worked" value="8.0" required class="dpr-input" oninput="syncHourPills(this.value)">
+                            <div class="dpr-hour-pills">
+                                <button type="button" class="dpr-hour-pill" data-hrs="4" onclick="setHours(4.0)">4h</button>
+                                <button type="button" class="dpr-hour-pill" data-hrs="6" onclick="setHours(6.0)">6h</button>
+                                <button type="button" class="dpr-hour-pill active" data-hrs="8" onclick="setHours(8.0)">8h</button>
+                                <button type="button" class="dpr-hour-pill" data-hrs="10" onclick="setHours(10.0)">10h</button>
                             </div>
                         </div>
-                    </div>
-
-                    <div style="margin-bottom:12px;">
-                        <label class="form-field-label">
-                            Obstacle Narrative / Issues Encountered (Optional)
-                        </label>
-                        <textarea name="challenges" id="f_challenges" rows="2" class="filter-input" style="width:100%; resize:vertical; line-height:1.5;" placeholder="Describe what is causing friction, delays, or blocking delivery..."></textarea>
                     </div>
 
                     <div>
-                        <label class="form-field-label">
-                            Waiting On / Dependency Owner (Optional)
-                        </label>
-                        <input type="text" name="waiting_on" id="f_waiting_on" class="filter-input" placeholder="e.g. Waiting on client logo vector assets, API keys, or PR review">
+                        <label class="dpr-field-label" for="f_project_id">Project</label>
+                        <select name="project_id" id="f_project_id" class="dpr-input">
+                            <option value="">General / Internal</option>
+                            <?php foreach ($projects as $p): ?>
+                                <option value="<?= $p['id'] ?>"><?= htmlspecialchars($p['project_name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                 </div>
 
-                <!-- Section 5: Work Proof / Deliverable Links -->
-                <div style="margin-bottom:16px;">
-                    <label class="form-field-label">
-                        <i class="fas fa-link" style="color:#7c3aed;"></i> Deliverables, Artifacts & Work Proof Links (Optional)
-                    </label>
-                    <textarea name="deliverable_links" id="f_links" rows="2" class="filter-input" style="width:100%; resize:vertical; line-height:1.5;" placeholder="Paste URLs to GitHub PRs, Figma prototypes, Staging URLs, or Google Docs (one per line)"></textarea>
+                <!-- Tasks Completed -->
+                <div class="dpr-field">
+                    <div class="dpr-field-head">
+                        <label class="dpr-field-label" for="f_tasks">Accomplishments Today <span class="dpr-req">*</span></label>
+                        <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_tasks')">+ Bullet</button>
+                    </div>
+                    <textarea name="tasks_completed" id="f_tasks" rows="3" required class="dpr-input" placeholder="• What did you complete today?"></textarea>
                 </div>
 
-                <!-- Section 6: Plan for Tomorrow -->
-                <div style="margin-bottom:6px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <label class="form-field-label" style="margin:0;">
-                            <i class="fas fa-arrow-alt-circle-right" style="color:var(--dpr-primary);"></i> Tomorrow's Action Plan & Priorities <span style="color:#ef4444;">*</span>
-                        </label>
-                        <button type="button" class="btn-bullet-pill" onclick="addBullet('f_plan')">
-                            <i class="fas fa-plus"></i> Bullet
-                        </button>
+                <!-- Tomorrow's Plan -->
+                <div class="dpr-field">
+                    <div class="dpr-field-head">
+                        <label class="dpr-field-label" for="f_plan">Plan for Tomorrow <span class="dpr-req">*</span></label>
+                        <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_plan')">+ Bullet</button>
                     </div>
-                    <textarea name="plan_tomorrow" id="f_plan" rows="3" required class="filter-input" style="width:100%; resize:vertical; line-height:1.5;" placeholder="• Finalize payment webhook deployment and verify with test credentials&#10;• Sync with product designer on mobile navigation"></textarea>
+                    <textarea name="plan_tomorrow" id="f_plan" rows="2" required class="dpr-input" placeholder="• Top priorities for your next workday"></textarea>
+                </div>
+
+                <!-- Productivity & Blockers -->
+                <div class="dpr-form-row">
+                    <div>
+                        <div class="dpr-field-head">
+                            <label class="dpr-field-label">Productivity</label>
+                            <span id="ratingHint" style="font-size:11.5px; color:var(--dpr-muted); font-weight:600;">Peak</span>
+                        </div>
+                        <div class="dpr-choice-group">
+                            <button type="button" class="dpr-choice" id="rate-1" onclick="setRating(1)">1</button>
+                            <button type="button" class="dpr-choice" id="rate-2" onclick="setRating(2)">2</button>
+                            <button type="button" class="dpr-choice" id="rate-3" onclick="setRating(3)">3</button>
+                            <button type="button" class="dpr-choice" id="rate-4" onclick="setRating(4)">4</button>
+                            <button type="button" class="dpr-choice active-rate" id="rate-5" onclick="setRating(5)">5</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="dpr-field-label">Roadblocks</label>
+                        <div class="dpr-choice-group">
+                            <button type="button" class="dpr-choice active-none" id="sev-none" onclick="setSeverity('none')">None</button>
+                            <button type="button" class="dpr-choice" id="sev-minor" onclick="setSeverity('minor')">Minor</button>
+                            <button type="button" class="dpr-choice" id="sev-critical" onclick="setSeverity('critical')">Critical</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Blocker Details (auto-shown when Minor / Critical) -->
+                <div class="dpr-subpanel" id="blockerDetailsPanel">
+                    <div class="dpr-field">
+                        <label class="dpr-field-label" for="f_challenges">Blocker Details</label>
+                        <textarea name="challenges" id="f_challenges" rows="2" class="dpr-input" placeholder="Describe what is slowing down or blocking delivery..."></textarea>
+                    </div>
+                    <div>
+                        <label class="dpr-field-label" for="f_waiting_on">Waiting On (Optional)</label>
+                        <input type="text" name="waiting_on" id="f_waiting_on" class="dpr-input" placeholder="e.g. Client feedback, API keys, PR review">
+                    </div>
+                </div>
+
+                <!-- Collapsible Optional Fields (WIP & Links) -->
+                <button type="button" class="dpr-toggle-extra" id="toggleExtrasBtn" onclick="toggleExtrasPanel()">
+                    <i class="fas fa-plus" id="toggleExtrasIcon" style="font-size:11px;"></i>
+                    <span>Add in-progress work or deliverable links</span>
+                </button>
+
+                <div class="dpr-subpanel" id="extrasPanel" style="margin-bottom:0;">
+                    <div class="dpr-field">
+                        <div class="dpr-field-head">
+                            <label class="dpr-field-label" for="f_inprogress">In-Progress Work</label>
+                            <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_inprogress')">+ Bullet</button>
+                        </div>
+                        <textarea name="tasks_in_progress" id="f_inprogress" rows="2" class="dpr-input" placeholder="• Ongoing tasks carrying over..."></textarea>
+                    </div>
+                    <div>
+                        <label class="dpr-field-label" for="f_links">Deliverable Links</label>
+                        <textarea name="deliverable_links" id="f_links" rows="2" class="dpr-input" placeholder="Paste PRs, Figma files, docs, or staging URLs (one per line)"></textarea>
+                    </div>
                 </div>
             </div>
 
-            <div class="modal-footer">
-                <button type="button" class="btn-dpr btn-dpr-secondary" onclick="closeDprModal()">Cancel</button>
-                <button type="submit" class="btn-dpr btn-dpr-primary" id="dprSubmitBtn">
-                    <span id="dprBtnText"><i class="fas fa-paper-plane"></i> Submit Daily Report</span>
+            <div class="dpr-modal-foot">
+                <button type="button" class="dpr-btn dpr-btn-ghost" onclick="closeDprModal()">Cancel</button>
+                <button type="submit" class="dpr-btn dpr-btn-primary" id="dprSubmitBtn">
+                    <span id="dprBtnText">Submit Report</span>
                 </button>
             </div>
         </form>
@@ -2186,196 +1831,148 @@ button.btn-dpr-secondary:hover {
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- MODAL 2: View Detailed Progress Report (Executive Dossier)                  -->
+<!-- MODAL 2: View Detailed Progress Report                                      -->
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<div id="viewModal" class="modal-overlay" onclick="if(event.target===this)closeViewModal()">
-    <div class="modal-content" style="max-width:740px;">
-        <div class="modal-header">
-            <h4>
-                <div class="modal-header-icon"><i class="fas fa-file-alt"></i></div>
-                <span id="viewModalTitle">Daily Progress Report Dossier</span>
-            </h4>
-            <button class="modal-close" onclick="closeViewModal()"><i class="fas fa-times"></i></button>
+<div id="viewModal" class="dpr-modal-overlay" onclick="if(event.target===this)closeViewModal()">
+    <div class="dpr-modal" style="max-width:660px;">
+        <div class="dpr-modal-head">
+            <div class="dpr-modal-head-left">
+                <h3 id="viewModalTitle">Progress Report</h3>
+                <span class="dpr-date-chip" id="viewModalDate">Date</span>
+            </div>
+            <button type="button" class="dpr-modal-close" onclick="closeViewModal()" aria-label="Close">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
-        <div class="modal-body">
-            <!-- Header & Member Metadata Card -->
-            <div style="display:flex; align-items:center; justify-content:space-between; background:#f8fafc; border:1px solid var(--dpr-border); border-radius:12px; padding:16px 20px; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <div id="viewModalAvatar" class="dpr-avatar" style="width:46px; height:46px; font-size:17px;">U</div>
+
+        <div class="dpr-modal-body">
+            <!-- Author Meta -->
+            <div class="dpr-view-meta">
+                <div class="dpr-member">
+                    <div id="viewModalAvatar" class="dpr-avatar" style="width:38px; height:38px; font-size:14px;">U</div>
                     <div>
-                        <div id="viewModalUser" style="font-size:16px; font-weight:800; color:var(--dpr-text-dark);">User Name</div>
-                        <div id="viewModalRole" style="font-size:12.5px; color:var(--dpr-text-muted);">Role &bull; user@graphicafix.com</div>
+                        <div id="viewModalUser" class="dpr-member-name" style="font-size:14.5px;">User Name</div>
+                        <div id="viewModalRole" class="dpr-member-role">Role</div>
                     </div>
                 </div>
-                <div style="text-align:right;">
-                    <div id="viewModalDate" style="font-weight:800; color:var(--dpr-primary); font-size:14.5px;">Date</div>
-                    <div id="viewModalCreated" style="font-size:12px; color:var(--dpr-text-light);">Logged at</div>
+                <div id="viewModalCreated" style="font-size:12px; color:var(--dpr-muted);">Logged at</div>
+            </div>
+
+            <!-- Compact Metrics Row -->
+            <div class="dpr-view-chips">
+                <span class="dpr-view-chip"><i class="far fa-clock" style="color:var(--dpr-muted);"></i> <span id="viewHours">8.0h</span></span>
+                <span class="dpr-view-chip"><i class="far fa-folder" style="color:var(--dpr-muted);"></i> <span id="viewProject">General</span></span>
+                <span class="dpr-view-chip"><i class="fas fa-star" style="color:#eab308;"></i> <span id="viewRating">5/5</span></span>
+                <span class="dpr-view-chip" id="viewStatusBox"><span id="viewSeverity">On track</span></span>
+            </div>
+
+            <!-- Report Sections -->
+            <div class="dpr-view-section">
+                <div class="dpr-view-label">Accomplishments</div>
+                <div id="viewTasks" class="dpr-view-body"></div>
+            </div>
+
+            <div class="dpr-view-section" id="viewInProgressWrap">
+                <div class="dpr-view-label">In Progress</div>
+                <div id="viewInProgress" class="dpr-view-body"></div>
+            </div>
+
+            <div class="dpr-view-section" id="viewChallengesWrap">
+                <div class="dpr-view-label">Roadblocks &amp; Challenges</div>
+                <div id="viewChallenges" class="dpr-view-body"></div>
+                <div id="viewWaitingWrap" style="margin-top:8px; font-size:12.5px; color:#b45309; font-weight:600;">
+                    Waiting on: <span id="viewWaiting" style="font-weight:500;"></span>
                 </div>
             </div>
 
-            <!-- Highlights Bar: Hours, Project, Productivity, Roadblocks -->
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap:10px; margin-bottom:18px;">
-                <div style="background:#f1f5f9; border:1px solid var(--dpr-border); border-radius:8px; padding:10px 12px; text-align:center;">
-                    <div style="font-size:11px; font-weight:700; color:var(--dpr-text-muted); text-transform:uppercase;">Hours Worked</div>
-                    <div id="viewHours" style="font-size:15px; font-weight:800; color:var(--dpr-text-dark); margin-top:2px;">8.0h</div>
-                </div>
-                <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:10px 12px; text-align:center;">
-                    <div style="font-size:11px; font-weight:700; color:#065f46; text-transform:uppercase;">Project</div>
-                    <div id="viewProject" style="font-size:13.5px; font-weight:800; color:#065f46; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">General</div>
-                </div>
-                <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; text-align:center;">
-                    <div style="font-size:11px; font-weight:700; color:#b45309; text-transform:uppercase;">Productivity</div>
-                    <div id="viewRating" style="font-size:14px; font-weight:800; color:#b45309; margin-top:2px;">★ 5 / 5</div>
-                </div>
-                <div id="viewStatusBox" style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 12px; text-align:center;">
-                    <div style="font-size:11px; font-weight:700; color:#166534; text-transform:uppercase;">Obstacle Status</div>
-                    <div id="viewSeverity" style="font-size:13px; font-weight:800; color:#166534; margin-top:2px;">On Track</div>
-                </div>
+            <div class="dpr-view-section" id="viewLinksWrap">
+                <div class="dpr-view-label">Deliverable Links</div>
+                <div id="viewLinks" class="dpr-view-body"></div>
             </div>
 
-            <!-- Section 1: Tasks Completed -->
-            <div class="dossier-card card-emerald">
-                <div class="dossier-title" style="color:#047857;">
-                    <i class="fas fa-check-circle"></i> 1. Key Accomplishments & Deliverables
-                </div>
-                <div id="viewTasks" class="dossier-content"></div>
-            </div>
-
-            <!-- Section 2: In-Progress / Ongoing Tasks -->
-            <div class="dossier-card card-blue" id="viewInProgressWrap">
-                <div class="dossier-title" style="color:#1d4ed8;">
-                    <i class="fas fa-spinner fa-spin"></i> 2. In-Progress & Continuing Objectives
-                </div>
-                <div id="viewInProgress" class="dossier-content"></div>
-            </div>
-
-            <!-- Section 3: Roadblocks / Challenges -->
-            <div class="dossier-card card-amber" id="viewChallengesWrap">
-                <div class="dossier-title" style="color:#b45309;">
-                    <i class="fas fa-exclamation-triangle"></i> 3. Obstacles, Roadblocks & Dependency Log
-                </div>
-                <div id="viewChallenges" class="dossier-content"></div>
-                <div id="viewWaitingWrap" style="margin-top:8px;">
-                    <div style="display:inline-flex; align-items:center; gap:6px; background:#fff7ed; border:1px solid #fed7aa; color:#c2410c; padding:4px 10px; border-radius:6px; font-size:12px; font-weight:700;">
-                        <i class="fas fa-hourglass-half"></i> <span>Waiting On: <span id="viewWaiting" style="font-weight:600; color:#9a3412;"></span></span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Section 4: Deliverables & Proof Links -->
-            <div class="dossier-card card-purple" id="viewLinksWrap">
-                <div class="dossier-title" style="color:#6d28d9;">
-                    <i class="fas fa-link"></i> 4. Deliverables, Artifacts & Work Proof
-                </div>
-                <div id="viewLinks" class="dossier-content" style="word-break:break-all;"></div>
-            </div>
-
-            <!-- Section 5: Plan Tomorrow -->
-            <div class="dossier-card card-sky" style="margin-bottom:6px;">
-                <div class="dossier-title" style="color:#0284c7;">
-                    <i class="fas fa-arrow-alt-circle-right"></i> 5. Tomorrow's Action Plan & Priorities
-                </div>
-                <div id="viewPlan" class="dossier-content"></div>
+            <div class="dpr-view-section">
+                <div class="dpr-view-label">Tomorrow's Plan</div>
+                <div id="viewPlan" class="dpr-view-body"></div>
             </div>
         </div>
-        <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; gap:8px;">
-                <!-- Copy Standup text -->
-                <button type="button" class="btn-dpr btn-dpr-secondary btn-dpr-sm" id="btnCopyStandup" onclick="copyCurrentStandup()">
-                    <i class="fas fa-copy"></i> Copy Standup Summary
+
+        <div class="dpr-modal-foot" style="justify-content:space-between; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="dpr-btn dpr-btn-ghost dpr-btn-sm" onclick="copyCurrentStandup()">
+                    <i class="far fa-copy"></i> Copy Standup
                 </button>
-                <!-- View / Print Single PDF Dossier -->
-                <a id="btnDownloadSinglePdf" href="#" target="_blank" class="btn-dpr btn-dpr-secondary btn-dpr-sm">
-                    <i class="fas fa-file-pdf" style="color:#ef4444;"></i> PDF Dossier
+                <a id="btnDownloadSinglePdf" href="#" target="_blank" class="dpr-btn dpr-btn-ghost dpr-btn-sm">
+                    <i class="far fa-file-pdf"></i> PDF
                 </a>
             </div>
-            <button type="button" class="btn-dpr btn-dpr-primary btn-dpr-sm" onclick="closeViewModal()">Close</button>
+            <button type="button" class="dpr-btn dpr-btn-primary dpr-btn-sm" onclick="closeViewModal()">Close</button>
         </div>
     </div>
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- MODAL 3: Custom Export Options                                              -->
+<!-- MODAL 3: Export Options                                                     -->
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<div id="exportModal" class="modal-overlay" onclick="if(event.target===this)closeExportModal()">
-    <div class="modal-content" style="max-width:520px;">
-        <div class="modal-header">
-            <h4>
-                <div class="modal-header-icon"><i class="fas fa-file-export"></i></div>
-                <span>Export Progress Reports</span>
-            </h4>
-            <button class="modal-close" onclick="closeExportModal()"><i class="fas fa-times"></i></button>
+<div id="exportModal" class="dpr-modal-overlay" onclick="if(event.target===this)closeExportModal()">
+    <div class="dpr-modal" style="max-width:480px;">
+        <div class="dpr-modal-head">
+            <h3>Export Reports</h3>
+            <button type="button" class="dpr-modal-close" onclick="closeExportModal()" aria-label="Close">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
-        <form action="dpr_export.php" method="GET" target="_blank" id="customExportForm">
-            <div class="modal-body">
-                <p style="font-size:13px; color:var(--dpr-text-muted); margin-top:0; margin-bottom:16px;">
-                    Generate a Daily Progress Report download in Excel CSV spreadsheet format or branded PDF dossier.
-                </p>
 
-                <!-- Export Format Selector -->
-                <div style="margin-bottom:18px;">
-                    <label class="form-field-label">
-                        Select Format
-                    </label>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                        <label class="export-format-card active" id="labelFormatCsv">
+        <form action="dpr_export.php" method="GET" target="_blank" id="customExportForm">
+            <div class="dpr-modal-body">
+                <div class="dpr-field">
+                    <label class="dpr-field-label">Format</label>
+                    <div class="dpr-export-grid">
+                        <label class="dpr-export-opt active" id="labelFormatCsv">
                             <input type="radio" name="format" value="csv" checked onchange="toggleFormatStyle(this)">
                             <div>
-                                <div style="font-weight:700; font-size:13.5px; color:var(--dpr-text-dark);"><i class="fas fa-file-csv" style="color:#10b981;"></i> CSV Spreadsheet</div>
-                                <div style="font-size:11px; color:var(--dpr-text-muted);">For Microsoft Excel & Sheets</div>
+                                <div style="font-weight:700; font-size:13px; color:var(--dpr-ink);">CSV Spreadsheet</div>
+                                <div style="font-size:11.5px; color:var(--dpr-muted);">Excel &amp; Sheets</div>
                             </div>
                         </label>
-                        <label class="export-format-card" id="labelFormatPdf">
+                        <label class="dpr-export-opt" id="labelFormatPdf">
                             <input type="radio" name="format" value="pdf" onchange="toggleFormatStyle(this)">
                             <div>
-                                <div style="font-weight:700; font-size:13.5px; color:var(--dpr-text-dark);"><i class="fas fa-file-pdf" style="color:#ef4444;"></i> PDF Document</div>
-                                <div style="font-size:11px; color:var(--dpr-text-muted);">Executive Letterhead Dossier</div>
+                                <div style="font-weight:700; font-size:13px; color:var(--dpr-ink);">PDF Dossier</div>
+                                <div style="font-size:11.5px; color:var(--dpr-muted);">Branded report</div>
                             </div>
                         </label>
                     </div>
                 </div>
 
-                <!-- Date Range Selection -->
-                <div style="margin-bottom:16px;">
-                    <label class="form-field-label">
-                        Date Range
-                    </label>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                        <div>
-                            <span style="font-size:11px; color:var(--dpr-text-muted);">From:</span>
-                            <input type="date" name="start_date" id="exportStartDate" value="<?= htmlspecialchars($filter_start_date) ?>" class="filter-input">
-                        </div>
-                        <div>
-                            <span style="font-size:11px; color:var(--dpr-text-muted);">To:</span>
-                            <input type="date" name="end_date" id="exportEndDate" value="<?= htmlspecialchars($filter_end_date) ?>" class="filter-input">
-                        </div>
+                <div class="dpr-form-row">
+                    <div>
+                        <label class="dpr-field-label" for="exportStartDate">From Date</label>
+                        <input type="date" name="start_date" id="exportStartDate" value="<?= htmlspecialchars($filter_start_date) ?>" class="dpr-input">
+                    </div>
+                    <div>
+                        <label class="dpr-field-label" for="exportEndDate">To Date</label>
+                        <input type="date" name="end_date" id="exportEndDate" value="<?= htmlspecialchars($filter_end_date) ?>" class="dpr-input">
                     </div>
                 </div>
 
                 <?php if ($is_manager): ?>
-                <!-- Team Member -->
-                <div style="margin-bottom:16px;">
-                    <label class="form-field-label">
-                        Filter by Team Member
-                    </label>
-                    <select name="user_id" class="filter-input">
-                        <option value="">All Team Members</option>
+                <div class="dpr-field">
+                    <label class="dpr-field-label" for="exportUser">Team Member</label>
+                    <select name="user_id" id="exportUser" class="dpr-input">
+                        <option value="">All members</option>
                         <?php foreach ($users as $u): ?>
                             <option value="<?= $u['user_id'] ?>" <?= $filter_user == $u['user_id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($u['name']) ?> (<?= ucfirst($u['role']) ?>)
+                                <?= htmlspecialchars($u['name']) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <?php endif; ?>
 
-                <!-- Project Selector -->
-                <div style="margin-bottom:16px;">
-                    <label class="form-field-label">
-                        Filter by Project
-                    </label>
-                    <select name="project_id" class="filter-input">
-                        <option value="">All Projects</option>
+                <div class="dpr-field">
+                    <label class="dpr-field-label" for="exportProject">Project</label>
+                    <select name="project_id" id="exportProject" class="dpr-input">
+                        <option value="">All projects</option>
                         <?php foreach ($projects as $p): ?>
                             <option value="<?= $p['id'] ?>" <?= $filter_project == $p['id'] ? 'selected' : '' ?>>
                                 <?= htmlspecialchars($p['project_name']) ?>
@@ -2384,18 +1981,16 @@ button.btn-dpr-secondary:hover {
                     </select>
                 </div>
 
-                <!-- Only Blockers Checkbox -->
-                <div style="margin-bottom:6px;">
-                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:600; color:var(--dpr-text-dark);">
-                        <input type="checkbox" name="has_blockers" value="1" <?= $filter_blockers === 1 ? 'checked' : '' ?> style="width:16px; height:16px;">
-                        <span>Export only reports with flagged Roadblocks / Challenges</span>
-                    </label>
-                </div>
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; color:var(--dpr-text); margin:0;">
+                    <input type="checkbox" name="has_blockers" value="1" <?= $filter_blockers === 1 ? 'checked' : '' ?> style="width:15px; height:15px; accent-color:var(--dpr-brand);">
+                    <span>Only include reports with roadblocks</span>
+                </label>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn-dpr btn-dpr-secondary" onclick="closeExportModal()">Cancel</button>
-                <button type="submit" class="btn-dpr btn-dpr-primary" onclick="window.setTimeout(closeExportModal, 500)">
-                    <i class="fas fa-download"></i> Download Export
+
+            <div class="dpr-modal-foot">
+                <button type="button" class="dpr-btn dpr-btn-ghost" onclick="closeExportModal()">Cancel</button>
+                <button type="submit" class="dpr-btn dpr-btn-primary" onclick="window.setTimeout(closeExportModal, 400)">
+                    <i class="fas fa-download"></i> Download
                 </button>
             </div>
         </form>
@@ -2405,37 +2000,50 @@ button.btn-dpr-secondary:hover {
 <!-- Toast Container -->
 <div id="toastContainer" style="position:fixed;bottom:24px;right:24px;z-index:99999;display:flex;flex-direction:column;gap:8px;"></div>
 
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- JAVASCRIPT LOGIC                                                            -->
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
 <script>
-const existingTodayReport = <?= json_encode($today_report) ?>;
+const existingTodayReport = <?= json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG) ?>;
+const ratingLabels = { 1: 'Blocked', 2: 'Low', 3: 'Normal', 4: 'High', 5: 'Peak' };
 let activeModalData = null;
 
-// Preset Date Filter Helpers
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// ── Filters & Presets ────────────────────────────────────────────────────────
+function toggleFiltersDrawer() {
+    document.getElementById('filtersDrawer').classList.toggle('is-open');
+}
+
 function setPreset(preset) {
     const today = new Date();
-    const formatDate = (d) => d.toISOString().split('T')[0];
+    const fmt = (d) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    };
+
+    document.getElementById('inputPreset').value = preset;
 
     if (preset === 'today') {
-        document.getElementById('inputStartDate').value = formatDate(today);
-        document.getElementById('inputEndDate').value = formatDate(today);
-    } else if (preset === 'yesterday') {
-        const y = new Date(today);
-        y.setDate(y.getDate() - 1);
-        document.getElementById('inputStartDate').value = formatDate(y);
-        document.getElementById('inputEndDate').value = formatDate(y);
+        document.getElementById('inputStartDate').value = fmt(today);
+        document.getElementById('inputEndDate').value = fmt(today);
     } else if (preset === 'week') {
         const d = new Date(today);
         const day = d.getDay();
-        const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
+        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
         const monday = new Date(d.setDate(diff));
-        document.getElementById('inputStartDate').value = formatDate(monday);
-        document.getElementById('inputEndDate').value = formatDate(today);
+        document.getElementById('inputStartDate').value = fmt(monday);
+        document.getElementById('inputEndDate').value = fmt(today);
     } else if (preset === 'month') {
         const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-        document.getElementById('inputStartDate').value = formatDate(firstDay);
-        document.getElementById('inputEndDate').value = formatDate(today);
+        document.getElementById('inputStartDate').value = fmt(firstDay);
+        document.getElementById('inputEndDate').value = fmt(today);
     } else {
         document.getElementById('inputStartDate').value = '';
         document.getElementById('inputEndDate').value = '';
@@ -2443,73 +2051,91 @@ function setPreset(preset) {
     document.getElementById('filterForm').submit();
 }
 
-// ── Rating & Severity Pill Setters ───────────────────────────────────────────
+// ── Push Reminder (Managers) ─────────────────────────────────────────────────
+async function sendDprPushReminder() {
+    const btn = document.getElementById('dprPushRemindBtn');
+    if (!btn || btn.disabled) return;
+    const ok = window.showConfirmDialog
+        ? await showConfirmDialog({
+            title: 'Send DPR Reminder',
+            message: 'Send a push notification to team members who have not submitted today\'s DPR yet?',
+            confirmText: 'Send Reminder'
+        })
+        : confirm('Send DPR push reminder to pending staff?');
+    if (!ok) return;
+
+    btn.disabled = true;
+    try {
+        const res = await fetch('push_api.php?action=send_dpr_reminder', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const data = await res.json();
+        showToast(data.message || (data.ok ? 'Reminder sent.' : 'Could not send reminder.'), data.ok ? 'success' : 'error');
+    } catch (e) {
+        showToast('Network error while sending reminders.', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+// ── Form Control Helpers ─────────────────────────────────────────────────────
+function syncHourPills(val) {
+    const num = parseFloat(val);
+    document.querySelectorAll('.dpr-hour-pill').forEach(btn => {
+        btn.classList.toggle('active', parseFloat(btn.dataset.hrs) === num);
+    });
+}
+
 function setHours(hrs) {
     document.getElementById('f_hours_worked').value = parseFloat(hrs).toFixed(1);
-    document.querySelectorAll('.hour-pill-btn').forEach(btn => btn.classList.remove('active'));
-    if (hrs === 8.0) {
-        const b = document.getElementById('btnHour8');
-        if (b) b.classList.add('active');
-    }
+    syncHourPills(hrs);
 }
 
 function setRating(val) {
     document.getElementById('f_productivity_rating').value = val;
+    const hint = document.getElementById('ratingHint');
+    if (hint) hint.textContent = ratingLabels[val] || '';
     for (let i = 1; i <= 5; i++) {
         const el = document.getElementById(`rate-${i}`);
-        if (el) {
-            if (i === val) el.classList.add('active');
-            else el.classList.remove('active');
-        }
+        if (el) el.classList.toggle('active-rate', i === val);
     }
 }
 
-function setSeverity(val) {
+function setSeverity(val, forceOpenPanel = false) {
     document.getElementById('f_blocker_severity').value = val;
-    const sNone = document.getElementById('sev-none');
-    const sMinor = document.getElementById('sev-minor');
-    const sCrit = document.getElementById('sev-critical');
+    document.getElementById('sev-none').className     = 'dpr-choice' + (val === 'none' ? ' active-none' : '');
+    document.getElementById('sev-minor').className    = 'dpr-choice' + (val === 'minor' ? ' active-minor' : '');
+    document.getElementById('sev-critical').className = 'dpr-choice' + (val === 'critical' ? ' active-critical' : '');
 
-    sNone.className = 'severity-pill-opt' + (val === 'none' ? ' active-none' : '');
-    sMinor.className = 'severity-pill-opt' + (val === 'minor' ? ' active-minor' : '');
-    sCrit.className = 'severity-pill-opt' + (val === 'critical' ? ' active-critical' : '');
+    const panel = document.getElementById('blockerDetailsPanel');
+    const shouldOpen = forceOpenPanel || val === 'minor' || val === 'critical';
+    panel.classList.toggle('is-open', shouldOpen);
 }
 
-// ── Date Formatter Helper ────────────────────────────────────────────────────
+function setExtrasOpen(isOpen) {
+    const panel = document.getElementById('extrasPanel');
+    const icon  = document.getElementById('toggleExtrasIcon');
+    panel.classList.toggle('is-open', isOpen);
+    icon.className = isOpen ? 'fas fa-minus' : 'fas fa-plus';
+}
+
+function toggleExtrasPanel() {
+    const panel = document.getElementById('extrasPanel');
+    setExtrasOpen(!panel.classList.contains('is-open'));
+}
+
 function formatReadableDate(dateStr) {
     if (!dateStr) return '';
     const parts = dateStr.split('-');
     if (parts.length !== 3) return dateStr;
     const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    return d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    return d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-// ── View Modal ───────────────────────────────────────────────────────────────
-function openViewModal(btn) {
-    activeModalData = {
-        id: btn.dataset.id,
-        name: btn.dataset.name,
-        role: btn.dataset.role,
-        email: btn.dataset.email,
-        date: btn.dataset.date,
-        rawdate: btn.dataset.rawdate,
-        created: btn.dataset.created,
-        hours: btn.dataset.hours,
-        project: btn.dataset.project,
-        projectid: btn.dataset.projectid,
-        rating: btn.dataset.rating,
-        severity: btn.dataset.severity,
-        tasks: btn.dataset.tasks,
-        inprogress: btn.dataset.inprogress,
-        challenges: btn.dataset.challenges,
-        waiting: btn.dataset.waiting,
-        links: btn.dataset.links,
-        plan: btn.dataset.plan
-    };
-
-    renderActiveViewModal();
-}
-
+// ── View Dossier Modal ───────────────────────────────────────────────────────
 function openViewModalFromObj(row) {
     activeModalData = {
         id: row.id,
@@ -2520,9 +2146,8 @@ function openViewModalFromObj(row) {
         rawdate: row.report_date,
         created: row.created_at,
         hours: parseFloat(row.hours_worked || 8).toFixed(1),
-        project: row.project_name || 'General / Internal Work',
-        projectid: row.project_id || '',
-        rating: parseInt(row.productivity_rating || 5),
+        project: row.project_name || 'General / Internal',
+        rating: parseInt(row.productivity_rating || 5, 10),
         severity: row.blocker_severity || 'none',
         tasks: row.tasks_completed || '',
         inprogress: row.tasks_in_progress || '',
@@ -2531,88 +2156,80 @@ function openViewModalFromObj(row) {
         links: row.deliverable_links || '',
         plan: row.plan_tomorrow || ''
     };
-
     renderActiveViewModal();
 }
 
 function renderActiveViewModal() {
     if (!activeModalData) return;
 
-    document.getElementById('viewModalTitle').textContent = `Daily Progress Report — ${activeModalData.name} (${activeModalData.date})`;
+    document.getElementById('viewModalTitle').textContent = activeModalData.name;
+    document.getElementById('viewModalDate').textContent = activeModalData.date;
     document.getElementById('viewModalAvatar').textContent = activeModalData.name.charAt(0).toUpperCase();
     document.getElementById('viewModalUser').textContent = activeModalData.name;
-    document.getElementById('viewModalRole').textContent = `${activeModalData.role} • ${activeModalData.email || 'Graphicafix Team'}`;
-    document.getElementById('viewModalDate').textContent = activeModalData.date;
-    document.getElementById('viewModalCreated').textContent = `Logged: ${activeModalData.created}`;
-    
-    // Highlights Bar
-    document.getElementById('viewHours').textContent = `${activeModalData.hours}h Logged`;
-    document.getElementById('viewProject').textContent = activeModalData.project || 'General / Internal Work';
-    document.getElementById('viewProject').title = activeModalData.project || 'General / Internal Work';
-    document.getElementById('viewRating').textContent = `★ ${activeModalData.rating} / 5.0`;
+    document.getElementById('viewModalRole').textContent = activeModalData.email
+        ? `${activeModalData.role} · ${activeModalData.email}`
+        : activeModalData.role;
+    document.getElementById('viewModalCreated').textContent = `Logged ${activeModalData.created}`;
+
+    document.getElementById('viewHours').textContent = `${activeModalData.hours}h`;
+    document.getElementById('viewProject').textContent = activeModalData.project;
+    document.getElementById('viewRating').textContent = `${activeModalData.rating}/5`;
 
     const statusBox = document.getElementById('viewStatusBox');
-    const sevLabel = document.getElementById('viewSeverity');
+    const sevLabel  = document.getElementById('viewSeverity');
     if (activeModalData.severity === 'critical') {
         statusBox.style.background = '#fef2f2';
         statusBox.style.borderColor = '#fecaca';
-        sevLabel.style.color = '#dc2626';
-        sevLabel.textContent = 'Critical Block';
-    } else if (activeModalData.severity === 'minor' || (activeModalData.challenges && activeModalData.challenges.trim() !== '')) {
+        sevLabel.style.color = '#b91c1c';
+        sevLabel.textContent = 'Critical blocker';
+    } else if (activeModalData.severity === 'minor' || activeModalData.challenges.trim() !== '') {
         statusBox.style.background = '#fffbeb';
         statusBox.style.borderColor = '#fde68a';
         sevLabel.style.color = '#b45309';
-        sevLabel.textContent = 'Minor Delay';
+        sevLabel.textContent = 'Minor delay';
     } else {
         statusBox.style.background = '#f0fdf4';
         statusBox.style.borderColor = '#bbf7d0';
-        sevLabel.style.color = '#166534';
-        sevLabel.textContent = 'On Track';
+        sevLabel.style.color = '#047857';
+        sevLabel.textContent = 'On track';
     }
 
-    // Tasks Completed
     document.getElementById('viewTasks').textContent = activeModalData.tasks;
 
-    // In-Progress Tasks
     const wipWrap = document.getElementById('viewInProgressWrap');
-    if (activeModalData.inprogress && activeModalData.inprogress.trim() !== '') {
+    if (activeModalData.inprogress.trim() !== '') {
         wipWrap.style.display = 'block';
         document.getElementById('viewInProgress').textContent = activeModalData.inprogress;
     } else {
         wipWrap.style.display = 'none';
     }
 
-    // Challenges & Waiting On
-    const chWrap = document.getElementById('viewChallengesWrap');
-    if (activeModalData.challenges && activeModalData.challenges.trim() !== '') {
+    const chWrap   = document.getElementById('viewChallengesWrap');
+    const waitWrap = document.getElementById('viewWaitingWrap');
+    const hasCh    = activeModalData.challenges.trim() !== '';
+    const hasWait  = activeModalData.waiting.trim() !== '';
+    if (hasCh || hasWait) {
         chWrap.style.display = 'block';
-        document.getElementById('viewChallenges').textContent = activeModalData.challenges;
+        document.getElementById('viewChallenges').textContent = hasCh ? activeModalData.challenges : 'No details provided.';
+        waitWrap.style.display = hasWait ? 'block' : 'none';
+        document.getElementById('viewWaiting').textContent = activeModalData.waiting;
     } else {
         chWrap.style.display = 'none';
     }
 
-    const waitWrap = document.getElementById('viewWaitingWrap');
-    if (activeModalData.waiting && activeModalData.waiting.trim() !== '') {
-        waitWrap.style.display = 'block';
-        document.getElementById('viewWaiting').textContent = activeModalData.waiting;
-    } else {
-        waitWrap.style.display = 'none';
-    }
-
-    // Deliverables / Links
     const linksWrap = document.getElementById('viewLinksWrap');
-    if (activeModalData.links && activeModalData.links.trim() !== '') {
+    if (activeModalData.links.trim() !== '') {
         linksWrap.style.display = 'block';
-        const urlRegex = /(https?:\/\/[^\s]+)/g;
-        const linkedText = activeModalData.links.replace(urlRegex, function(url) {
-            return `<a href="${url}" target="_blank" style="color:#6d28d9; text-decoration:underline; font-weight:700;"><i class="fas fa-external-link-alt"></i> ${url}</a>`;
-        });
-        document.getElementById('viewLinks').innerHTML = linkedText;
+        const safeText = escapeHtml(activeModalData.links);
+        const urlRegex = /(https?:\/\/[^\s<]+)/g;
+        document.getElementById('viewLinks').innerHTML = safeText.replace(
+            urlRegex,
+            (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#024442; text-decoration:underline; font-weight:600;">${url}</a>`
+        );
     } else {
         linksWrap.style.display = 'none';
     }
 
-    // Plan Tomorrow
     document.getElementById('viewPlan').textContent = activeModalData.plan;
     document.getElementById('btnDownloadSinglePdf').href = `dpr_export.php?format=pdf&id=${activeModalData.id}&preview=1`;
 
@@ -2627,36 +2244,36 @@ function closeViewModal() {
 
 function copyCurrentStandup() {
     if (!activeModalData) return;
-    let text = `📋 *Daily Progress Report — ${activeModalData.name}*\n` +
-        `📅 *Report Date:* ${activeModalData.date}\n` +
-        `📁 *Project Engagement:* ${activeModalData.project || 'General / Internal Work'}\n` +
-        `⏱ *Hours Logged:* ${activeModalData.hours}h | ⭐ *Productivity Score:* ${activeModalData.rating}/5.0\n\n` +
-        `✅ *1. Key Accomplishments & Deliverables:*\n${activeModalData.tasks}\n\n`;
+    let text = `*Daily Progress Report — ${activeModalData.name}*\n` +
+        `Date: ${activeModalData.date}\n` +
+        `Project: ${activeModalData.project}\n` +
+        `Hours: ${activeModalData.hours}h | Productivity: ${activeModalData.rating}/5\n\n` +
+        `*Accomplishments:*\n${activeModalData.tasks}\n\n`;
 
-    if (activeModalData.inprogress && activeModalData.inprogress.trim() !== '') {
-        text += `⏳ *2. Work In Progress / Continuing:*\n${activeModalData.inprogress}\n\n`;
+    if (activeModalData.inprogress.trim() !== '') {
+        text += `*In Progress:*\n${activeModalData.inprogress}\n\n`;
     }
 
-    if (activeModalData.challenges && activeModalData.challenges.trim() !== '') {
-        text += `⚠️ *3. Roadblocks & Dependency Log [${activeModalData.severity.toUpperCase()}]:*\n${activeModalData.challenges}\n`;
-        if (activeModalData.waiting && activeModalData.waiting.trim() !== '') {
-            text += `✋ *Waiting On:* ${activeModalData.waiting}\n`;
+    if (activeModalData.challenges.trim() !== '' || activeModalData.waiting.trim() !== '') {
+        text += `*Roadblocks [${activeModalData.severity.toUpperCase()}]:*\n${activeModalData.challenges || 'None noted'}\n`;
+        if (activeModalData.waiting.trim() !== '') {
+            text += `Waiting on: ${activeModalData.waiting}\n`;
         }
         text += '\n';
     } else {
-        text += `🟢 *3. Roadblocks:* None (Operating Smoothly on Schedule)\n\n`;
+        text += `*Roadblocks:* None\n\n`;
     }
 
-    if (activeModalData.links && activeModalData.links.trim() !== '') {
-        text += `🔗 *4. Deliverables & Proof Links:*\n${activeModalData.links}\n\n`;
+    if (activeModalData.links.trim() !== '') {
+        text += `*Links:*\n${activeModalData.links}\n\n`;
     }
 
-    text += `🎯 *5. Tomorrow's Action Plan:*\n${activeModalData.plan}`;
+    text += `*Tomorrow's Plan:*\n${activeModalData.plan}`;
 
     navigator.clipboard.writeText(text).then(() => {
-        showToast('Standup summary copied to clipboard!');
+        showToast('Standup summary copied to clipboard.');
     }).catch(() => {
-        showToast('Unable to copy text to clipboard', 'error');
+        showToast('Unable to copy to clipboard.', 'error');
     });
 }
 
@@ -2664,52 +2281,47 @@ function copyCurrentStandup() {
 function openDprModal(isEdit = false, customData = null) {
     const modal = document.getElementById('dprModal');
     document.getElementById('dprForm').reset();
-    
-    const todayStr = '<?= date('Y-m-d') ?>';
-    const todayHuman = '<?= date('l, F j, Y') ?>';
-    const dataToUse = customData || (isEdit ? existingTodayReport : null);
+
+    const todayStr   = '<?= date('Y-m-d') ?>';
+    const todayHuman = '<?= date('D, M j, Y') ?>';
+    const dataToUse  = customData || (isEdit ? existingTodayReport : null);
 
     if (dataToUse) {
         const reportDate = dataToUse.report_date || todayStr;
-        const isToday = (reportDate === todayStr);
+        const isToday    = (reportDate === todayStr);
         document.getElementById('f_report_date').value = reportDate;
         document.getElementById('modalHumanDate').textContent = formatReadableDate(reportDate);
-        document.getElementById('modalTitle').textContent = isToday ? "Edit Today's Daily Progress Report" : `Edit Daily Progress Report (${formatReadableDate(reportDate)})`;
-        document.getElementById('dprBtnText').innerHTML = isToday ? '<i class="fas fa-save"></i> Save & Update Today\'s Report' : `<i class="fas fa-save"></i> Save Report for ${reportDate}`;
-        
-        const tag = document.getElementById('modalLockedTag');
-        if (tag) tag.innerHTML = isToday ? '<i class="fas fa-edit"></i> Editing Today\'s Report' : `<i class="fas fa-edit"></i> Editing Report`;
+        document.getElementById('modalTitle').textContent = isToday ? "Edit Today's Report" : 'Edit Report';
+        document.getElementById('dprBtnText').textContent = 'Save Changes';
 
         setHours(dataToUse.hours_worked || 8.0);
         document.getElementById('f_project_id').value = dataToUse.project_id || '';
-        setRating(parseInt(dataToUse.productivity_rating || 5));
-        setSeverity(dataToUse.blocker_severity || (dataToUse.challenges ? 'minor' : 'none'));
+        setRating(parseInt(dataToUse.productivity_rating || 5, 10));
 
-        document.getElementById('f_tasks').value = dataToUse.tasks_completed || '';
+        const hasBlockerText = Boolean((dataToUse.challenges && dataToUse.challenges.trim()) || (dataToUse.waiting_on && dataToUse.waiting_on.trim()));
+        const sev = dataToUse.blocker_severity || (hasBlockerText ? 'minor' : 'none');
+        setSeverity(sev, hasBlockerText);
+
+        document.getElementById('f_tasks').value      = dataToUse.tasks_completed || '';
         document.getElementById('f_inprogress').value = dataToUse.tasks_in_progress || '';
         document.getElementById('f_challenges').value = dataToUse.challenges || '';
         document.getElementById('f_waiting_on').value = dataToUse.waiting_on || '';
-        document.getElementById('f_links').value = dataToUse.deliverable_links || '';
-        document.getElementById('f_plan').value = dataToUse.plan_tomorrow || '';
+        document.getElementById('f_links').value      = dataToUse.deliverable_links || '';
+        document.getElementById('f_plan').value       = dataToUse.plan_tomorrow || '';
+
+        const hasExtras = Boolean((dataToUse.tasks_in_progress && dataToUse.tasks_in_progress.trim()) || (dataToUse.deliverable_links && dataToUse.deliverable_links.trim()));
+        setExtrasOpen(hasExtras);
     } else {
         document.getElementById('f_report_date').value = todayStr;
         document.getElementById('modalHumanDate').textContent = todayHuman;
-        document.getElementById('modalTitle').textContent = "Submit Today's Daily Progress Report";
-        document.getElementById('dprBtnText').innerHTML = '<i class="fas fa-paper-plane"></i> Submit Today\'s Report';
-        
-        const tag = document.getElementById('modalLockedTag');
-        if (tag) tag.innerHTML = '<i class="fas fa-lock"></i> Today Only';
+        document.getElementById('modalTitle').textContent = "Submit Today's Report";
+        document.getElementById('dprBtnText').textContent = 'Submit Report';
 
         setHours(8.0);
         setRating(5);
-        setSeverity('none');
+        setSeverity('none', false);
+        setExtrasOpen(false);
         document.getElementById('f_project_id').value = '';
-        document.getElementById('f_tasks').value = '';
-        document.getElementById('f_inprogress').value = '';
-        document.getElementById('f_challenges').value = '';
-        document.getElementById('f_waiting_on').value = '';
-        document.getElementById('f_links').value = '';
-        document.getElementById('f_plan').value = '';
     }
 
     modal.classList.add('active');
@@ -2734,12 +2346,12 @@ function addBullet(textareaId) {
 
 document.getElementById('dprForm').addEventListener('submit', function(e) {
     e.preventDefault();
-    const btn = document.getElementById('dprSubmitBtn');
-    const txt = document.getElementById('dprBtnText');
-    const orig = txt.innerHTML;
+    const btn  = document.getElementById('dprSubmitBtn');
+    const txt  = document.getElementById('dprBtnText');
+    const orig = txt.textContent;
 
     btn.disabled = true;
-    txt.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving Report...';
+    txt.textContent = 'Saving...';
 
     const payload = new URLSearchParams();
     payload.append('action', 'save_dpr');
@@ -2764,26 +2376,32 @@ document.getElementById('dprForm').addEventListener('submit', function(e) {
     .then(data => {
         if (data.success) {
             closeDprModal();
-            showToast(data.message || 'Daily Progress Report saved successfully!');
-            setTimeout(() => location.reload(), 700);
+            showToast(data.message || 'Report saved successfully.');
+            setTimeout(() => location.reload(), 650);
         } else {
-            showToast(data.message || 'Error saving report', 'error');
+            showToast(data.message || 'Error saving report.', 'error');
             btn.disabled = false;
-            txt.innerHTML = orig;
+            txt.textContent = orig;
         }
     })
     .catch(() => {
-        showToast('Server error while saving report', 'error');
+        showToast('Server error while saving report.', 'error');
         btn.disabled = false;
-        txt.innerHTML = orig;
+        txt.textContent = orig;
     });
 });
 
 // ── Delete Report ────────────────────────────────────────────────────────────
-function deleteReport(id, dateStr) {
-    if (!confirm(`Are you sure you want to delete the daily progress report for ${dateStr}? This action cannot be undone.`)) {
-        return;
-    }
+async function deleteReport(id, dateStr) {
+    const ok = window.showConfirmDialog
+        ? await showConfirmDialog({
+            title: 'Delete Progress Report',
+            message: `Delete the report for <strong>${escapeHtml(dateStr)}</strong>? This cannot be undone.`,
+            confirmText: 'Delete',
+            confirmClass: 'btn-danger'
+        })
+        : confirm(`Delete the daily progress report for ${dateStr}?`);
+    if (!ok) return;
 
     const payload = new URLSearchParams();
     payload.append('action', 'delete_dpr');
@@ -2797,21 +2415,21 @@ function deleteReport(id, dateStr) {
     .then(r => r.json())
     .then(data => {
         if (data.success) {
-            showToast(data.message || 'Report deleted successfully');
+            showToast(data.message || 'Report deleted.');
             const row = document.getElementById(`dpr-row-${id}`);
             if (row) {
                 row.style.opacity = '0';
-                row.style.transition = 'opacity 0.3s';
-                setTimeout(() => { row.remove(); location.reload(); }, 300);
+                row.style.transition = 'opacity 0.25s';
+                setTimeout(() => { row.remove(); location.reload(); }, 250);
             } else {
                 location.reload();
             }
         } else {
-            showToast(data.message || 'Error deleting report', 'error');
+            showToast(data.message || 'Error deleting report.', 'error');
         }
     })
     .catch(() => {
-        showToast('Server error while deleting report', 'error');
+        showToast('Server error while deleting report.', 'error');
     });
 }
 
@@ -2827,33 +2445,26 @@ function closeExportModal() {
 }
 
 function toggleFormatStyle(radio) {
-    const csvOpt = document.getElementById('labelFormatCsv');
-    const pdfOpt = document.getElementById('labelFormatPdf');
-    if (radio.value === 'csv') {
-        csvOpt.classList.add('active');
-        pdfOpt.classList.remove('active');
-    } else {
-        pdfOpt.classList.add('active');
-        csvOpt.classList.remove('active');
-    }
+    document.getElementById('labelFormatCsv').classList.toggle('active', radio.value === 'csv');
+    document.getElementById('labelFormatPdf').classList.toggle('active', radio.value === 'pdf');
 }
 
-// ── Toast Notification Helper ────────────────────────────────────────────────
+// ── Toast Notification ───────────────────────────────────────────────────────
 function showToast(msg, type = 'success') {
     const t = document.createElement('div');
-    const icon = type === 'success' ? 'fa-check-circle' : 'fa-times-circle';
+    const icon  = type === 'success' ? 'fa-check-circle' : 'fa-times-circle';
     const color = type === 'success' ? '#10b981' : '#ef4444';
-    t.style.cssText = `background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 18px;display:flex;align-items:center;gap:10px;box-shadow:0 10px 25px -5px rgba(0,0,0,.1);font-size:13.5px;min-width:260px;border-left:4px solid ${color};animation:modalSlideUp .2s ease;`;
-    t.innerHTML = `<span style="font-weight:700;color:${color}"><i class="fas ${icon}"></i></span><span style="font-weight:700;color:#0f172a;">${msg}</span>`;
+    t.style.cssText = `background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:11px 16px;display:flex;align-items:center;gap:9px;box-shadow:0 10px 25px -5px rgba(0,0,0,.1);font-size:13px;min-width:240px;border-left:3px solid ${color};animation:dprFadeUp .18s ease;`;
+    t.innerHTML = `<i class="fas ${icon}" style="color:${color};"></i><span style="font-weight:600;color:#0f172a;">${escapeHtml(msg)}</span>`;
     document.getElementById('toastContainer').appendChild(t);
     setTimeout(() => {
         t.style.opacity = '0';
-        t.style.transition = 'opacity .3s';
-        setTimeout(() => t.remove(), 300);
-    }, 3200);
+        t.style.transition = 'opacity .25s';
+        setTimeout(() => t.remove(), 250);
+    }, 3000);
 }
 
-// Global Keyboard ESC handler for modals
+// Global ESC handler
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         closeViewModal();
