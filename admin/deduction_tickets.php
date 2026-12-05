@@ -11,8 +11,9 @@ require_once __DIR__ . '/../core/attendance_helper.php';
 
 ensure_attendance_schema($conn);
 
-$is_hr_admin = ($is_super_admin || $is_admin_officer || $role === 'hrm' || $role === 'manager');
-$filter_status = $_GET['status'] ?? '';
+$is_hr_admin = gfx_can_manage_payroll($role);
+$allowed_ticket_statuses = ['open', 'under_review', 'approved_waived', 'rejected'];
+$filter_status = in_array($_GET['status'] ?? '', $allowed_ticket_statuses, true) ? $_GET['status'] : '';
 
 $toast_message = '';
 $toast_type    = '';

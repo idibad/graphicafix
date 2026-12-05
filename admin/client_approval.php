@@ -33,11 +33,15 @@ if (!$task) {
     include('dashboard_footer.php'); exit;
 }
 
-// Client ownership validation
+// Client & Admin ownership validation (block unauthorized internal roles like user/sales/hrm/teacher)
 $is_client = ($role === 'client' || $role === 'client_sub');
+if (!$is_client && !$is_admin) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
 if ($is_client) {
     $client_id_user = intval($data['client_id'] ?? 0);
-    if ($client_id_user !== intval($task['client_id'])) {
+    if ($client_id_user !== intval($task['client_id']) || $client_id_user <= 0) {
         echo "<div class='container py-5'><div class='card border-0 shadow-sm text-center p-5'><h2 class='text-danger'>Access Denied</h2><p class='text-muted'>You do not have permission to view this task.</p><a href='javascript:history.back()' class='btn btn-secondary btn-sm align-self-center mt-3'>Go Back</a></div></div>";
         include('dashboard_footer.php'); exit;
     }

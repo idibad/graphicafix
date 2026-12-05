@@ -3,17 +3,33 @@ require_once '../core/config.php';
 header('Content-Type: application/json');
 
 if (empty($_SESSION['user_id'])) {
+    http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'Unauthorized']); exit;
 }
 
 if (!$conn) { echo json_encode(['success' => false, 'message' => 'DB error']); exit; }
 
-$action = $_POST['action'] ?? '';
-$user_role = strtolower($_SESSION['role'] ?? '');
-$is_admin = in_array($user_role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm']);
+$na_uid = (int)$_SESSION['user_id'];
+$na_st = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$na_st->bind_param("i", $na_uid);
+$na_st->execute();
+$na_user = $na_st->get_result()->fetch_assoc();
+$na_st->close();
+if (!$na_user || strtolower(trim($na_user['status'] ?? '')) === 'deactivated' || !gfx_is_internal_staff($na_user['role'] ?? '')) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Forbidden']); exit;
+}
 
-if (in_array($action, ['add', 'edit', 'delete']) && !$is_admin) {
-    echo json_encode(['success' => false, 'message' => 'Forbidden: insufficient permissions']); exit;
+$action = $_POST['action'] ?? '';
+$user_role = gfx_normalize_role($na_user['role'] ?? '');
+$is_admin = gfx_can_manage_notices($user_role);
+
+if (in_array($action, ['add', 'edit', 'delete'], true)) {
+    gfx_require_csrf(true);
+    if (!$is_admin) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Forbidden: insufficient permissions']); exit;
+    }
 }
 
 // ── Get single notice ─────────────────────────────────────────────────────────

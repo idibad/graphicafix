@@ -2,28 +2,51 @@
 include 'dashboard_header.php';
 
 // Check permissions
-if (!in_array($role, ['super_admin', 'superadmin'])) {
+if (!gfx_can_manage_invoices($role)) {
     header('location:index.php?error=unauthorized'); exit;
 }
 
-$id = intval($_GET['id'] ?? 0);
+$id = intval($_GET['id'] ?? ($_POST['id'] ?? 0));
 if (!$id) { echo "<script>alert('Invalid invoice.');window.location='manage_invoices.php';</script>"; exit; }
 
-// ── Handle inline actions ─────────────────────────────────────────────────────
-if (isset($_GET['action'])) {
-    match($_GET['action']) {
-        'mark_paid'     => $conn->query("UPDATE invoices SET status='paid', amount_paid=total_amount, amount_due=0, paid_at=NOW(), updated_at=NOW() WHERE id={$id}"),
-        'mark_sent'     => $conn->query("UPDATE invoices SET status='sent', updated_at=NOW() WHERE id={$id}"),
-        'mark_draft'    => $conn->query("UPDATE invoices SET status='draft', updated_at=NOW() WHERE id={$id}"),
-        'cancel'        => $conn->query("UPDATE invoices SET status='cancelled', updated_at=NOW() WHERE id={$id}"),
-        'delete'        => null,
-        default         => null,
-    };
+// ── Handle inline actions (POST + CSRF + Double-Validation ONLY) ─────────────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_action'])) {
+    gfx_require_csrf(false, "invoice_details.php?id={$id}");
+    if (!gfx_can_manage_invoices($role)) {
+        header('location:index.php?error=unauthorized'); exit;
+    }
+    $act     = trim($_POST['finance_action'] ?? '');
+    $confirm = ($_POST['confirm_action'] ?? '') === '1';
 
-    if ($_GET['action'] === 'delete') {
-        $conn->query("DELETE FROM invoices WHERE id={$id}");
-        echo "<script>alert('Invoice deleted.');window.location='manage_invoices.php';</script>";
-        exit;
+    if ($confirm) {
+        $stmt_act = null;
+        switch ($act) {
+            case 'mark_paid':
+                $stmt_act = $conn->prepare("UPDATE invoices SET status='paid', amount_paid=total_amount, amount_due=0, paid_at=NOW(), updated_at=NOW() WHERE id=?");
+                break;
+            case 'mark_sent':
+                $stmt_act = $conn->prepare("UPDATE invoices SET status='sent', updated_at=NOW() WHERE id=?");
+                break;
+            case 'mark_draft':
+                $stmt_act = $conn->prepare("UPDATE invoices SET status='draft', updated_at=NOW() WHERE id=?");
+                break;
+            case 'cancel':
+                $stmt_act = $conn->prepare("UPDATE invoices SET status='cancelled', updated_at=NOW() WHERE id=?");
+                break;
+            case 'delete':
+                $stmt_act = $conn->prepare("DELETE FROM invoices WHERE id=?");
+                break;
+        }
+        if ($stmt_act) {
+            $stmt_act->bind_param("i", $id);
+            $stmt_act->execute();
+            $stmt_act->close();
+            logActivity($conn, 'invoice_' . $act, "Performed action '{$act}' on invoice #{$id}", 'invoice', $id);
+            if ($act === 'delete') {
+                echo "<script>alert('Invoice deleted.');window.location='manage_invoices.php';</script>";
+                exit;
+            }
+        }
     }
 
     header("Location: invoice_details.php?id={$id}");
@@ -111,11 +134,11 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
         <a href="generate_invoice_pdf.php?id=<?= $id ?>&dl=1" class="btn btn-secondary">⬇️ Download PDF</a>
         <a href="edit_invoice.php?id=<?= $id ?>" class="btn btn-secondary"><i class="fas fa-pencil-alt"></i>️ Edit</a>
         <?php if (!in_array($inv['status'], ['paid','cancelled'])): ?>
-        <a href="invoice_details.php?id=<?= $id ?>&action=mark_paid"
+        <button type="button"
            class="btn btn-primary"
-           onclick="return confirm('Mark invoice as paid?')"><i class="fas fa-check-circle"></i> Mark as Paid</a>
+           onclick="submitInvoiceAction('mark_paid', 'Mark this invoice as PAID?')"><i class="fas fa-check-circle"></i> Mark as Paid</button>
         <?php endif; ?>
-        <button class="btn btn-danger" onclick="deleteInvoice(<?= $id ?>, '<?= htmlspecialchars($inv['invoice_number']) ?>')"><i class="fas fa-trash"></i>️ Delete</button>
+        <button type="button" class="btn btn-danger" onclick="deleteInvoice(<?= intval($id) ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>)"><i class="fas fa-trash"></i>️ Delete</button>
     </div>
 </div>
 
@@ -124,7 +147,7 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
 <div class="alert-overdue">
     <i class="fas fa-exclamation-triangle"></i>️ <strong>This invoice is <?= $daysOverdue ?> days overdue.</strong>
     Payment of <?= $cur ?> <?= number_format($inv['amount_due'], 2) ?> was due on <?= date('M d, Y', strtotime($inv['due_date'])) ?>.
-    <a href="invoice_details.php?id=<?= $id ?>&action=mark_paid" onclick="return confirm('Mark as paid?')">Mark as paid →</a>
+    <a href="javascript:void(0)" onclick="submitInvoiceAction('mark_paid', 'Mark this overdue invoice as PAID?')">Mark as paid →</a>
 </div>
 <?php endif; ?>
 
@@ -396,26 +419,26 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
                     <span><i class="fas fa-pencil-alt"></i>️</span> Edit Invoice
                 </a>
                 <?php if ($inv['status'] === 'draft'): ?>
-                <a href="invoice_details.php?id=<?= $id ?>&action=mark_sent"
-                   class="quick-action-btn" onclick="return confirm('Mark as sent?')">
+                <button type="button"
+                   class="quick-action-btn" onclick="submitInvoiceAction('mark_sent', 'Mark this invoice as SENT?')">
                     <span><i class="fas fa-upload"></i></span> Mark as Sent
-                </a>
+                </button>
                 <?php endif; ?>
                 <?php if (!in_array($inv['status'], ['paid','cancelled'])): ?>
-                <a href="invoice_details.php?id=<?= $id ?>&action=mark_paid"
+                <button type="button"
                    class="quick-action-btn quick-action-green"
-                   onclick="return confirm('Mark this invoice as paid?')">
+                   onclick="submitInvoiceAction('mark_paid', 'Mark this invoice as PAID?')">
                     <span><i class="fas fa-check-circle"></i></span> Mark as Paid
-                </a>
+                </button>
                 <?php endif; ?>
                 <?php if (!in_array($inv['status'], ['cancelled'])): ?>
-                <a href="invoice_details.php?id=<?= $id ?>&action=cancel"
+                <button type="button"
                    class="quick-action-btn quick-action-warn"
-                   onclick="return confirm('Cancel this invoice?')">
+                   onclick="submitInvoiceAction('cancel', 'Cancel this invoice?')">
                     <span><i class="fas fa-times-circle"></i></span> Cancel Invoice
-                </a>
+                </button>
                 <?php endif; ?>
-                <button onclick="deleteInvoice(<?= $id ?>, '<?= htmlspecialchars($inv['invoice_number']) ?>')"
+                <button type="button" onclick="deleteInvoice(<?= intval($id) ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>)"
                         class="quick-action-btn quick-action-red">
                     <span><i class="fas fa-trash"></i>️</span> Delete Invoice
                 </button>
@@ -639,10 +662,21 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
 .breakdown-total { font-weight: 800; color: #024442; font-size: 14px; padding-top: 8px; border-top: 2px solid #f0f0f0; border-bottom: 1px solid #f5f5f5; }
 </style>
 
+<form id="invoiceActionForm" method="POST" action="invoice_details.php?id=<?= intval($id) ?>" style="display:none;">
+    <?= gfx_csrf_field() ?>
+    <input type="hidden" name="id" value="<?= intval($id) ?>">
+    <input type="hidden" name="finance_action" id="invActField" value="">
+    <input type="hidden" name="confirm_action" value="1">
+</form>
+
 <script>
+function submitInvoiceAction(action, confirmMsg) {
+    if (!confirm(confirmMsg || 'Confirm this financial action?')) return;
+    document.getElementById('invActField').value = action;
+    document.getElementById('invoiceActionForm').submit();
+}
 function deleteInvoice(id, num) {
-    if (!confirm('Permanently delete invoice ' + num + '?\n\nThis cannot be undone.')) return;
-    window.location = 'invoice_details.php?id=' + id + '&action=delete';
+    submitInvoiceAction('delete', 'Permanently delete invoice ' + num + '?\n\nThis cannot be undone.');
 }
 </script>
 

@@ -40,11 +40,39 @@ $user_stmt->execute();
 $current_user_data = $user_stmt->get_result()->fetch_assoc();
 $user_stmt->close();
 
-$user_id = $current_user_data['user_id'];
-$role = strtolower($current_user_data['role']);
+$user_id = (int)$current_user_data['user_id'];
+$role = gfx_normalize_role($current_user_data['role']);
 $name = $current_user_data['name'];
-$is_super_admin = in_array($role, ['super_admin', 'superadmin']);
-$can_edit = (in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager']));
+$is_super_admin = ($role === 'super_admin');
+$can_edit = gfx_can_manage_projects($role);
+
+// Enforce project_team membership for non-admin/non-PM/non-sales staff (prevents IDOR across projects)
+if (!$can_edit && $role !== 'sales') {
+    $mem_stmt = $conn->prepare("SELECT 1 FROM project_team WHERE project_id = ? AND user_id = ? LIMIT 1");
+    $mem_stmt->bind_param("ii", $project_id, $user_id);
+    $mem_stmt->execute();
+    $is_member = $mem_stmt->get_result()->num_rows > 0;
+    $mem_stmt->close();
+
+    if (!$is_member) {
+        // Also allow if user is assigned to any task in this project
+        $t_mem_stmt = $conn->prepare("SELECT 1 FROM tasks t LEFT JOIN task_assignees ta ON ta.task_id = t.id WHERE t.project_id = ? AND (t.assigned_to = ? OR ta.user_id = ?) LIMIT 1");
+        $t_mem_stmt->bind_param("iii", $project_id, $user_id, $user_id);
+        $t_mem_stmt->execute();
+        $is_member = $t_mem_stmt->get_result()->num_rows > 0;
+        $t_mem_stmt->close();
+    }
+
+    if (!$is_member) {
+        header("Location: manage_projects.php?error=unauthorized");
+        exit;
+    }
+}
+
+// Centralized CSRF gate for all POST mutations on this page
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, "project_details.php?id={$project_id}");
+}
 
 // Active staff for task assignments
 $active_users_stmt = $conn->prepare("
@@ -94,15 +122,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_milestone']) &
 }
 
 if (isset($_GET['action']) && $_GET['action'] === 'delete_milestone' && $can_edit && isset($_GET['milestone_id'])) {
+    gfx_require_csrf(false, "project_details.php?id={$project_id}&tab=deliverables", true);
     $m_id = intval($_GET['milestone_id']);
-    $conn->query("DELETE FROM project_milestones WHERE id = {$m_id} AND project_id = {$project_id}");
+    $st_dm = $conn->prepare("DELETE FROM project_milestones WHERE id = ? AND project_id = ?");
+    $st_dm->bind_param("ii", $m_id, $project_id);
+    $st_dm->execute();
+    $st_dm->close();
     echo "<script>alert('Milestone deleted.'); window.location='project_details.php?id={$project_id}&tab=deliverables';</script>";
     exit;
 }
 
 if (isset($_POST['update_milestone_status']) && $can_edit) {
     $m_id = intval($_POST['milestone_id']);
-    $m_status = $_POST['status'] ?? 'pending';
+    $m_status = in_array($_POST['status'] ?? '', ['pending', 'in_progress', 'completed'], true) ? $_POST['status'] : 'pending';
     $stmt_ms = $conn->prepare("UPDATE project_milestones SET status = ? WHERE id = ? AND project_id = ?");
     $stmt_ms->bind_param("sii", $m_status, $m_id, $project_id);
     $stmt_ms->execute();
@@ -117,15 +149,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_deliverable'])
     $d_title = trim($_POST['deliverable_title'] ?? '');
     $d_specs = trim($_POST['deliverable_specs'] ?? '');
     $d_version = trim($_POST['deliverable_version'] ?? '1.0');
-    $d_preview = trim($_POST['deliverable_preview_url'] ?? '');
+    $d_preview = gfx_safe_url(trim($_POST['deliverable_preview_url'] ?? ''), '');
     $d_file = null;
 
-    if (!empty($_FILES['deliverable_file']['name'])) {
-        $upload_dir = "uploads/projects/" . $project_id . "/deliverables/";
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-        $fname = basename($_FILES['deliverable_file']['name']);
-        $d_file = $upload_dir . time() . "_" . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $fname);
-        move_uploaded_file($_FILES['deliverable_file']['tmp_name'], $d_file);
+    if (!empty($_FILES['deliverable_file']['name']) && ($_FILES['deliverable_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+        $upload_rel = "uploads/projects/" . $project_id . "/deliverables/";
+        $up = gfx_handle_safe_upload(
+            $_FILES['deliverable_file'],
+            ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar', 'psd', 'ai', 'eps', 'fig', 'mp4', 'mov'],
+            50 * 1024 * 1024,
+            __DIR__ . '/' . $upload_rel,
+            'deliv_' . $project_id
+        );
+        if (!$up['ok']) {
+            echo "<script>alert(" . json_encode($up['error']) . "); window.location='project_details.php?id={$project_id}&tab=deliverables';</script>";
+            exit;
+        }
+        $d_file = $upload_rel . $up['filename'];
     }
 
     if (!empty($d_title) && $milestone_id > 0) {
@@ -139,8 +179,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_deliverable'])
 }
 
 if (isset($_GET['action']) && $_GET['action'] === 'submit_deliverable_review' && $can_edit && isset($_GET['deliv_id'])) {
+    gfx_require_csrf(false, "project_details.php?id={$project_id}&tab=deliverables", true);
     $d_id = intval($_GET['deliv_id']);
-    $conn->query("UPDATE project_deliverables SET signoff_status = 'pending_review' WHERE id = {$d_id} AND project_id = {$project_id}");
+    $st_sd = $conn->prepare("UPDATE project_deliverables SET signoff_status = 'pending_review' WHERE id = ? AND project_id = ?");
+    $st_sd->bind_param("ii", $d_id, $project_id);
+    $st_sd->execute();
+    $st_sd->close();
 
     // Notify client
     $sub = "Deliverable Ready for Review: " . $project['project_name'];
@@ -154,8 +198,12 @@ if (isset($_GET['action']) && $_GET['action'] === 'submit_deliverable_review' &&
 }
 
 if (isset($_GET['action']) && $_GET['action'] === 'delete_deliverable' && $can_edit && isset($_GET['deliv_id'])) {
+    gfx_require_csrf(false, "project_details.php?id={$project_id}&tab=deliverables", true);
     $d_id = intval($_GET['deliv_id']);
-    $conn->query("DELETE FROM project_deliverables WHERE id = {$d_id} AND project_id = {$project_id}");
+    $st_dd = $conn->prepare("DELETE FROM project_deliverables WHERE id = ? AND project_id = ?");
+    $st_dd->bind_param("ii", $d_id, $project_id);
+    $st_dd->execute();
+    $st_dd->close();
     echo "<script>alert('Deliverable removed.'); window.location='project_details.php?id={$project_id}&tab=deliverables';</script>";
     exit;
 }
@@ -218,8 +266,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verify_client_request
 }
 
 if (isset($_GET['action']) && $_GET['action'] === 'delete_client_request' && $can_edit && $is_super_admin && isset($_GET['req_id'])) {
+    gfx_require_csrf(false, "project_details.php?id={$project_id}&tab=client-requests", true);
     $req_id = intval($_GET['req_id']);
-    $conn->query("DELETE FROM project_client_requests WHERE id = {$req_id} AND project_id = {$project_id}");
+    $st_dcr = $conn->prepare("DELETE FROM project_client_requests WHERE id = ? AND project_id = ?");
+    $st_dcr->bind_param("ii", $req_id, $project_id);
+    $st_dcr->execute();
+    $st_dcr->close();
     echo "<script>alert('Request removed.'); window.location='project_details.php?id={$project_id}&tab=client-requests';</script>";
     exit;
 }
@@ -321,11 +373,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_project_comment']
     $comment_text = trim($_POST['comment_text'] ?? '');
     if (!empty($comment_text)) {
         $file_path = null;
-        if (!empty($_FILES['comment_file']['name'])) {
-            $upload_dir = "uploads/projects/" . $project_id . "/comments/";
-            if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-            $file_path = $upload_dir . time() . "_" . basename($_FILES['comment_file']['name']);
-            move_uploaded_file($_FILES['comment_file']['tmp_name'], $file_path);
+        if (!empty($_FILES['comment_file']['name']) && ($_FILES['comment_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $upload_rel = "uploads/projects/" . $project_id . "/comments/";
+            $up = gfx_handle_safe_upload(
+                $_FILES['comment_file'],
+                ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar', 'psd', 'ai'],
+                25 * 1024 * 1024,
+                __DIR__ . '/' . $upload_rel,
+                'comm_' . $project_id
+            );
+            if (!$up['ok']) {
+                echo "<script>alert(" . json_encode($up['error']) . "); window.location='project_details.php?id={$project_id}&tab=updates';</script>";
+                exit;
+            }
+            $file_path = $upload_rel . $up['filename'];
 
             $stmt_file = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type, title, uploaded_by) VALUES (?, ?, 'document', ?, ?)");
             $title = "Comment Attachment - " . basename($_FILES['comment_file']['name']);
@@ -941,7 +1002,7 @@ if (!function_exists('getUserInitials')) {
                                 </select>
                             </form>
                             <?php if ($can_edit): ?>
-                                <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=delete_milestone&milestone_id=<?= $m['id'] ?>" onclick="return confirm('Delete this milestone?')" class="text-danger" style="font-size:13px; text-decoration:none;" title="Delete Milestone">
+                                <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=delete_milestone&milestone_id=<?= (int)$m['id'] ?>&_csrf_token=<?= urlencode(gfx_csrf_token()) ?>" onclick="return confirm('Delete this milestone?')" class="text-danger" style="font-size:13px; text-decoration:none;" title="Delete Milestone">
                                     <i class="fas fa-trash-alt"></i>
                                 </a>
                             <?php endif; ?>
@@ -973,8 +1034,8 @@ if (!function_exists('getUserInitials')) {
                                                     <i class="fas fa-file-download"></i> Download File
                                                 </a>
                                             <?php endif; ?>
-                                            <?php if (!empty($del['live_preview_url'])): ?>
-                                                <a href="<?= htmlspecialchars($del['live_preview_url']) ?>" target="_blank" style="color:#2563eb; text-decoration:none; font-weight:600;">
+                                            <?php if (!empty($del['live_preview_url']) && ($safe_prev = gfx_safe_url($del['live_preview_url'], '')) !== ''): ?>
+                                                <a href="<?= htmlspecialchars($safe_prev) ?>" target="_blank" rel="noopener noreferrer" style="color:#2563eb; text-decoration:none; font-weight:600;">
                                                     <i class="fas fa-external-link-alt"></i> Preview Link
                                                 </a>
                                             <?php endif; ?>
@@ -993,11 +1054,11 @@ if (!function_exists('getUserInitials')) {
 
                                         <?php if ($can_edit): ?>
                                             <?php if ($del['signoff_status'] === 'draft' || $del['signoff_status'] === 'revision_requested'): ?>
-                                                <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=submit_deliverable_review&deliv_id=<?= $del['id'] ?>" class="btn btn-sm btn-outline-primary" style="font-size:12px; padding:3px 10px; border-radius:5px;">
+                                                <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=submit_deliverable_review&deliv_id=<?= (int)$del['id'] ?>&_csrf_token=<?= urlencode(gfx_csrf_token()) ?>" class="btn btn-sm btn-outline-primary" style="font-size:12px; padding:3px 10px; border-radius:5px;">
                                                     Submit to Client
                                                 </a>
                                             <?php endif; ?>
-                                            <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=delete_deliverable&deliv_id=<?= $del['id'] ?>" onclick="return confirm('Remove deliverable?')" class="text-muted" title="Delete">
+                                            <a href="project_details.php?id=<?= $project_id ?>&tab=deliverables&action=delete_deliverable&deliv_id=<?= (int)$del['id'] ?>&_csrf_token=<?= urlencode(gfx_csrf_token()) ?>" onclick="return confirm('Remove deliverable?')" class="text-muted" title="Delete">
                                                 <i class="fas fa-trash-alt"></i>
                                             </a>
                                         <?php endif; ?>

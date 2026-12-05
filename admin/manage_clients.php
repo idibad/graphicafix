@@ -11,6 +11,7 @@ $toast_message = '';
 $toast_type    = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'manage_clients.php');
     $action      = $_POST['action']      ?? '';
     $client_id   = intval($_POST['client_id'] ?? 0);
     $client_name = trim($_POST['client_name'] ?? '');

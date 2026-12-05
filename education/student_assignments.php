@@ -4,10 +4,11 @@ include 'dashboard_header.php';
 $user_id = intval($_SESSION['user_id'] ?? 0);
 $safe_email = mysqli_real_escape_string($conn, strtolower(trim($_SESSION['email'] ?? '')));
 
-// Handle assignment submission
+// Handle assignment submission (CSRF + strict file validation)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_assignment'])) {
-    $assign_id = intval($_POST['assignment_id']);
-    $notes = trim($_POST['notes']);
+    if (function_exists('gfx_require_csrf')) gfx_require_csrf(false, 'student_assignments.php');
+    $assign_id = intval($_POST['assignment_id'] ?? 0);
+    $notes = trim($_POST['notes'] ?? '');
     
     $chk_assign = $conn->query("
         SELECT a.id FROM assignments a 
@@ -16,22 +17,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_assignment']))
     ");
     if (!$chk_assign || $chk_assign->num_rows === 0) {
         $error = "Unauthorized: You are not enrolled in the course for this assignment.";
-    } else
-    
-    if (!empty($_FILES['sub_file']['name'])) {
+    } elseif (!empty($_FILES['sub_file']['name'])) {
         $upload_dir = PORTAL_UPLOADS_PATH . 'assignments/' . date('Y_m');
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
-        $file_name = time() . '_' . basename($_FILES['sub_file']['name']);
-        $file_path = 'assignments/' . date('Y_m') . '/' . $file_name;
-        
-        if (move_uploaded_file($_FILES['sub_file']['tmp_name'], $upload_dir . '/' . $file_name)) {
+        $up = gfx_handle_safe_upload(
+            $_FILES['sub_file'],
+            ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'webp', 'zip', 'rar', 'psd', 'ai'],
+            25 * 1024 * 1024,
+            $upload_dir,
+            'sub_' . $user_id
+        );
+        if ($up['ok']) {
+            $file_name = $up['filename'];
+            $file_path = 'assignments/' . date('Y_m') . '/' . $file_name;
             $stmt = $conn->prepare("INSERT INTO assignment_submissions (assignment_id, student_id, file_path, notes, submitted_at) VALUES (?, ?, ?, ?, NOW())");
             $stmt->bind_param("iiss", $assign_id, $user_id, $file_path, $notes);
             $stmt->execute();
             logActivity($conn, 'submit_assignment', "Submitted assignment #$assign_id (File: $file_name)", 'assignment_submission', $assign_id);
             header("Location: student_assignments.php?submitted=1"); exit;
         } else {
-            $error = "File upload failed.";
+            $error = $up['error'];
         }
     } else {
         $error = "Please select a file to submit.";

@@ -20,14 +20,14 @@ require_once __DIR__ . '/../core/attendance_helper.php';
 
 ensure_attendance_schema($conn);
 
-$is_hr_admin = ($is_super_admin || $is_admin_officer || $role === 'hrm' || $role === 'manager');
+$is_hr_admin = gfx_can_manage_payroll($role);
 if (!$is_hr_admin) {
     echo "<div class='container my-5'><div class='alert alert-danger'><i class='fas fa-lock'></i> Access Denied. Only HR and Administrative Officers can view payroll.</div></div>";
     include('dashboard_footer.php');
     exit;
 }
 
-$filter_month = $_GET['month'] ?? date('Y-m');
+$filter_month = gfx_sanitize_month($_GET['month'] ?? date('Y-m'));
 $toast_message = '';
 $toast_type    = '';
 
@@ -39,6 +39,11 @@ if (isset($_SESSION['toast_msg'])) {
 
 // ── Handle POST Actions ───────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, "salaries.php?month={$filter_month}");
+    if (!gfx_can_manage_payroll($role)) {
+        header("Location: index.php?error=unauthorized");
+        exit;
+    }
     $action = $_POST['action'] ?? '';
 
     // ── 1. ADD SALARY TO REGISTER (WITH IN/OUT TIME DEDUCTIONS) ───────────────
@@ -46,16 +51,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user_id          = intval($_POST['user_id'] ?? 0);
         $in_time          = trim($_POST['in_time'] ?? '09:00:00');
         $out_time         = trim($_POST['out_time'] ?? '18:00:00');
-        $base_salary      = floatval($_POST['base_salary'] ?? 0);
-        $allowances       = floatval($_POST['allowances'] ?? 0);
-        $tax              = floatval($_POST['tax'] ?? 0);
-        $advance          = floatval($_POST['advance'] ?? 0);
-        $previous_pending = floatval($_POST['previous_pending'] ?? 0);
-        $payment_status   = $_POST['payment_status'] ?? 'Pending';
+        $base_salary      = max(0, floatval($_POST['base_salary'] ?? 0));
+        $allowances       = max(0, floatval($_POST['allowances'] ?? 0));
+        $tax              = max(0, floatval($_POST['tax'] ?? 0));
+        $advance          = max(0, floatval($_POST['advance'] ?? 0));
+        $previous_pending = max(0, floatval($_POST['previous_pending'] ?? 0));
+        $payment_status   = in_array($_POST['payment_status'] ?? 'Pending', ['Pending', 'Partially Paid', 'Paid'], true) ? $_POST['payment_status'] : 'Pending';
         $department       = trim($_POST['department'] ?? 'General');
         $job_title        = trim($_POST['job_title'] ?? 'Staff');
         $employee_id      = trim($_POST['employee_id'] ?? '');
-        $amount_paid      = floatval($_POST['amount_paid'] ?? 0);
+        $amount_paid      = max(0, floatval($_POST['amount_paid'] ?? 0));
 
         if ($user_id > 0 && $base_salary > 0) {
             $block_reason = '';
@@ -75,7 +80,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Remove previous auto timing deductions for this user & month if incurred on day 1 to avoid bogus penalties
             $date_record = $filter_month . '-01';
-            $conn->query("DELETE FROM salary_deductions WHERE user_id = {$user_id} AND salary_month = '{$filter_month}' AND (deduction_type LIKE 'Late Arrival Penalty%' OR deduction_type LIKE 'Short Hours%' OR deduction_type LIKE 'Half-day%') AND date_incurred = '{$date_record}'");
+            $stmt_clr = $conn->prepare("DELETE FROM salary_deductions WHERE user_id = ? AND salary_month = ? AND (deduction_type LIKE 'Late Arrival Penalty%' OR deduction_type LIKE 'Short Hours%' OR deduction_type LIKE 'Half-day%') AND date_incurred = ?");
+            if ($stmt_clr) {
+                $stmt_clr->bind_param("iss", $user_id, $filter_month, $date_record);
+                $stmt_clr->execute();
+                $stmt_clr->close();
+            }
 
             // Sum all genuine itemized deductions for this user & month (attendance infractions & manual deductions)
             $stmt_ded = $conn->prepare("SELECT IFNULL(SUM(amount), 0) as total_ded FROM salary_deductions WHERE user_id = ? AND salary_month = ? AND status IN ('applied', 'disputed')");
@@ -170,16 +180,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user_id          = intval($_POST['user_id'] ?? 0);
         $in_time          = trim($_POST['in_time'] ?? '09:00:00');
         $out_time         = trim($_POST['out_time'] ?? '18:00:00');
-        $base_salary      = floatval($_POST['base_salary'] ?? 0);
-        $allowances       = floatval($_POST['allowances'] ?? 0);
-        $tax              = floatval($_POST['tax'] ?? 0);
-        $advance          = floatval($_POST['advance'] ?? 0);
-        $previous_pending = floatval($_POST['previous_pending'] ?? 0);
-        $payment_status   = $_POST['payment_status'] ?? 'Pending';
+        $base_salary      = max(0, floatval($_POST['base_salary'] ?? 0));
+        $allowances       = max(0, floatval($_POST['allowances'] ?? 0));
+        $tax              = max(0, floatval($_POST['tax'] ?? 0));
+        $advance          = max(0, floatval($_POST['advance'] ?? 0));
+        $previous_pending = max(0, floatval($_POST['previous_pending'] ?? 0));
+        $payment_status   = in_array($_POST['payment_status'] ?? 'Pending', ['Pending', 'Partially Paid', 'Paid'], true) ? $_POST['payment_status'] : 'Pending';
         $department       = trim($_POST['department'] ?? 'General');
         $job_title        = trim($_POST['job_title'] ?? 'Staff');
         $employee_id      = trim($_POST['employee_id'] ?? '');
-        $amount_paid      = floatval($_POST['amount_paid'] ?? 0);
+        $amount_paid      = max(0, floatval($_POST['amount_paid'] ?? 0));
 
         if ($user_id > 0) {
             $user_meta = getUserAttendanceMeta($conn, $user_id);
@@ -191,7 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Remove previous auto timing deductions for this user & month if incurred on day 1 to avoid bogus penalties
             $date_record = $filter_month . '-01';
-            $conn->query("DELETE FROM salary_deductions WHERE user_id = {$user_id} AND salary_month = '{$filter_month}' AND (deduction_type LIKE 'Late Arrival Penalty%' OR deduction_type LIKE 'Short Hours%' OR deduction_type LIKE 'Half-day%') AND date_incurred = '{$date_record}'");
+            $stmt_clr2 = $conn->prepare("DELETE FROM salary_deductions WHERE user_id = ? AND salary_month = ? AND (deduction_type LIKE 'Late Arrival Penalty%' OR deduction_type LIKE 'Short Hours%' OR deduction_type LIKE 'Half-day%') AND date_incurred = ?");
+            if ($stmt_clr2) {
+                $stmt_clr2->bind_param("iss", $user_id, $filter_month, $date_record);
+                $stmt_clr2->execute();
+                $stmt_clr2->close();
+            }
 
             $stmt_u = $conn->prepare("UPDATE users SET base_salary = ?, allowances = ?, department = ?, job_title = ?, employee_id = ?, in_time = ?, out_time = ? WHERE user_id = ?");
             if ($stmt_u) {

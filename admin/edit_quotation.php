@@ -20,8 +20,8 @@ $user_stmt->execute();
 $role_data = $user_stmt->get_result()->fetch_assoc();
 $role = strtolower($role_data['role'] ?? 'user');
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'hrm', 'user', 'sales'])) {
-    header('location:index.php');
+if (!gfx_can_manage_quotations($role)) {
+    header('location:index.php?error=unauthorized');
     exit;
 }
 
@@ -33,6 +33,7 @@ if (!$id) {
 
 // ── Handle POST ───────────────────────────────────────────────────────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    gfx_require_csrf(false, "edit_quotation.php?id={$id}");
     $client_id       = intval($_POST['client_id']      ?? 0) ?: null;
     $client_name     = trim($_POST['client_name'] ?? '');
 

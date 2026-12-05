@@ -14,14 +14,26 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 $user_id = intval($_SESSION['user_id']);
-$user_res = $conn->query("SELECT role FROM users WHERE user_id = $user_id");
-$user_data = $user_res->fetch_assoc();
-if (!$user_data || !in_array(strtolower($user_data['role']), ['super_admin', 'superadmin'])) {
+$u_st = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$u_st->bind_param("i", $user_id);
+$u_st->execute();
+$user_data = $u_st->get_result()->fetch_assoc();
+$u_st->close();
+if (!$user_data || strtolower(trim($user_data['status'] ?? '')) === 'deactivated' || gfx_normalize_role($user_data['role'] ?? '') !== 'super_admin') {
+    http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Unauthorized: Super Admin access required']);
     exit();
 }
 
-$action = $_GET['action'] ?? '';
+$action = $_REQUEST['action'] ?? '';
+if (in_array($action, ['save', 'delete', 'toggle_status'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'POST method required']);
+        exit();
+    }
+    gfx_require_csrf(true);
+}
 
 try {
     switch ($action) {
@@ -171,8 +183,16 @@ function saveUser($conn) {
     $work_mode = (isset($_POST['work_mode']) && strtolower(trim($_POST['work_mode'])) === 'onsite') ? 'onsite' : 'remote';
     $email = trim($_POST['email'] ?? '');
     $username = trim($_POST['username'] ?? '');
-    $role = trim($_POST['role'] ?? 'User');
-    $status = trim($_POST['status'] ?? 'active');
+    $role = trim($_POST['role'] ?? 'user');
+    $allowed_roles = ['super_admin', 'admin', 'pm', 'manager', 'hrm', 'sales', 'user', 'teacher', 'student', 'client', 'client_sub'];
+    if (!in_array(strtolower($role), $allowed_roles, true)) {
+        echo json_encode(['success' => false, 'message' => 'Invalid role selected']);
+        return;
+    }
+    $status = strtolower(trim($_POST['status'] ?? 'active'));
+    if (!in_array($status, ['active', 'deactivated'], true)) {
+        $status = 'active';
+    }
     $password = trim($_POST['password'] ?? '');
     $client_id = !empty($_POST['client_id']) ? intval($_POST['client_id']) : null;
     

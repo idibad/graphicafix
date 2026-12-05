@@ -1,13 +1,15 @@
 <?php
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm'])) {
+if (!gfx_can_manage_services($role)) {
     header("Location: manage_services.php?error=unauthorized");
     exit;
 }
 
-$package_id = intval($_GET['id'] ?? 0);
-$service_id = intval($_GET['service_id'] ?? 0);
+gfx_require_csrf(false, 'manage_services.php?error=csrf', true);
+
+$package_id = intval($_POST['id'] ?? $_GET['id'] ?? 0);
+$service_id = intval($_POST['service_id'] ?? $_GET['service_id'] ?? 0);
 
 if (!$package_id) {
     echo "<script>alert('Invalid package ID.');window.location='manage_services.php';</script>";

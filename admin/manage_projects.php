@@ -12,8 +12,10 @@ if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sa
     exit;
 }
 
-$is_admin = ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'pm');
-$is_super_admin = in_array($role, ['super_admin', 'superadmin']);
+$is_admin = gfx_can_manage_projects($role);
+$is_super_admin = ($role === 'super_admin');
+$can_create_project = gfx_can_manage_projects($role);
+$see_all_projects = ($is_admin || $role === 'sales');
 
 // ── Projects query with task aggregation ─────────────────────────────────────────
 $task_agg_sql = "
@@ -32,7 +34,7 @@ $task_agg_sql = "
     ) tk ON tk.project_id = p.id
 ";
 
-if ($role === 'user') {
+if (!$see_all_projects) {
     $stmt = $conn->prepare("
         SELECT DISTINCT p.*, c.client_name,
             COALESCE(tk.total_tasks, 0) AS total_tasks,
@@ -68,7 +70,7 @@ if ($role === 'user') {
 $stmt->execute();
 $project_result = $stmt->get_result();
 // ── Stats — scoped by role ────────────────────────────────────────────────────
-if ($role === 'user') {
+if (!$see_all_projects) {
     // Only count projects this user is assigned to
     $stats_stmt = $conn->prepare("
         SELECT
@@ -112,11 +114,12 @@ $due_week  = $stats['due_week']  ?? 0;
                 <h1>Projects</h1>
                 <p>Manage and track all your design projects</p>
             </div>
+            <?php if ($can_create_project): ?>
             <div class="header-actions">
                 <button class="btn-secondary-custom">Export</button>
-                <button class="btn-primary-custom" <?php if(!$can_create_project): ?>disabled<?php endif; ?>>+ New Project</button>
-
+                <button class="btn-primary-custom">+ New Project</button>
             </div>
+            <?php endif; ?>
         </div>
  
        <!-- Stats Cards -->

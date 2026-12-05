@@ -8,6 +8,7 @@ if (!in_array($role, ['super_admin', 'superadmin'])) {
 
 // ── Handle actions ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'project_requests.php');
 
     // Delete
     if (isset($_POST['delete_request'])) {

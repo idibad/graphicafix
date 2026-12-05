@@ -26,13 +26,17 @@ if (!empty($_SESSION['user_id']) && empty($_GET['expired'])) {
 // ==============================================================================
 // 1. LOGIN LOGIC
 // ==============================================================================
-if (isset($_POST['login'])) {
-    $login_input = trim($_POST['login_input']);
-    $password = trim($_POST['password']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
+    $login_input = trim($_POST['login_input'] ?? '');
+    $password = trim($_POST['password'] ?? '');
     $remember_me = !empty($_POST['remember_me']);
 
-    if (strlen($password) < 8) {
-        $error_message = 'Password must be at least 8 characters long.';
+    if (!gfx_verify_csrf(false)) {
+        $error_message = 'Invalid security token. Please refresh and try again.';
+    } elseif (function_exists('gfx_check_rate_limit') && !gfx_check_rate_limit($conn, 'admin_login', 10, 900)) {
+        $error_message = 'Too many login attempts. Please wait 15 minutes and try again.';
+    } elseif (strlen($password) < 8) {
+        $error_message = 'Invalid username, email, or password.';
     } else {
         $search_alias = ($login_input === 'ibad') ? 'ibadshalmany' : $login_input;
         $stmt = $conn->prepare("SELECT user_id, password, username, status FROM users WHERE username = ? OR username = ? OR email = ?");
@@ -54,6 +58,12 @@ if (isset($_POST['login'])) {
                         $is_deactivated_account = true;
                         break;
                     }
+
+                    // Prevent session fixation
+                    session_regenerate_id(true);
+                    // Rotate CSRF token on privilege escalation
+                    unset($_SESSION['_csrf_token'], $_SESSION['csrf_token']);
+                    gfx_csrf_token();
 
                     logLogin($conn, $user_id, 'success');
                     logActivity($conn, 'login_success', "User logged into admin portal", 'user', $user_id, $user_id, $username);
@@ -86,12 +96,12 @@ if (isset($_POST['login'])) {
             } else if (!$found_user && empty($error_message)) {
                 logLogin($conn, NULL, 'failed');
                 logActivity($conn, 'login_failed', "Login failed: Incorrect password for '$login_input'", 'user', null, null, $login_input, 'guest');
-                $error_message = 'Incorrect password. Please try again.';
+                $error_message = 'Invalid username, email, or password.';
             }
         } else {
             logLogin($conn, NULL, 'failed');
             logActivity($conn, 'login_failed', "Login failed: User not found for '$login_input'", 'user', null, null, $login_input, 'guest');
-            $error_message = 'User not found. Please check your username or email.';
+            $error_message = 'Invalid username, email, or password.';
         }
         $stmt->close();
     }
@@ -110,7 +120,11 @@ $conn->query("CREATE TABLE IF NOT EXISTS password_resets (
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
     $reset_email = trim($_POST['reset_email'] ?? '');
     
-    if (filter_var($reset_email, FILTER_VALIDATE_EMAIL)) {
+    if (!gfx_verify_csrf(false)) {
+        $reset_error = 'Invalid security token. Please refresh and try again.';
+    } elseif (function_exists('gfx_check_rate_limit') && !gfx_check_rate_limit($conn, 'admin_password_reset', 5, 900)) {
+        $reset_error = 'Too many password reset requests. Please try again later.';
+    } elseif (filter_var($reset_email, FILTER_VALIDATE_EMAIL)) {
         $stmt = $conn->prepare("SELECT user_id FROM users WHERE email = ? AND (status = 'active' OR status IS NULL)");
         $stmt->bind_param("s", $reset_email);
         $stmt->execute();
@@ -118,13 +132,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
         if ($stmt->get_result()->num_rows > 0) {
             $token = bin2hex(random_bytes(32));
             
-            $conn->query("DELETE FROM password_resets WHERE email = '$reset_email'");
+            $del_pr = $conn->prepare("DELETE FROM password_resets WHERE email = ?");
+            $del_pr->bind_param("s", $reset_email);
+            $del_pr->execute();
+            $del_pr->close();
             
             $insert = $conn->prepare("INSERT INTO password_resets (email, token) VALUES (?, ?)");
             $insert->bind_param("ss", $reset_email, $token);
             $insert->execute();
+            $insert->close();
             
-            $resetLink = "https://graphicafix.com/reset_password.php?token=" . $token;
+            $resetLink = "https://graphicafix.com/reset_password.php?token=" . urlencode($token);
 
             $html_content = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
             <body style='margin:0;padding:0;background:#f4f6f8;font-family:Arial,sans-serif;'>
@@ -144,16 +162,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
             $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
             $headers .= "From: Graphicafix <noreply@graphicafix.com>\r\n";
 
-            if (mail($reset_email, "Reset Your Graphicafix Password", $html_content, $headers)) {
-                // Success message when email exists AND mail sends
-                $reset_success = "A password reset link has been sent to your email address.";
-            } else {
-                $reset_error = "Failed to send email. Please check server mail configuration.";
-            }
-        } else {
-            // Explicit error when email is not found
-            $reset_error = "We could not find an account registered with that email address.";
+            @mail($reset_email, "Reset Your Graphicafix Password", $html_content, $headers);
         }
+        $stmt->close();
+        // Generic response prevents email enumeration
+        $reset_success = "If an active account is registered with that email address, a password reset link has been sent.";
     } else {
         $reset_error = "Please enter a valid email address.";
     }
@@ -299,6 +312,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
                     <h3 style="font-weight: 800; color: #0f172a; margin-bottom: 30px;">Sign In</h3>
                     
                     <form method="POST">
+                        <?= gfx_csrf_field() ?>
                         <label class="label">Username or Email</label>
                         <input type="text" 
                                name="login_input" 
@@ -341,6 +355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
                     <p style="color:#64748b; font-size:14.5px; margin-bottom:25px; line-height:1.6;">Enter your email address and we'll send you a secure link to reset your password.</p>
                     
                     <form method="POST">
+                        <?= gfx_csrf_field() ?>
                         <label class="label">Email Address</label>
                         <input type="email" 
                                name="reset_email" 

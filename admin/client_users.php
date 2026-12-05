@@ -19,7 +19,8 @@ $success = '';
 
 // ── CRUD Actions ─────────────────────────────────────────────────────────────
 // 1. ADD SUB-USER
-if (isset($_POST['add_user'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_user'])) {
+    gfx_require_csrf(false, 'client_users.php');
     $sub_name     = trim($_POST['name'] ?? '');
     $sub_gender   = (strcasecmp(trim($_POST['gender'] ?? 'Male'), 'Female') === 0) ? 'Female' : 'Male';
     $sub_email    = trim($_POST['email'] ?? '');
@@ -64,20 +65,25 @@ if (isset($_POST['add_user'])) {
     }
 }
 
-// 2. DELETE SUB-USER
-if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['uid'])) {
-    $uid = intval($_GET['uid']);
+// 2. DELETE SUB-USER (POST + CSRF + ownership check)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_sub_user' && isset($_POST['uid'])) {
+    gfx_require_csrf(false, 'client_users.php');
+    $uid = intval($_POST['uid']);
     
     // Safety check: ensure target user is a sub-user of the logged-in client
     $stmt_check = $conn->prepare("SELECT user_id FROM users WHERE user_id = ? AND client_id = ? AND role = 'client_sub'");
     $stmt_check->bind_param("ii", $uid, $client_id);
     $stmt_check->execute();
     if ($stmt_check->get_result()->num_rows > 0) {
-        $conn->query("DELETE FROM users WHERE user_id = {$uid}");
+        $stmt_del = $conn->prepare("DELETE FROM users WHERE user_id = ? AND client_id = ? AND role = 'client_sub'");
+        $stmt_del->bind_param("ii", $uid, $client_id);
+        $stmt_del->execute();
+        $stmt_del->close();
         $success = "User deleted successfully!";
     } else {
         $error = "Unauthorized action.";
     }
+    $stmt_check->close();
 }
 
 // Fetch all sub-users for this client
@@ -141,12 +147,14 @@ $sub_users = $stmt_users->get_result();
                                     <td style="padding: 14px 10px;"><?= date('M d, Y', strtotime($usr['created_at'])) ?></td>
                                     <td style="padding: 14px 10px;"><?= $usr['last_login'] ? date('M d, Y H:i', strtotime($usr['last_login'])) : 'Never' ?></td>
                                     <td style="padding: 14px 10px; text-align: center;">
-                                        <a href="client_users.php?action=delete&uid=<?= $usr['user_id'] ?>" 
-                                           class="btn btn-danger btn-sm" 
-                                           style="color:#ef4444; border:1px solid #fee2e2; background:#fef2f2; padding:6px 12px; border-radius:6px; font-weight:700; text-decoration:none;"
-                                           onclick="return confirm('Are you sure you want to remove this user from your company profile?')">
-                                            Delete
-                                        </a>
+                                        <form method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to remove this user from your company profile?');">
+                                            <?= gfx_csrf_field() ?>
+                                            <input type="hidden" name="action" value="delete_sub_user">
+                                            <input type="hidden" name="uid" value="<?= (int)$usr['user_id'] ?>">
+                                            <button type="submit" class="btn btn-danger btn-sm" style="color:#ef4444; border:1px solid #fee2e2; background:#fef2f2; padding:6px 12px; border-radius:6px; font-weight:700; cursor:pointer;">
+                                                Delete
+                                            </button>
+                                        </form>
                                     </td>
                                 </tr>
                             <?php endwhile; ?>

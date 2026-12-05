@@ -9,8 +9,8 @@ require_once __DIR__ . '/../core/attendance_helper.php';
 
 ensure_attendance_schema($conn);
 
-$is_admin = ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'hrm' || $role === 'manager');
-$user_id  = $_SESSION['user_id'] ?? 0;
+$is_admin = gfx_can_manage_payroll($role);
+$user_id  = (int)($_SESSION['user_id'] ?? 0);
 
 // Filter month (validated YYYY-MM)
 $current_month = date('Y-m');
@@ -59,8 +59,9 @@ if (isset($_SESSION['toast_msg'])) {
 
 // ── Actions POST handling ─────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'attendance.php');
     if (!$is_admin) {
-        header("Location: attendance.php");
+        header("Location: attendance.php?error=unauthorized");
         exit;
     }
     

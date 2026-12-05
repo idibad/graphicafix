@@ -222,14 +222,28 @@ function amountToWords($amount, $currencyCode) {
 if (!function_exists('canUserCompleteTask')) {
     function canUserCompleteTask($role) {
         $clean_role = strtolower(trim($role ?? ''));
-        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager']);
+        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('canUserCreateTask')) {
     function canUserCreateTask($role) {
         $clean_role = strtolower(trim($role ?? ''));
-        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager']);
+        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'], true);
+    }
+}
+
+if (!function_exists('canUserEditTask')) {
+    function canUserEditTask($role) {
+        $clean_role = strtolower(trim($role ?? ''));
+        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'], true);
+    }
+}
+
+if (!function_exists('canUserDeleteTask')) {
+    function canUserDeleteTask($role) {
+        $clean_role = strtolower(trim($role ?? ''));
+        return in_array($clean_role, ['super_admin', 'superadmin', 'admin', 'pm'], true);
     }
 }
 ?>

@@ -14,13 +14,43 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-$user_id = $_SESSION['user_id'] ?? 0;
+$user_id = (int)($_SESSION['user_id'] ?? 0);
 if (!$user_id) {
+    http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'Unauthorized. Please log in.']);
     exit;
 }
 
+// Re-verify active status and authoritative role from DB
+$u_stmt = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$u_stmt->bind_param("i", $user_id);
+$u_stmt->execute();
+$u_row = $u_stmt->get_result()->fetch_assoc();
+$u_stmt->close();
+
+if (!$u_row || strtolower(trim($u_row['status'] ?? '')) === 'deactivated') {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Account inactive or not found.']);
+    exit;
+}
+
+$role = gfx_normalize_role($u_row['role'] ?? '');
+if (!gfx_is_internal_staff($role)) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Attendance endpoints are restricted to internal staff.']);
+    exit;
+}
+
 $action = $_REQUEST['action'] ?? '';
+$mutating_actions = ['check_in', 'check_out', 'heartbeat', 'raise_ticket', 'review_ticket'];
+if (in_array($action, $mutating_actions, true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'POST method required.']);
+        exit;
+    }
+    gfx_require_csrf(true);
+}
 
 try {
     switch ($action) {
@@ -103,29 +133,29 @@ try {
                 }
             }
 
-            // Handle file upload if provided
+            // Handle file upload if provided (strictly validated)
             $attachment_path = null;
-            if (!empty($_FILES['attachment']['name'])) {
+            if (!empty($_FILES['attachment']['name']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
                 $upload_dir = __DIR__ . '/uploads/tickets/';
-                if (!is_dir($upload_dir)) {
-                    @mkdir($upload_dir, 0777, true);
+                $up = gfx_handle_safe_upload(
+                    $_FILES['attachment'],
+                    ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'],
+                    10 * 1024 * 1024,
+                    $upload_dir,
+                    'tkt_' . $user_id
+                );
+                if (!$up['ok']) {
+                    echo json_encode(['success' => false, 'message' => $up['error']]);
+                    exit;
                 }
-                $ext = strtolower(pathinfo($_FILES['attachment']['name'], PATHINFO_EXTENSION));
-                $allowed_exts = ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'];
-                if (in_array($ext, $allowed_exts)) {
-                    $filename = 'tkt_' . $user_id . '_' . time() . '.' . $ext;
-                    $target = $upload_dir . $filename;
-                    if (move_uploaded_file($_FILES['attachment']['tmp_name'], $target)) {
-                        $attachment_path = 'uploads/tickets/' . $filename;
-                    }
-                }
+                $attachment_path = 'uploads/tickets/' . $up['filename'];
             }
 
             if (empty($subject)) {
                 $subject = "Dispute: " . $ded['deduction_type'] . " on " . $ded['date_incurred'];
             }
 
-            $ticket_number = 'TKT-' . date('Ym') . '-' . strtoupper(substr(uniqid(), -5));
+            $ticket_number = 'TKT-' . date('Ym') . '-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 5));
 
             $stmt_ins = $conn->prepare("INSERT INTO deduction_tickets 
                 (ticket_number, deduction_id, user_id, subject, reason, attachment, status)
@@ -136,7 +166,12 @@ try {
                 $stmt_ins->close();
 
                 // Mark deduction status as 'disputed'
-                $conn->query("UPDATE salary_deductions SET status = 'disputed' WHERE id = " . intval($deduction_id));
+                $stmt_ded_upd = $conn->prepare("UPDATE salary_deductions SET status = 'disputed' WHERE id = ?");
+                if ($stmt_ded_upd) {
+                    $stmt_ded_upd->bind_param("i", $deduction_id);
+                    $stmt_ded_upd->execute();
+                    $stmt_ded_upd->close();
+                }
 
                 // Resync monthly salary so the deduction remains held/counted until the dispute is resolved
                 if (!empty($ded['salary_month'])) {
@@ -155,9 +190,8 @@ try {
             exit;
 
         case 'review_ticket':
-            $role = strtolower(trim($_SESSION['role'] ?? ''));
-            $is_admin = ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'hrm' || $role === 'manager');
-            if (!$is_admin) {
+            if (!gfx_can_manage_payroll($role)) {
+                http_response_code(403);
                 echo json_encode(['success' => false, 'message' => 'Unauthorized action.']);
                 exit;
             }
@@ -166,7 +200,7 @@ try {
             $decision  = $_POST['decision'] ?? ''; // 'approved_waived' or 'rejected'
             $remarks   = trim($_POST['remarks'] ?? '');
 
-            if (!$ticket_id || !in_array($decision, ['approved_waived', 'rejected'])) {
+            if (!$ticket_id || !in_array($decision, ['approved_waived', 'rejected'], true)) {
                 echo json_encode(['success' => false, 'message' => 'Invalid ticket ID or decision.']);
                 exit;
             }
@@ -198,15 +232,32 @@ try {
                 $stmt_upd->close();
             }
 
+            $ded_id = (int)$ticket['deduction_id'];
             if ($decision === 'approved_waived') {
                 // Mark deduction as waived
-                $conn->query("UPDATE salary_deductions SET status = 'waived' WHERE id = " . intval($ticket['deduction_id']));
+                $st_w = $conn->prepare("UPDATE salary_deductions SET status = 'waived' WHERE id = ?");
+                if ($st_w) {
+                    $st_w->bind_param("i", $ded_id);
+                    $st_w->execute();
+                    $st_w->close();
+                }
                 if (!empty($ticket['task_id'])) {
-                    $conn->query("UPDATE tasks SET delay_status = 'exempted', delay_deduction_amount = 0.00 WHERE id = " . intval($ticket['task_id']));
+                    $t_id = (int)$ticket['task_id'];
+                    $st_t = $conn->prepare("UPDATE tasks SET delay_status = 'exempted', delay_deduction_amount = 0.00 WHERE id = ?");
+                    if ($st_t) {
+                        $st_t->bind_param("i", $t_id);
+                        $st_t->execute();
+                        $st_t->close();
+                    }
                 }
             } else {
                 // Revert deduction to applied
-                $conn->query("UPDATE salary_deductions SET status = 'applied' WHERE id = " . intval($ticket['deduction_id']));
+                $st_a = $conn->prepare("UPDATE salary_deductions SET status = 'applied' WHERE id = ?");
+                if ($st_a) {
+                    $st_a->bind_param("i", $ded_id);
+                    $st_a->execute();
+                    $st_a->close();
+                }
             }
 
             // Recalculate salary for this employee's month
@@ -225,9 +276,10 @@ try {
     }
 } catch (Throwable $e) {
     error_log("attendance_api fatal error: " . $e->getMessage());
+    http_response_code(500);
     echo json_encode([
         'success' => false,
-        'message' => 'Server error: ' . $e->getMessage()
+        'message' => 'A server error occurred while processing your request.'
     ]);
     exit;
 }

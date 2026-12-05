@@ -13,8 +13,24 @@ if (file_exists(__DIR__ . '/../core/activity_logger.php')) {
 // ── Auth ──────────────────────────────────────────────────────────────────────
 $user_id   = intval($_SESSION['user_id'] ?? 0);
 $user_role = strtolower($_SESSION['role'] ?? '');
+// Always verify active role from DB to prevent stale session privileges
+if ($user_id > 0 && isset($conn) && $conn instanceof mysqli) {
+    $rs = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+    if ($rs) {
+        $rs->bind_param("i", $user_id);
+        $rs->execute();
+        $ru = $rs->get_result()->fetch_assoc();
+        $rs->close();
+        if (!$ru || strtolower(trim($ru['status'] ?? 'active')) !== 'active') {
+            $user_id = 0;
+        } else {
+            $user_role = strtolower(trim($ru['role'] ?? 'user'));
+            $_SESSION['role'] = $user_role;
+        }
+    }
+}
 $role      = $user_role;
-$is_admin  = in_array($user_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'hrm']);
+$is_admin  = gfx_can_edit_task($user_role);
 
 // ── CSV Template Download (GET) ───────────────────────────────────────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && !empty($_GET['download_csv_template'])) {
@@ -81,8 +97,14 @@ $action    = $_POST['ajax_action'] ?? $_POST['action'] ?? '';
 $task_id   = intval($_POST['task_id'] ?? 0);
 
 if (!$user_id) {
+    http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'Unauthorized']); exit;
 }
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['success' => false, 'message' => 'POST method required']); exit;
+}
+gfx_require_csrf(true);
 if (!$action) {
     echo json_encode(['success' => false, 'message' => 'Bad request']); exit;
 }
@@ -656,32 +678,46 @@ if ($action === 'create_task') {
     if (!$task_id || !$t) {
         echo json_encode(['success' => false, 'message' => 'Task not found']); exit;
     }
+    // DOUBLE-VALIDATION: Strictly require task-editing privileges (regular staff/sales/HR cannot alter task options, deadlines, or assignees)
+    if (!gfx_can_edit_task($user_role)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, Managers, and Project Managers can edit task options.']); exit;
+    }
 
     $title           = trim($_POST['title'] ?? '');
     $description     = trim($_POST['description'] ?? '');
-    $priority        = $_POST['priority'] ?? 'Medium';
+    $priority        = in_array($_POST['priority'] ?? '', ['Low', 'Medium', 'High'], true) ? $_POST['priority'] : 'Medium';
     $status          = $_POST['status'] ?? 'Pending';
-    $due_date        = !empty($_POST['due_date']) ? $_POST['due_date'] : date('Y-m-d');
+    $due_date        = gfx_sanitize_date($_POST['due_date'] ?? '', date('Y-m-d'));
     $assignee_ids    = parseAssigneeIdsInput($_POST['assignees'] ?? null, intval($_POST['assigned_to'] ?? 0) ?: $user_id);
     $assigned_to     = !empty($assignee_ids) ? $assignee_ids[0] : $user_id;
     $project_id      = intval($_POST['project_id'] ?? 0) ?: null;
     $milestone_id    = intval($_POST['milestone_id'] ?? 0) ?: null;
     $task_type       = trim($_POST['task_type'] ?? 'Design');
-    $estimated_hours = floatval($_POST['estimated_hours'] ?? 0);
-    $logged_hours    = floatval($_POST['logged_hours'] ?? 0);
+    $estimated_hours = max(0, floatval($_POST['estimated_hours'] ?? 0));
+    $logged_hours    = max(0, floatval($_POST['logged_hours'] ?? 0));
 
     if (empty($title)) {
         echo json_encode(['success' => false, 'message' => 'Task title is required']); exit;
     }
 
     $allowed = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
-    if (!in_array($status, $allowed)) $status = 'Pending';
+    if (!in_array($status, $allowed, true)) $status = 'Pending';
 
-    // Strict rule: only Super Admins, Admins, or PMs can mark task as Completed
-    if ($status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($user_role)) {
+    // Strict rule: only Super Admins, Admins, Managers, or PMs can mark task as Completed or Cancelled
+    if ($status === 'Completed' && !gfx_can_complete_task($user_role)) {
+        http_response_code(403);
         echo json_encode([
             'success' => false, 
             'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can mark tasks as Completed.'
+        ]);
+        exit;
+    }
+    if ($status === 'Cancelled' && !gfx_can_cancel_task($user_role)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.'
         ]);
         exit;
     }
@@ -691,6 +727,9 @@ if ($action === 'create_task') {
 
     if ($stmt->execute()) {
         $sync_res = syncTaskAssignees($conn, $task_id, $assignee_ids, $user_id);
+        if (function_exists('logActivity')) {
+            @logActivity($conn, 'edit_task', "Updated task #{$task_id}: '{$title}'", 'task', $task_id);
+        }
         $added_notify = array_values(array_filter($sync_res['added_ids'], function($id) use ($user_id) { return $id != $user_id; }));
         if (!empty($added_notify) && file_exists(__DIR__ . '/../core/notification_mailer.php')) {
             require_once __DIR__ . '/../core/notification_mailer.php';
@@ -703,7 +742,7 @@ if ($action === 'create_task') {
         }
         echo json_encode(['success' => true, 'is_group' => $sync_res['is_group'], 'message' => 'Task updated successfully']);
     } else {
-        echo json_encode(['success' => false, 'message' => $conn->error]);
+        echo json_encode(['success' => false, 'message' => 'Failed to update task']);
     }
     exit;
 
@@ -758,11 +797,20 @@ if ($action === 'create_task') {
         echo json_encode(['success' => false, 'message' => 'Invalid status']); exit;
     }
 
-    // STRICT PERMISSION CHECK: Regular staff cannot directly complete their own tasks
-    if ($new_status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($user_role)) {
+    // STRICT PERMISSION CHECK: Regular staff cannot directly complete or cancel tasks
+    if ($new_status === 'Completed' && !gfx_can_complete_task($user_role)) {
+        http_response_code(403);
         echo json_encode([
             'success' => false, 
             'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can approve and mark a task as Completed. Please submit your task for "In Review" for manager verification.'
+        ]);
+        exit;
+    }
+    if ($new_status === 'Cancelled' && !gfx_can_cancel_task($user_role)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.'
         ]);
         exit;
     }
@@ -817,8 +865,23 @@ if ($action === 'create_task') {
 
 } elseif ($action === 'toggle_subtask') {
     $subtask_id = intval($_POST['subtask_id'] ?? 0);
-    $status     = trim($_POST['status'] ?? 'Pending');
-    $success    = toggleSubtaskStatus($conn, $subtask_id, $status);
+    $status     = in_array(trim($_POST['status'] ?? 'Pending'), ['Pending', 'Completed'], true) ? trim($_POST['status']) : 'Pending';
+    if ($subtask_id <= 0) {
+        echo json_encode(['success' => false, 'message' => 'Invalid subtask ID']); exit;
+    }
+    // IDOR Protection: verify caller owns/is assigned to the parent task or is task admin
+    $st_chk = $conn->prepare("SELECT ts.task_id, t.assigned_to, t.created_by FROM task_subtasks ts JOIN tasks t ON ts.task_id = t.id WHERE ts.id = ? LIMIT 1");
+    $st_chk->bind_param("i", $subtask_id);
+    $st_chk->execute();
+    $st_row = $st_chk->get_result()->fetch_assoc();
+    $st_chk->close();
+    $parent_tid = intval($st_row['task_id'] ?? 0);
+    $is_sub_member = ($st_row && ($st_row['assigned_to'] == $user_id || $st_row['created_by'] == $user_id || isUserAssignedToTask($conn, $parent_tid, $user_id)));
+    if (!$st_row || (!$is_admin && !$is_sub_member)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Unauthorized: You do not have permission to modify this subtask']); exit;
+    }
+    $success = toggleSubtaskStatus($conn, $subtask_id, $status);
     echo json_encode(['success' => $success, 'message' => $success ? 'Subtask updated' : 'Failed to update subtask']);
     exit;
 
@@ -841,33 +904,38 @@ if ($action === 'create_task') {
     if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
         echo json_encode(['success' => false, 'message' => 'Please select a valid file to upload']); exit;
     }
-    $upload_dir = __DIR__ . '/uploads/tasks/';
-    if (!is_dir($upload_dir)) {
-        @mkdir($upload_dir, 0777, true);
+    $allowed_task_exts = [
+        'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp',
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf',
+        'zip', 'rar', '7z', 'psd', 'ai', 'eps', 'fig', 'sketch', 'xd', 'indd',
+        'mp4', 'mov', 'avi', 'webm', 'mp3', 'wav'
+    ];
+    $up = gfx_handle_safe_upload($_FILES['file'], $allowed_task_exts, 50 * 1024 * 1024, __DIR__ . '/uploads/tasks/', 'task_' . $task_id);
+    if (!$up['success']) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => $up['error']]); exit;
     }
-    $orig_name = basename($_FILES['file']['name']);
-    $safe_name = time() . '_' . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $orig_name);
-    $target_path = $upload_dir . $safe_name;
-    $db_path = 'uploads/tasks/' . $safe_name;
-    $file_size = intval($_FILES['file']['size'] ?? 0);
-    $is_deliverable = intval($_POST['is_client_deliverable'] ?? 0);
+    $db_path = 'uploads/tasks/' . $up['filename'];
+    $orig_name = $up['orig_name'];
+    $file_size = $up['size'];
+    $is_deliverable = intval($_POST['is_client_deliverable'] ?? 0) ? 1 : 0;
 
-    if (move_uploaded_file($_FILES['file']['tmp_name'], $target_path)) {
-        $stmt_f = $conn->prepare("INSERT INTO task_files (task_id, file_path, file_name, file_size, uploaded_by, is_client_deliverable) VALUES (?, ?, ?, ?, ?, ?)");
-        if ($stmt_f) {
-            $stmt_f->bind_param("issiii", $task_id, $db_path, $orig_name, $file_size, $user_id, $is_deliverable);
-            $stmt_f->execute();
-            $stmt_f->close();
-        }
-        echo json_encode(['success' => true, 'message' => 'File uploaded successfully', 'file_name' => $orig_name]);
-    } else {
-        echo json_encode(['success' => false, 'message' => 'Failed to save uploaded file']);
+    $stmt_f = $conn->prepare("INSERT INTO task_files (task_id, file_path, file_name, file_size, uploaded_by, is_client_deliverable) VALUES (?, ?, ?, ?, ?, ?)");
+    if ($stmt_f) {
+        $stmt_f->bind_param("issiii", $task_id, $db_path, $orig_name, $file_size, $user_id, $is_deliverable);
+        $stmt_f->execute();
+        $stmt_f->close();
     }
+    echo json_encode(['success' => true, 'message' => 'File uploaded successfully', 'file_name' => $orig_name]);
     exit;
 
 } elseif ($action === 'update_brief') {
     if (!$task_id || !$t) {
         echo json_encode(['success' => false, 'message' => 'Task not found']); exit;
+    }
+    if (!gfx_can_edit_task_brief($user_role)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, Managers, and Project Managers can edit task briefs.']); exit;
     }
     $brief_objective    = trim($_POST['brief_objective'] ?? '');
     $brief_deliverables = trim($_POST['brief_deliverables'] ?? '');
@@ -968,18 +1036,23 @@ if ($action === 'create_task') {
             $has_client = !empty($t['client_id']);
             $next_stage = $has_client ? 'Client Approval' : 'Publication/Delivery';
             advanceTaskStage($conn, $task_id, $next_stage, $user_id, $role, "Internal review approved: " . $comment);
-            $conn->query("UPDATE tasks SET internal_review_status = 'approved' WHERE id = $task_id");
+            $st_u = $conn->prepare("UPDATE tasks SET internal_review_status = 'approved' WHERE id = ?");
+            if ($st_u) { $st_u->bind_param("i", $task_id); $st_u->execute(); $st_u->close(); }
         } else {
             advanceTaskStage($conn, $task_id, 'Production', $user_id, $role, "Internal review requested changes: " . $comment);
-            $conn->query("UPDATE tasks SET internal_review_status = 'changes_requested', current_revision = current_revision + 1 WHERE id = $task_id");
+            $st_u = $conn->prepare("UPDATE tasks SET internal_review_status = 'changes_requested', current_revision = current_revision + 1 WHERE id = ?");
+            if ($st_u) { $st_u->bind_param("i", $task_id); $st_u->execute(); $st_u->close(); }
         }
     } elseif ($review_type === 'Client') {
+        $fb_val = $comment !== '' ? $comment : null;
         if ($decision === 'Approve') {
             advanceTaskStage($conn, $task_id, 'Publication/Delivery', $user_id, $role, "Client review approved: " . $comment);
-            $conn->query("UPDATE tasks SET client_approval_status = 'approved', client_feedback = " . ($comment ? "'" . $conn->real_escape_string($comment) . "'" : "NULL") . " WHERE id = $task_id");
+            $st_u = $conn->prepare("UPDATE tasks SET client_approval_status = 'approved', client_feedback = ? WHERE id = ?");
+            if ($st_u) { $st_u->bind_param("si", $fb_val, $task_id); $st_u->execute(); $st_u->close(); }
         } else {
             advanceTaskStage($conn, $task_id, 'Production', $user_id, $role, "Client requested changes: " . $comment);
-            $conn->query("UPDATE tasks SET client_approval_status = 'changes_requested', client_feedback = " . ($comment ? "'" . $conn->real_escape_string($comment) . "'" : "NULL") . ", current_revision = current_revision + 1 WHERE id = $task_id");
+            $st_u = $conn->prepare("UPDATE tasks SET client_approval_status = 'changes_requested', client_feedback = ?, current_revision = current_revision + 1 WHERE id = ?");
+            if ($st_u) { $st_u->bind_param("si", $fb_val, $task_id); $st_u->execute(); $st_u->close(); }
         }
     }
 
@@ -990,9 +1063,21 @@ if ($action === 'create_task') {
     if (!$task_id || !$t) {
         echo json_encode(['success' => false, 'message' => 'Task not found']); exit;
     }
+    // DOUBLE-VALIDATION: Strictly require task-deletion role AND explicit confirmation flag
+    if (!gfx_can_delete_task($user_role)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can delete tasks.']); exit;
+    }
+    if (($_POST['confirm_delete'] ?? '') !== '1') {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'Deletion confirmation required.']); exit;
+    }
     $stmt = $conn->prepare("DELETE FROM tasks WHERE id=?");
     $stmt->bind_param("i", $task_id);
     $stmt->execute();
+    if (function_exists('logActivity')) {
+        @logActivity($conn, 'delete_task', "Deleted task #{$task_id}", 'task', $task_id);
+    }
     echo json_encode(['success' => true, 'message' => 'Task deleted']);
     exit;
 

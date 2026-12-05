@@ -1,9 +1,9 @@
 <?php
-error_reporting(E_ALL);
-ini_set('display_errors', '1');
+error_reporting(0);
+ini_set('display_errors', '0');
 
-// Include your database connection here
-require_once $_SERVER['DOCUMENT_ROOT'] . '/config.php';
+// Include database & security configuration
+require_once __DIR__ . '/core/config.php';
 
 $error_msg = '';
 $success_msg = '';
@@ -38,10 +38,12 @@ if (isset($_GET['token'])) {
 // 2. HANDLE THE PASSWORD UPDATE
 // ==============================================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_password']) && $valid_token) {
-    $new_password = $_POST['new_password'];
-    $confirm_password = $_POST['confirm_password'];
+    $new_password = $_POST['new_password'] ?? '';
+    $confirm_password = $_POST['confirm_password'] ?? '';
     
-    if (strlen($new_password) < 8) {
+    if (!gfx_verify_csrf(false)) {
+        $error_msg = "Invalid security token. Please reload the page and try again.";
+    } elseif (strlen($new_password) < 8) {
         $error_msg = "Password must be at least 8 characters long.";
     } elseif ($new_password !== $confirm_password) {
         $error_msg = "Passwords do not match. Please type them carefully.";
@@ -49,13 +51,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_password']) &&
         // Hash the new password securely
         $hashed_password = password_hash($new_password, PASSWORD_DEFAULT);
         
-        // Update the user's password in your users table
+        // Update the user's password in users table
         $update = $conn->prepare("UPDATE users SET password = ? WHERE email = ?");
         $update->bind_param("ss", $hashed_password, $user_email);
         
         if ($update->execute()) {
-            // Delete the token so it cannot be reused by a hacker
-            $conn->query("DELETE FROM password_resets WHERE email = '$user_email'");
+            // Delete the token so it cannot be reused (parameterized)
+            $del_tok = $conn->prepare("DELETE FROM password_resets WHERE email = ?");
+            $del_tok->bind_param("s", $user_email);
+            $del_tok->execute();
+            $del_tok->close();
             
             $success_msg = "Your password has been successfully updated!";
             $valid_token = false; // Hide the form now that it's done
@@ -215,6 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_password']) &&
 
     <?php if ($valid_token): ?>
         <form method="POST">
+            <?= gfx_csrf_field() ?>
             <label>New Password</label>
             <div class="password-wrapper">
                 <input type="password" id="newPass" name="new_password" class="modern-input" placeholder="Min. 8 characters" required>

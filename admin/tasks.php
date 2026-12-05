@@ -15,8 +15,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action']
     header('Content-Type: application/json');
 
     if (!$user_id) {
+        http_response_code(401);
         echo json_encode(['success' => false, 'message' => 'Unauthorized']); exit;
     }
+    gfx_require_csrf(true);
 
     if ($task_id > 0) {
         $check = $conn->prepare("SELECT id, created_by, assigned_to FROM tasks WHERE id=?");
@@ -26,6 +28,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action']
 
         $is_member = ($t && ($t['assigned_to'] == $user_id || $t['created_by'] == $user_id || isUserAssignedToTask($conn, $task_id, $user_id)));
         if (!$t || (!$is_admin && !$is_member)) {
+            http_response_code(403);
             echo json_encode(['success' => false, 'message' => 'Unauthorized']); exit;
         }
     }
@@ -33,11 +36,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action']
     if ($action === 'update_status') {
         $new_status = $_POST['status'] ?? '';
         $allowed = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
-        if (!in_array($new_status, $allowed)) {
+        if (!in_array($new_status, $allowed, true)) {
             echo json_encode(['success' => false, 'message' => 'Invalid status']); exit;
         }
-        if ($new_status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($_SESSION['role'] ?? '')) {
+        if ($new_status === 'Completed' && !gfx_can_complete_task($user_role)) {
+            http_response_code(403);
             echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can mark tasks as Completed. Please submit for "In Review".']); exit;
+        }
+        if ($new_status === 'Cancelled' && !gfx_can_cancel_task($user_role)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.']); exit;
         }
         $stmt = $conn->prepare("UPDATE tasks SET status=?, updated_at=NOW() WHERE id=?");
         $stmt->bind_param("si", $new_status, $task_id);
@@ -59,8 +67,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action']
         exit;
 
     } elseif ($action === 'delete_task') {
-        if (!$is_admin && $t['created_by'] != $user_id) {
-            echo json_encode(['success' => false, 'message' => 'Only admins or task creators can delete tasks']); exit;
+        if (!gfx_can_delete_task($user_role)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can delete tasks.']); exit;
+        }
+        if (($_POST['confirm_delete'] ?? '') !== '1') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Deletion confirmation required.']); exit;
         }
         $stmt = $conn->prepare("DELETE FROM tasks WHERE id=?");
         $stmt->bind_param("i", $task_id);
@@ -132,28 +145,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ajax_action']
         if (!$task_id || !$t) {
             echo json_encode(['success' => false, 'message' => 'Task not found']); exit;
         }
+        if (!gfx_can_edit_task($user_role)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, Managers, and Project Managers can edit task options.']); exit;
+        }
 
         $title           = trim($_POST['title'] ?? '');
         $description     = trim($_POST['description'] ?? '');
-        $priority        = $_POST['priority'] ?? 'Medium';
+        $priority        = in_array($_POST['priority'] ?? '', ['Low', 'Medium', 'High'], true) ? $_POST['priority'] : 'Medium';
         $status          = $_POST['status'] ?? 'Pending';
-        $due_date        = !empty($_POST['due_date']) ? $_POST['due_date'] : date('Y-m-d');
+        $due_date        = gfx_sanitize_date($_POST['due_date'] ?? '', date('Y-m-d'));
         $assignee_ids    = parseAssigneeIdsInput($_POST['assignees'] ?? null, intval($_POST['assigned_to'] ?? 0) ?: $user_id);
         $assigned_to     = !empty($assignee_ids) ? $assignee_ids[0] : $user_id;
         $project_id      = intval($_POST['project_id'] ?? 0) ?: null;
         $task_type       = trim($_POST['task_type'] ?? 'Design');
-        $estimated_hours = floatval($_POST['estimated_hours'] ?? 0);
-        $logged_hours    = floatval($_POST['logged_hours'] ?? 0);
+        $estimated_hours = max(0, floatval($_POST['estimated_hours'] ?? 0));
+        $logged_hours    = max(0, floatval($_POST['logged_hours'] ?? 0));
 
         if (empty($title)) {
             echo json_encode(['success' => false, 'message' => 'Task title is required']); exit;
         }
 
         $allowed_status = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
-        if (!in_array($status, $allowed_status)) $status = 'Pending';
+        if (!in_array($status, $allowed_status, true)) $status = 'Pending';
 
-        if ($status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($_SESSION['role'] ?? '')) {
+        if ($status === 'Completed' && !gfx_can_complete_task($user_role)) {
             $status = 'In Review';
+        }
+        if ($status === 'Cancelled' && !gfx_can_cancel_task($user_role)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.']); exit;
         }
 
         $stmt = $conn->prepare("UPDATE tasks SET title=?, description=?, priority=?, status=?, due_date=?, project_id=?, task_type=?, estimated_hours=?, logged_hours=?, updated_at=NOW() WHERE id=?");
@@ -192,12 +213,15 @@ if (!isset($_SESSION['user_id'])) {
     header('Location: login.php'); exit;
 }
 
-$user_id         = intval($_SESSION['user_id']);
-$user_role       = strtolower($_SESSION['role'] ?? $role ?? '');
+$user_id           = intval($_SESSION['user_id']);
+$user_role         = strtolower($_SESSION['role'] ?? $role ?? '');
 require_once __DIR__ . '/../core/task_delay_helper.php';
-$can_create_task = canUserCreateTask($user_role);
-$can_complete_task = canUserCompleteTask($user_role);
-$is_admin        = $can_create_task;
+$can_create_task   = gfx_can_create_task($user_role);
+$can_edit_task     = gfx_can_edit_task($user_role);
+$can_delete_task   = gfx_can_delete_task($user_role);
+$can_complete_task = gfx_can_complete_task($user_role);
+$can_cancel_task   = gfx_can_cancel_task($user_role);
+$is_admin          = $can_create_task;
 
 // ── Build Base WHERE clause based on Role & Filters ───────────────────────────
 $where_parts = [];
@@ -644,21 +668,23 @@ function getUserInitials($name) {
                                             <i class="fas fa-ellipsis-v"></i>
                                         </button>
                                         <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="openEditTaskModal(<?= $task['id'] ?>)"><i class="fas fa-edit me-2 text-muted"></i> Edit Task</a></li>
-                                            <li><a class="dropdown-item" href="task_details.php?id=<?= $task['id'] ?>"><i class="fas fa-external-link-alt me-2 text-muted"></i> View Details</a></li>
+                                            <?php if ($can_edit_task): ?>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="openEditTaskModal(<?= intval($task['id']) ?>)"><i class="fas fa-edit me-2 text-muted"></i> Edit Task</a></li>
+                                            <?php endif; ?>
+                                            <li><a class="dropdown-item" href="task_details.php?id=<?= intval($task['id']) ?>"><i class="fas fa-external-link-alt me-2 text-muted"></i> View Details</a></li>
                                             <li><hr class="dropdown-divider"></li>
                                             <li><h6 class="dropdown-header">Move to:</h6></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Pending')"><i class="fas fa-clipboard-list me-2 text-secondary"></i> To-do</a></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Progress')"><i class="fas fa-bolt me-2 text-warning"></i> In Progress</a></li>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'In Review')"><i class="fas fa-search me-2 text-info"></i> Review Ready</a></li>
-                                            <?php if ($is_admin): ?>
-                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= $task['id'] ?>, 'Completed')"><i class="fas fa-check-circle me-2 text-success"></i> Completed</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= intval($task['id']) ?>, 'Pending')"><i class="fas fa-clipboard-list me-2 text-secondary"></i> To-do</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= intval($task['id']) ?>, 'In Progress')"><i class="fas fa-bolt me-2 text-warning"></i> In Progress</a></li>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= intval($task['id']) ?>, 'In Review')"><i class="fas fa-search me-2 text-info"></i> Review Ready</a></li>
+                                            <?php if ($can_complete_task): ?>
+                                            <li><a class="dropdown-item" href="javascript:void(0)" onclick="quickMoveTask(<?= intval($task['id']) ?>, 'Completed')"><i class="fas fa-check-circle me-2 text-success"></i> Completed</a></li>
                                             <?php else: ?>
                                             <li><span class="dropdown-item text-muted disabled" style="cursor:not-allowed;" title="Admin / PM approval required"><i class="fas fa-lock me-2 text-muted"></i> Completed (Admin/PM Only)</span></li>
                                             <?php endif; ?>
-                                            <?php if ($is_admin || $task['created_by'] == $user_id): ?>
+                                            <?php if ($can_delete_task): ?>
                                             <li><hr class="dropdown-divider"></li>
-                                            <li><a class="dropdown-item text-danger" href="javascript:void(0)" onclick="deleteTask(<?= $task['id'] ?>)"><i class="fas fa-trash-alt me-2"></i> Delete</a></li>
+                                            <li><a class="dropdown-item text-danger" href="javascript:void(0)" onclick="deleteTask(<?= intval($task['id']) ?>)"><i class="fas fa-trash-alt me-2"></i> Delete</a></li>
                                             <?php endif; ?>
                                         </ul>
                                     </div>
@@ -831,14 +857,16 @@ function getUserInitials($name) {
                                     </select>
                                 </td>
                                 <td style="text-align: right;">
-                                    <button class="btn-table-action" onclick="openEditTaskModal(<?= $t['id'] ?>)" title="Edit">
+                                    <?php if ($can_edit_task): ?>
+                                    <button class="btn-table-action" onclick="openEditTaskModal(<?= intval($t['id']) ?>)" title="Edit">
                                         <i class="fas fa-edit"></i>
                                     </button>
-                                    <a href="task_details.php?id=<?= $t['id'] ?>" class="btn-table-action" title="Details">
+                                    <?php endif; ?>
+                                    <a href="task_details.php?id=<?= intval($t['id']) ?>" class="btn-table-action" title="Details">
                                         <i class="fas fa-external-link-alt"></i>
                                     </a>
-                                    <?php if ($is_admin || $t['created_by'] == $user_id): ?>
-                                    <button class="btn-table-action text-danger" onclick="deleteTask(<?= $t['id'] ?>)" title="Delete">
+                                    <?php if ($can_delete_task): ?>
+                                    <button class="btn-table-action text-danger" onclick="deleteTask(<?= intval($t['id']) ?>)" title="Delete">
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
                                     <?php endif; ?>
@@ -1055,7 +1083,9 @@ function getUserInitials($name) {
                                 <option value="Pending">To-do</option>
                                 <option value="In Progress">In Progress</option>
                                 <option value="In Review">Review Ready</option>
+                                <?php if ($can_cancel_task): ?>
                                 <option value="Cancelled">Cancelled</option>
+                                <?php endif; ?>
                                 <?php if ($can_complete_task): ?>
                                 <option value="Completed">Completed</option>
                                 <?php else: ?>
@@ -1198,6 +1228,8 @@ function postTaskAction(data) {
 
 // ── Permissions Flags for Frontend ──────────────────────────────────────────
 window.CAN_CREATE_TASK = <?= $can_create_task ? 'true' : 'false' ?>;
+window.CAN_EDIT_TASK = <?= $can_edit_task ? 'true' : 'false' ?>;
+window.CAN_DELETE_TASK = <?= $can_delete_task ? 'true' : 'false' ?>;
 window.CAN_COMPLETE_TASK = <?= $can_complete_task ? 'true' : 'false' ?>;
 
 // ── Drag & Drop Kanban Logic ─────────────────────────────────────────────────
@@ -1423,15 +1455,19 @@ function quickToggleComplete(taskId, isChecked) {
 
 // ── Delete Task ───────────────────────────────────────────────────────────────
 async function deleteTask(taskId) {
+    if (!window.CAN_DELETE_TASK) {
+        showToast('Restricted: Only Super Admins, Admins, or Project Managers can delete tasks.', 'error');
+        return;
+    }
     const confirmed = await showConfirmDialog({
         title: 'Delete Task',
-        message: 'Are you sure you want to delete this task? This action cannot be undone.',
+        message: 'Are you sure you want to permanently delete this task? This action cannot be undone.',
         confirmText: 'Delete Task',
         confirmClass: 'btn-danger',
         icon: 'fas fa-trash-alt'
     });
     if (!confirmed) return;
-    postTaskAction({ ajax_action: 'delete_task', task_id: taskId })
+    postTaskAction({ ajax_action: 'delete_task', task_id: taskId, confirm_delete: '1' })
         .then(res => {
             if (res.success) {
                 showToast('Task deleted successfully');
@@ -1539,6 +1575,10 @@ function openAddTaskModal(preselectedStatus = 'Pending') {
 }
 
 function openEditTaskModal(taskId) {
+    if (!window.CAN_EDIT_TASK) {
+        showToast('Restricted: Only Super Admins, Admins, Managers, and Project Managers can edit task options.', 'error');
+        return;
+    }
     postTaskAction({ ajax_action: 'get_task', task_id: taskId })
         .then(res => {
             if (res.success && res.task) {

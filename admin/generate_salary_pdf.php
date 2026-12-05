@@ -26,7 +26,21 @@ if (!isset($_SESSION['user_id'])) {
 
 $current_user_id = intval($_SESSION['user_id']);
 $current_role    = strtolower($_SESSION['role'] ?? 'user');
-$is_admin_hrm    = in_array($current_role, ['super_admin', 'superadmin', 'admin', 'hrm', 'pm']);
+// Re-verify active role from DB so stale sessions or non-HR roles (e.g. PM) cannot pull payroll registers
+$u_chk = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+if ($u_chk) {
+    $u_chk->bind_param("i", $current_user_id);
+    $u_chk->execute();
+    $u_r = $u_chk->get_result()->fetch_assoc();
+    $u_chk->close();
+    if (!$u_r || strtolower(trim($u_r['status'] ?? 'active')) !== 'active') {
+        http_response_code(403);
+        die('Access Denied.');
+    }
+    $current_role = strtolower(trim($u_r['role'] ?? 'user'));
+    $_SESSION['role'] = $current_role;
+}
+$is_admin_hrm = gfx_can_manage_payroll($current_role);
 
 // Input params
 $salary_id    = intval($_GET['salary_id'] ?? 0);

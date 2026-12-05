@@ -1,13 +1,19 @@
 <?php
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sales'])) {
+if (!gfx_can_manage_services($role) && $role !== 'sales') {
     header("Location: index.php?error=unauthorized");
     exit;
 }
+$can_edit_services = gfx_can_manage_services($role);
 
 // ------------------ HANDLE DISCOUNT CRUD ------------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    gfx_require_csrf(false, 'manage_services.php?tab=ms-discounts');
+    if (!$can_edit_services) {
+        header("Location: manage_services.php?error=unauthorized");
+        exit;
+    }
     $action = $_POST['action'];
 
     if ($action === 'add_discount' || $action === 'edit_discount') {
@@ -701,6 +707,7 @@ while ($row = $result->fetch_assoc()) {
                 <p>Manage services, packages, and discounts</p>
             </div>
             <div class="header-actions">
+                <?php if ($can_edit_services): ?>
                 <button class="btn btn-accent" onclick="openDiscountModal()">
                     <span class="btn-icon"><i class="fas fa-tag"></i>️</span>
                     Create Discount
@@ -709,6 +716,7 @@ while ($row = $result->fetch_assoc()) {
                     <span class="btn-icon">+</span>
                     Add Service
                 </button>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -798,8 +806,10 @@ while ($row = $result->fetch_assoc()) {
                                 </div>
 
                                 <div class="service-footer">
-                                    <button class="btn btn-outline btn-sm" onclick="window.location='edit_service.php?id=<?php echo $service['id']; ?>'">Edit</button>
-                                    <button class="btn btn-primary btn-sm" onclick="window.location='service_details.php?id=<?php echo $service['id']; ?>'">View Details</button>
+                                    <?php if ($can_edit_services): ?>
+                                    <button class="btn btn-outline btn-sm" onclick="window.location='edit_service.php?id=<?php echo (int)$service['id']; ?>'">Edit</button>
+                                    <?php endif; ?>
+                                    <button class="btn btn-primary btn-sm" onclick="window.location='service_details.php?id=<?php echo (int)$service['id']; ?>'">View Details</button>
                                 </div>
                             </div>
                         <?php endforeach; ?>
@@ -831,14 +841,17 @@ while ($row = $result->fetch_assoc()) {
                                         <span class="discount-badge" style="background: <?php echo $discount['status'] === 'active' ? 'var(--accent)' : '#ccc'; ?>;">
                                             <?php echo strtoupper($discount['status']); ?>
                                         </span>
+                                        <?php if ($can_edit_services): ?>
                                         <div style="display: flex; gap: 6px; z-index: 10;">
                                             <button class="btn btn-secondary btn-sm" style="padding: 6px 12px; font-size: 12px;" onclick='editDiscount(<?php echo json_encode($discount, JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>Edit</button>
                                             <form method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to delete this discount?');">
+                                                <?= gfx_csrf_field() ?>
                                                 <input type="hidden" name="action" value="delete_discount">
-                                                <input type="hidden" name="id" value="<?php echo $discount['id']; ?>">
+                                                <input type="hidden" name="id" value="<?php echo (int)$discount['id']; ?>">
                                                 <button type="submit" class="btn btn-primary btn-sm" style="background: #ef4444; border: none; padding: 6px 12px; font-size: 12px;">Delete</button>
                                             </form>
                                         </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
 

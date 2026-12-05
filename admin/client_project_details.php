@@ -33,6 +33,11 @@ if (!$project) {
 }
 
 // ── Form Processing Actions ──────────────────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, "client_project_details.php?id={$project_id}");
+}
+
+$client_allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar', 'psd', 'ai', 'eps', 'mp4'];
 
 // 1. Submit pending asset / information requested by Agency
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_client_request'])) {
@@ -40,17 +45,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_client_request
     $submitted_text = trim($_POST['submitted_text'] ?? '');
     $submitted_file = null;
 
-    if (!empty($_FILES['request_file']['name'])) {
-        $upload_dir = "uploads/projects/" . $project_id . "/client_requests/";
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-
-        $fname = basename($_FILES['request_file']['name']);
-        $submitted_file = $upload_dir . time() . "_" . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $fname);
-        move_uploaded_file($_FILES['request_file']['tmp_name'], $submitted_file);
+    if (!empty($_FILES['request_file']['name']) && ($_FILES['request_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+        $upload_rel = "uploads/projects/" . $project_id . "/client_requests/";
+        $up = gfx_handle_safe_upload(
+            $_FILES['request_file'],
+            $client_allowed_exts,
+            25 * 1024 * 1024,
+            __DIR__ . '/' . $upload_rel,
+            'creq_' . $project_id
+        );
+        if (!$up['ok']) {
+            echo "<script>alert(" . json_encode($up['error']) . "); window.location='client_project_details.php?id={$project_id}&tab=requests';</script>";
+            exit;
+        }
+        $submitted_file = $upload_rel . $up['filename'];
 
         // Also log in project_files
         $stmt_pf = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type, title, uploaded_by) VALUES (?, ?, 'document', ?, ?)");
-        $pftitle = "Client Asset: " . $fname;
+        $pftitle = "Client Asset: " . basename($_FILES['request_file']['name']);
         $stmt_pf->bind_param("issi", $project_id, $submitted_file, $pftitle, $user_id);
         $stmt_pf->execute();
         $stmt_pf->close();
@@ -166,12 +178,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_client_query']
             $stmt_q->close();
 
             $attachment_path = null;
-            if (!empty($_FILES['query_file']['name'])) {
-                $upload_dir = "uploads/projects/" . $project_id . "/queries/";
-                if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-                $fname = basename($_FILES['query_file']['name']);
-                $attachment_path = $upload_dir . time() . "_" . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $fname);
-                move_uploaded_file($_FILES['query_file']['tmp_name'], $attachment_path);
+            if (!empty($_FILES['query_file']['name']) && ($_FILES['query_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                $upload_rel = "uploads/projects/" . $project_id . "/queries/";
+                $up_q = gfx_handle_safe_upload(
+                    $_FILES['query_file'],
+                    $client_allowed_exts,
+                    20 * 1024 * 1024,
+                    __DIR__ . '/' . $upload_rel,
+                    'cquery_' . $project_id
+                );
+                if (!$up_q['ok']) {
+                    echo "<script>alert(" . json_encode($up_q['error']) . "); window.location='client_project_details.php?id={$project_id}&tab=queries';</script>";
+                    exit;
+                }
+                $attachment_path = $upload_rel . $up_q['filename'];
             }
 
             $stmt_rep = $conn->prepare("
@@ -208,11 +228,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_client_comment'])
     $comment_text = trim($_POST['comment_text'] ?? '');
     if (!empty($comment_text)) {
         $file_path = null;
-        if (!empty($_FILES['comment_file']['name'])) {
-            $upload_dir = "uploads/projects/" . $project_id . "/comments/";
-            if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-            $file_path = $upload_dir . time() . "_" . basename($_FILES['comment_file']['name']);
-            move_uploaded_file($_FILES['comment_file']['tmp_name'], $file_path);
+        if (!empty($_FILES['comment_file']['name']) && ($_FILES['comment_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $upload_rel = "uploads/projects/" . $project_id . "/comments/";
+            $up_c = gfx_handle_safe_upload(
+                $_FILES['comment_file'],
+                $client_allowed_exts,
+                20 * 1024 * 1024,
+                __DIR__ . '/' . $upload_rel,
+                'ccomm_' . $project_id
+            );
+            if (!$up_c['ok']) {
+                echo "<script>alert(" . json_encode($up_c['error']) . "); window.location='client_project_details.php?id={$project_id}&tab=discussion';</script>";
+                exit;
+            }
+            $file_path = $upload_rel . $up_c['filename'];
 
             $stmt_file = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type, title, uploaded_by) VALUES (?, ?, 'document', ?, ?)");
             $title = "Comment Attachment - " . basename($_FILES['comment_file']['name']);

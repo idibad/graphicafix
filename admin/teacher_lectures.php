@@ -1,13 +1,19 @@
 <?php
 include 'dashboard_header.php';
 
+if (!in_array($role, ['teacher', 'super_admin', 'admin'], true)) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+
 $user_id = intval($_SESSION['user_id'] ?? 0);
 
 // Fetch assigned courses
 $t_courses = $conn->query("SELECT id, title FROM courses WHERE teacher_id = $user_id");
 
-// Handle upload
+// Handle upload (CSRF + strict media whitelist)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_lecture'])) {
+    gfx_require_csrf(false, 'teacher_lectures.php');
     $course_id = intval($_POST['course_id'] ?? 0);
     $title = trim($_POST['title'] ?? '');
     $desc = trim($_POST['description'] ?? '');
@@ -15,18 +21,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_lecture'])) {
     if (!$title || !$course_id || empty($_FILES['lecture_file']['name'])) {
         $error = 'Course, Title and Video File are required.';
     } else {
-        $upload_dir = 'uploads/lectures/' . date('Y_m');
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
-        $file_name = time() . '_' . basename($_FILES['lecture_file']['name']);
-        $file_path = $upload_dir . '/' . $file_name;
-        
-        if (move_uploaded_file($_FILES['lecture_file']['tmp_name'], $file_path)) {
+        $upload_rel = 'uploads/lectures/' . date('Y_m');
+        $up = gfx_handle_safe_upload(
+            $_FILES['lecture_file'],
+            ['mp4', 'webm', 'mov', 'mkv', 'm4v', 'mp3', 'pdf'],
+            250 * 1024 * 1024,
+            __DIR__ . '/' . $upload_rel,
+            'lec_' . $user_id
+        );
+        if (!$up['ok']) {
+            $error = $up['error'];
+        } else {
+            $file_path = $upload_rel . '/' . $up['filename'];
             $stmt = $conn->prepare("INSERT INTO recorded_lectures (course_id, teacher_id, title, description, file_path) VALUES (?, ?, ?, ?, ?)");
             $stmt->bind_param("iisss", $course_id, $user_id, $title, $desc, $file_path);
             $stmt->execute();
+            $stmt->close();
             header("Location: teacher_lectures.php?uploaded=1"); exit;
-        } else {
-            $error = "Failed to upload video. Check server configuration for large files.";
         }
     }
 }

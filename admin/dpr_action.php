@@ -13,12 +13,23 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $user_id = intval($_SESSION['user_id']);
-$user_res = $conn->query("SELECT role FROM users WHERE user_id = $user_id");
-$user_data = $user_res ? $user_res->fetch_assoc() : null;
-$role = strtolower($user_data['role'] ?? ($_SESSION['role'] ?? 'user'));
-$is_manager = in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'hrm', 'manager']);
+$u_st = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$u_st->bind_param("i", $user_id);
+$u_st->execute();
+$user_data = $u_st->get_result()->fetch_assoc();
+$u_st->close();
+if (!$user_data || strtolower(trim($user_data['status'] ?? '')) === 'deactivated' || !gfx_is_internal_staff($user_data['role'] ?? '')) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Forbidden.']);
+    exit;
+}
+$role = gfx_normalize_role($user_data['role'] ?? 'user');
+$is_manager = in_array($role, ['super_admin', 'admin', 'pm', 'hrm', 'manager'], true);
 
 $action = $_REQUEST['action'] ?? '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(true);
+}
 
 // ── Save / Update DPR ────────────────────────────────────────────────────────
 if ($action === 'save_dpr') {

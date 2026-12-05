@@ -1,6 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-error_reporting(E_ALL);
+ini_set('display_errors', '0');
+error_reporting(0);
 require_once __DIR__ . '/../core/config.php';
 
 // ── Session must start before anything ───────────────────────────────────────
@@ -67,9 +67,8 @@ $spam_check = gfx_verify_form_submission($conn, 'project_request', [
 
 if (!$spam_check['success']) {
     if ($spam_check['is_bot']) {
-        // Silently deflect bots with fake success to prevent automated retry mutations
-        $redirect = $_SERVER['HTTP_REFERER'] ?? 'index.php';
-        header("Location: $redirect?success=1");
+        // Silently deflect bots with fake success (safe local redirect only)
+        header("Location: index.php?success=1");
         exit;
     }
     reject($spam_check['error']);
@@ -100,25 +99,18 @@ if (!empty($discount_code)) {
     }
 }
 
-// ── File upload ───────────────────────────────────────────────────────────────
+// ── File upload (strictly validated) ─────────────────────────────────────────
 $uploadDir      = 'uploads/project_requests/';
 $maxFileSize    = 5 * 1024 * 1024;
 $allowedTypes   = ['pdf','doc','docx','jpg','jpeg','png','gif','zip'];
 $attachmentPath = null;
 
 if (!empty($_FILES['attachment']['name']) && $_FILES['attachment']['error'] === UPLOAD_ERR_OK) {
-    $file = $_FILES['attachment'];
-    if ($file['size'] > $maxFileSize) reject("File too large: " . $file['size']);
-    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, $allowedTypes)) reject("Invalid file type: $ext");
-    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-    $newName = uniqid('proj_', true) . '.' . $ext;
-    $target  = $uploadDir . $newName;
-    if (move_uploaded_file($file['tmp_name'], $target)) {
-        $attachmentPath = $target;
-    } else {
-        reject("File upload move failed");
+    $up = gfx_handle_safe_upload($_FILES['attachment'], $allowedTypes, $maxFileSize, __DIR__ . '/' . $uploadDir, 'proj');
+    if (!$up['ok']) {
+        reject($up['error']);
     }
+    $attachmentPath = $uploadDir . $up['filename'];
 }
 
 // ── Build description ─────────────────────────────────────────────────────────

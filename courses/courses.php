@@ -99,6 +99,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['course_id'])) {
     $disc_amount = 0;
     $valid_code  = '';
 
+    // Server-side discount validation (prevent client-supplied discount_pct price tampering)
+    $max_allowed_disc = 0;
+    if ($student_occ === 'student' && !empty($course['student_discount'])) {
+        $max_allowed_disc = max(0, min(100, intval($course['student_discount'])));
+    } elseif ($student_occ === 'professional' && !empty($course['professional_discount'])) {
+        $max_allowed_disc = max(0, min(100, intval($course['professional_discount'])));
+    }
+    $discount_pct = max(0, min($max_allowed_disc, $discount_pct));
+
     if ($discount_pct > 0 && empty($course['is_free'])) {
         $valid_code = "OCCUPATION_" . strtoupper($student_occ);
         $disc_amount = round($price * $discount_pct / 100, 2);
@@ -106,11 +115,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['course_id'])) {
     $amount_paid = max(0, $price - $disc_amount);
 
     if (!empty($_POST['applied_referral_code'])) {
-        $ref_code = clean_reg($_POST['applied_referral_code']);
-        $ref_chk = @$conn->query("SELECT id FROM referral_codes WHERE code='$ref_code' AND is_used=0");
-        if ($ref_chk && $ref_chk->num_rows > 0) {
-            $valid_code = $ref_code;
-            $amount_paid = 0;
+        $ref_code = trim($_POST['applied_referral_code']);
+        $ref_st = @$conn->prepare("SELECT id FROM referral_codes WHERE code = ? AND is_used = 0 LIMIT 1");
+        if ($ref_st) {
+            $ref_st->bind_param("s", $ref_code);
+            $ref_st->execute();
+            if ($ref_st->get_result()->num_rows > 0) {
+                $valid_code = $ref_code;
+                $amount_paid = 0;
+            }
+            $ref_st->close();
         }
     }
 
@@ -121,30 +135,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['course_id'])) {
     $student_picture_path = null;
     if (!empty($_FILES['student_picture']['name']) && $_FILES['student_picture']['error'] === UPLOAD_ERR_OK) {
         $uploadDir = 'assets/images/courses/student_img/';
-        if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
-        $ext = strtolower(pathinfo($_FILES['student_picture']['name'], PATHINFO_EXTENSION));
-        $allowed = array('jpg','jpeg','png','webp');
-        if (!in_array($ext, $allowed)) die("Invalid file type for student picture.");
-        if ($_FILES['student_picture']['size'] > 5*1024*1024) die("Student picture file too large (max 5MB).");
-        $newName = 'pic_' . uniqid() . '.' . $ext;
-        if (move_uploaded_file($_FILES['student_picture']['tmp_name'], $uploadDir.$newName)) {
-            $student_picture_path = $uploadDir.$newName;
-        }
+        $up_pic = gfx_handle_safe_upload($_FILES['student_picture'], ['jpg', 'jpeg', 'png', 'webp'], 5 * 1024 * 1024, __DIR__ . '/' . $uploadDir, 'pic');
+        if (!$up_pic['ok']) die(htmlspecialchars($up_pic['error']));
+        $student_picture_path = $uploadDir . $up_pic['filename'];
     }
 
     $student_card_path = null;
     if ($student_occ === 'student' && empty($course['is_free']) && !empty($course['student_discount']) && $course['student_discount'] > 0) {
         if (!empty($_FILES['student_card']['name']) && $_FILES['student_card']['error'] === UPLOAD_ERR_OK) {
             $uploadDir = 'assets/images/courses/student_idcard/';
-            if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
-            $ext = strtolower(pathinfo($_FILES['student_card']['name'], PATHINFO_EXTENSION));
-            $allowed = array('jpg','jpeg','png','webp','pdf');
-            if (!in_array($ext, $allowed)) die("Invalid file type for student card.");
-            if ($_FILES['student_card']['size'] > 5*1024*1024) die("Student card file too large (max 5MB).");
-            $newName = 'id_' . uniqid() . '.' . $ext;
-            if (move_uploaded_file($_FILES['student_card']['tmp_name'], $uploadDir.$newName)) {
-                $student_card_path = $uploadDir.$newName;
-            }
+            $up_id = gfx_handle_safe_upload($_FILES['student_card'], ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 5 * 1024 * 1024, __DIR__ . '/' . $uploadDir, 'id');
+            if (!$up_id['ok']) die(htmlspecialchars($up_id['error']));
+            $student_card_path = $uploadDir . $up_id['filename'];
         } else {
             die("CNIC / Form B / Student ID Card is required to claim the student discount.");
         }
@@ -153,14 +155,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['course_id'])) {
     $payment_path = null;
     if ($amount_paid > 0 && !empty($_FILES['payment_proof']['name']) && $_FILES['payment_proof']['error'] === UPLOAD_ERR_OK) {
         $uploadDir = 'uploads/payment_proofs/';
-        if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
-        $ext     = strtolower(pathinfo($_FILES['payment_proof']['name'], PATHINFO_EXTENSION));
-        $allowed = array('jpg','jpeg','png','webp','pdf');
-        if (!in_array($ext, $allowed)) die("Invalid file type for payment proof.");
-        $newName = 'pay_' . uniqid() . '.' . $ext;
-        if (move_uploaded_file($_FILES['payment_proof']['tmp_name'], $uploadDir.$newName)) {
-            $payment_path = $uploadDir.$newName;
-        }
+        $up_pay = gfx_handle_safe_upload($_FILES['payment_proof'], ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 10 * 1024 * 1024, __DIR__ . '/' . $uploadDir, 'pay');
+        if (!$up_pay['ok']) die(htmlspecialchars($up_pay['error']));
+        $payment_path = $uploadDir . $up_pay['filename'];
     }
 
     $temp_order_id = "ORD" . date('ymdHis') . rand(100, 999);

@@ -2,7 +2,7 @@
 include 'dashboard_header.php';
 
 // Check permissions
-if (!in_array($role, ['super_admin', 'superadmin'])) {
+if (!gfx_can_manage_invoices($role)) {
     header('location:index.php?error=unauthorized'); exit;
 }
 
@@ -11,17 +11,18 @@ if (!$id) { header('Location: manage_invoices.php'); exit; }
 
 // ── Handle POST ───────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, "edit_invoice.php?id={$id}");
     $client_id       = intval($_POST['client_id']      ?? 0) ?: null;
     $project_id      = intval($_POST['project_id']     ?? 0) ?: null;
-    $invoice_number  = trim($_POST['invoice_number']);
-    $issue_date      = $_POST['issue_date'];
-    $due_date        = $_POST['due_date'];
-    $status          = $_POST['status'] ?? 'draft';
-    $tax_percent     = floatval($_POST['tax_percent']    ?? 0);
-    $discount_amount = floatval($_POST['discount_amount'] ?? 0);
+    $invoice_number  = trim($_POST['invoice_number'] ?? '');
+    $issue_date      = gfx_sanitize_date($_POST['issue_date'] ?? '', date('Y-m-d'));
+    $due_date        = gfx_sanitize_date($_POST['due_date'] ?? '', date('Y-m-d'));
+    $status          = in_array($_POST['status'] ?? 'draft', ['draft', 'sent', 'paid', 'overdue', 'cancelled'], true) ? $_POST['status'] : 'draft';
+    $tax_percent     = max(0, min(100, floatval($_POST['tax_percent'] ?? 0)));
+    $discount_amount = max(0, floatval($_POST['discount_amount'] ?? 0));
     $notes           = trim($_POST['notes']   ?? '');
     $terms           = trim($_POST['terms']   ?? '');
-    $currency        = $_POST['currency'] ?? 'PKR';
+    $currency        = in_array($_POST['currency'] ?? 'PKR', ['PKR', 'USD', 'EUR', 'GBP', 'AED'], true) ? $_POST['currency'] : 'PKR';
 
     // New Fields
     $client_ref_rfq  = trim($_POST['client_ref_rfq'] ?? '');

@@ -1519,7 +1519,7 @@ function toggleUserStatus(id, actionTarget) {
         'Are you sure you want to ACTIVATE this user account?';
     if (!confirm(confirmMsg)) return;
 
-    fetch(`user_action.php?action=toggle_status&id=${id}&target_status=${actionTarget}`)
+    fetch(`user_action.php?action=toggle_status&id=${encodeURIComponent(id)}&target_status=${encodeURIComponent(actionTarget)}`, { method: 'POST' })
         .then(r => r.text())
         .then(raw => {
             const start = raw.lastIndexOf('{"');
@@ -1542,7 +1542,7 @@ function toggleUserStatus(id, actionTarget) {
 function deleteUser(id, userName = '') {
     const nameLabel = userName ? ` "${userName}"` : '';
     if (!confirm(`Are you sure you want to permanently delete user${nameLabel}? This cannot be undone.`)) return;
-    fetch(`user_action.php?action=delete&id=${id}`)
+    fetch(`user_action.php?action=delete&id=${encodeURIComponent(id)}`, { method: 'POST' })
         .then(r => r.json())
         .then(data => {
             if (data.success) { 

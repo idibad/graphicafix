@@ -7,7 +7,7 @@
 include 'dashboard_header.php';
 
 // Authorization check: Only super_admin, admin, manager, hrm, or pm can access
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm'])) {
+if (!gfx_can_manage_team($role)) {
     header("Location: index.php?error=unauthorized");
     exit;
 }
@@ -73,6 +73,7 @@ if (!is_dir($upload_dir)) {
 
 // ── Action Handlers ──
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'manage_team.php');
     $action = $_POST['action'] ?? '';
 
     // 1. ADD EMPLOYEE
@@ -125,17 +126,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $alert_msg = "An employee with ID {$emp_id} already exists.";
                 $alert_type = 'danger';
             } else {
-                // Handle Photo Upload
+                // Handle Photo Upload (validated image only)
                 $photo_path = null;
                 if (!empty($_FILES['photo']['name']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-                    $ext = strtolower(pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION));
-                    $allowed = ['jpg', 'jpeg', 'png', 'webp'];
-                    if (in_array($ext, $allowed)) {
-                        $filename = 'emp_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $emp_id) . '_' . time() . '.' . $ext;
-                        $target = $upload_dir . $filename;
-                        if (move_uploaded_file($_FILES['photo']['tmp_name'], $target)) {
-                            $photo_path = 'uploads/team/' . $filename;
-                        }
+                    $up = gfx_handle_safe_upload(
+                        $_FILES['photo'],
+                        ['jpg', 'jpeg', 'png', 'webp'],
+                        5 * 1024 * 1024,
+                        $upload_dir,
+                        'emp_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $emp_id)
+                    );
+                    if ($up['ok']) {
+                        $photo_path = 'uploads/team/' . $up['filename'];
                     }
                 }
 
@@ -240,19 +242,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (Throwable $e) {}
                 $photo_path = $curr['photo'] ?? null;
 
-                // Check for new photo upload
+                // Check for new photo upload (validated image only)
                 if (!empty($_FILES['photo']['name']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-                    $ext = strtolower(pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION));
-                    $allowed = ['jpg', 'jpeg', 'png', 'webp'];
-                    if (in_array($ext, $allowed)) {
-                        $filename = 'emp_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $emp_id) . '_' . time() . '.' . $ext;
-                        $target = $upload_dir . $filename;
-                        if (move_uploaded_file($_FILES['photo']['tmp_name'], $target)) {
-                            if (!empty($photo_path) && file_exists(__DIR__ . '/../' . $photo_path) && strpos($photo_path, 'arslan_ahmed.png') === false) {
-                                @unlink(__DIR__ . '/../' . $photo_path);
-                            }
-                            $photo_path = 'uploads/team/' . $filename;
+                    $up = gfx_handle_safe_upload(
+                        $_FILES['photo'],
+                        ['jpg', 'jpeg', 'png', 'webp'],
+                        5 * 1024 * 1024,
+                        $upload_dir,
+                        'emp_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $emp_id)
+                    );
+                    if ($up['ok']) {
+                        if (!empty($photo_path) && file_exists(__DIR__ . '/../' . $photo_path) && strpos($photo_path, 'arslan_ahmed.png') === false) {
+                            @unlink(__DIR__ . '/../' . $photo_path);
                         }
+                        $photo_path = 'uploads/team/' . $up['filename'];
                     }
                 }
 
@@ -372,10 +375,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ── GET Actions (e.g. quick toggle from link) ──
 if (isset($_GET['action'])) {
+    gfx_require_csrf(false, 'manage_team.php', true);
     if ($_GET['action'] === 'toggle_about' && isset($_GET['id']) && isset($existing_cols['show_on_about'])) {
         $id = intval($_GET['id']);
         try {
-            $conn->query("UPDATE team SET show_on_about = IF(show_on_about = 1, 0, 1) WHERE id = {$id}");
+            $st_ta = $conn->prepare("UPDATE team SET show_on_about = IF(show_on_about = 1, 0, 1) WHERE id = ?");
+            if ($st_ta) {
+                $st_ta->bind_param("i", $id);
+                $st_ta->execute();
+                $st_ta->close();
+            }
         } catch (Throwable $e) {}
         header("Location: manage_team.php?msg=toggled");
         exit;

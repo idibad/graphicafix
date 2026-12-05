@@ -3,12 +3,12 @@
  * database/apply_task_delays_and_staging_migration.php
  * Standalone migration script for Task Delays, Penalties, Staging Pipeline & Workspaces.
  */
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
 require_once __DIR__ . '/../core/config.php';
 require_once __DIR__ . '/../core/task_delay_schema.php';
-
-if (php_sapi_name() !== 'cli') {
-    header('Content-Type: text/plain; charset=utf-8');
-}
 
 echo "========================================================\n";
 echo " Graphicafix: Task Delays, Staging & Deductions Migration\n";

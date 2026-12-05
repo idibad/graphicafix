@@ -1,5 +1,9 @@
 <?php
 // c:\xampp2\htdocs\graphicafix\core\migrate_tasks.php
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
 require_once __DIR__ . '/config.php';
 
 echo "Starting migration...\n";

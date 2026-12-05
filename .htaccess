@@ -11,8 +11,10 @@ DirectoryIndex index.php index.html courses.php blogs.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Block direct web access to .git repository folder
-    RewriteRule ^\.git - [F,L]
+    # Block direct web access to sensitive internal directories and migration scripts
+    RewriteRule ^(\.git|\.planning|database)(/|$) - [F,L,NC]
+    RewriteRule ^core/migrate_.*\.php$ - [F,L,NC]
+    RewriteRule ^env$ - [F,L,NC]
 
     # Only force HTTPS & non-www when NOT on localhost / 127.0.0.1
     RewriteCond %{HTTP_HOST} !^localhost$ [NC]
@@ -87,7 +89,7 @@ DirectoryIndex index.php index.html courses.php blogs.php
 # ----------------------------------------------
 # 6. SECURITY (SAFE FOR SHARED HOSTING & APACHE 2.4)
 # ----------------------------------------------
-<FilesMatch "^\.|\.env$|\.(sql|log|bak|swp|ini|md)$|composer\.(json|lock)$|wp-config\.php">
+<FilesMatch "^\.|^env$|\.env$|\.(sql|log|bak|swp|ini|md)$|composer\.(json|lock)$|wp-config\.php">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

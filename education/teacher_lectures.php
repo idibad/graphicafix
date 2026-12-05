@@ -16,7 +16,8 @@ if (!in_array('vimeo_api_token', $cols)) {
 
 // Save Vimeo Token
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_vimeo_token'])) {
-    $token = trim($_POST['vimeo_token']);
+    if (function_exists('gfx_require_csrf')) gfx_require_csrf(false, 'teacher_lectures.php');
+    $token = trim($_POST['vimeo_token'] ?? '');
     $stmt = $conn->prepare("UPDATE users SET vimeo_api_token = ? WHERE user_id = ?");
     $stmt->bind_param("si", $token, $user_id);
     $stmt->execute();
@@ -29,6 +30,7 @@ $user_vimeo_token = $u_res ? trim($u_res->fetch_assoc()['vimeo_api_token'] ?? ''
 
 // Handle Lecture Upload & 2-Way Vimeo API Push
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_lecture'])) {
+    if (function_exists('gfx_require_csrf')) gfx_require_csrf(false, 'teacher_lectures.php');
     $cid = intval($_POST['course_id']);
     $title = trim($_POST['title']);
     $desc = trim($_POST['description']);
@@ -94,16 +96,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_lecture'])) {
         }
     } elseif ($upload_mode === 'local_mp4' && !empty($_FILES['video_file']['name'])) {
         $dir = PORTAL_UPLOADS_PATH . 'lectures/' . date('Y_m');
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-        $fn = time() . '_' . preg_replace('/[^a-zA-Z0-9_\.-]/', '', $_FILES['video_file']['name']);
-        if (move_uploaded_file($_FILES['video_file']['tmp_name'], $dir . '/' . $fn)) {
-            $file_path = 'lectures/' . date('Y_m') . '/' . $fn;
+        $up = gfx_handle_safe_upload(
+            $_FILES['video_file'],
+            ['mp4', 'webm', 'mov', 'mkv', 'm4v'],
+            250 * 1024 * 1024,
+            $dir,
+            'lec_' . $user_id
+        );
+        if ($up['ok']) {
+            $file_path = 'lectures/' . date('Y_m') . '/' . $up['filename'];
             $video_type = 'mp4';
         } else {
-            $error = "Failed to move uploaded MP4 file.";
+            $error = $up['error'];
         }
     } elseif ($upload_mode === 'external_free') {
         $video_type = 'external';
+        $video_url = function_exists('gfx_safe_url') ? gfx_safe_url($video_url) : $video_url;
         if (preg_match('/drive\.google\.com\/file\/d\/([^\/]+)/i', $video_url, $dm)) {
             $video_url = "https://drive.google.com/file/d/" . $dm[1] . "/preview";
         }

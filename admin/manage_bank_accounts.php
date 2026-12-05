@@ -21,8 +21,8 @@ $role_data = $user_stmt->get_result()->fetch_assoc();
 $role = strtolower($role_data['role'] ?? 'user');
 
 // Only allow super_admin users
-if ($role !== 'super_admin' && $role !== 'superadmin') {
-    header('location:index.php');
+if (!gfx_can_manage_bank_accounts($role)) {
+    header('location:index.php?error=unauthorized');
     exit;
 }
 
@@ -85,12 +85,20 @@ if (isset($_SESSION['toast_msg'])) {
 
 // ── Actions POST handling ─────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'manage_bank_accounts.php');
+    if (!gfx_can_manage_bank_accounts($role)) {
+        $_SESSION['toast_msg']  = 'Unauthorized action.';
+        $_SESSION['toast_type'] = 'error';
+        header("Location: index.php?error=unauthorized");
+        exit;
+    }
+
     $action         = $_POST['action']         ?? '';
     $account_id     = intval($_POST['account_id'] ?? 0);
     $bank_name      = trim($_POST['bank_name']      ?? '');
     $account_title  = trim($_POST['account_title']  ?? '');
     $account_number = trim($_POST['account_number'] ?? '');
-    $status         = trim($_POST['status']         ?? 'active');
+    $status         = in_array(trim($_POST['status'] ?? 'active'), ['active', 'inactive'], true) ? trim($_POST['status']) : 'active';
 
     if ($action === 'add_account') {
         if (!$bank_name || !$account_title || !$account_number) {
@@ -100,6 +108,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $conn->prepare("INSERT INTO bank_accounts (bank_name, account_title, account_number, status, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), NOW())");
             $stmt->bind_param("ssss", $bank_name, $account_title, $account_number, $status);
             if ($stmt->execute()) {
+                if (function_exists('logActivity')) {
+                    logActivity($conn, $user_id, 'Added Bank Account', "Added bank account: {$bank_name} ({$account_title})");
+                }
                 $_SESSION['toast_msg']  = 'Bank account added successfully!';
                 $_SESSION['toast_type'] = 'success';
             } else {
@@ -117,6 +128,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $conn->prepare("UPDATE bank_accounts SET bank_name=?, account_title=?, account_number=?, status=?, updated_at=NOW() WHERE id=?");
             $stmt->bind_param("ssssi", $bank_name, $account_title, $account_number, $status, $account_id);
             if ($stmt->execute()) {
+                if (function_exists('logActivity')) {
+                    logActivity($conn, $user_id, 'Updated Bank Account', "Updated bank account #{$account_id}: {$bank_name}");
+                }
                 $_SESSION['toast_msg']  = 'Bank account updated successfully!';
                 $_SESSION['toast_type'] = 'success';
             } else {
@@ -126,40 +140,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header("Location: manage_bank_accounts.php");
         exit;
-    } elseif ($action === 'delete_account') {
-        if ($account_id) {
-            $stmt = $conn->prepare("DELETE FROM bank_accounts WHERE id=?");
-            $stmt->bind_param("i", $account_id);
-            if ($stmt->execute()) {
-                $_SESSION['toast_msg']  = 'Bank account deleted successfully!';
-                $_SESSION['toast_type'] = 'success';
-            } else {
-                $_SESSION['toast_msg']  = 'Failed to delete bank account.';
-                $_SESSION['toast_type'] = 'error';
+    } elseif ($action === 'toggle_account') {
+        if ($account_id > 0) {
+            $stat_stmt = $conn->prepare("SELECT bank_name, status FROM bank_accounts WHERE id = ?");
+            $stat_stmt->bind_param("i", $account_id);
+            $stat_stmt->execute();
+            $res = $stat_stmt->get_result()->fetch_assoc();
+            $stat_stmt->close();
+            if ($res) {
+                $new_status = ($res['status'] === 'active') ? 'inactive' : 'active';
+                $upd_stmt = $conn->prepare("UPDATE bank_accounts SET status = ?, updated_at = NOW() WHERE id = ?");
+                $upd_stmt->bind_param("si", $new_status, $account_id);
+                if ($upd_stmt->execute()) {
+                    if (function_exists('logActivity')) {
+                        logActivity($conn, $user_id, 'Toggled Bank Account', "Set bank account #{$account_id} ({$res['bank_name']}) to {$new_status}");
+                    }
+                    $_SESSION['toast_msg']  = 'Account status updated.';
+                    $_SESSION['toast_type'] = 'success';
+                } else {
+                    $_SESSION['toast_msg']  = 'Failed to update status.';
+                    $_SESSION['toast_type'] = 'error';
+                }
+                $upd_stmt->close();
             }
         }
         header("Location: manage_bank_accounts.php");
         exit;
-    }
-}
-
-// GET Parameter handling (status toggle)
-if (isset($_GET['action']) && $_GET['action'] === 'toggle') {
-    $action_id = intval($_GET['id'] ?? 0);
-    if ($action_id > 0) {
-        $stat_stmt = $conn->prepare("SELECT status FROM bank_accounts WHERE id = ?");
-        $stat_stmt->bind_param("i", $action_id);
-        $stat_stmt->execute();
-        $res = $stat_stmt->get_result()->fetch_assoc();
-        if ($res) {
-            $new_status = ($res['status'] === 'active') ? 'inactive' : 'active';
-            $upd_stmt = $conn->prepare("UPDATE bank_accounts SET status = ?, updated_at = NOW() WHERE id = ?");
-            $upd_stmt->bind_param("si", $new_status, $action_id);
-            if ($upd_stmt->execute()) {
-                $_SESSION['toast_msg']  = 'Account status updated.';
+    } elseif ($action === 'delete_account') {
+        if ($account_id > 0) {
+            $stmt = $conn->prepare("DELETE FROM bank_accounts WHERE id=?");
+            $stmt->bind_param("i", $account_id);
+            if ($stmt->execute()) {
+                if (function_exists('logActivity')) {
+                    logActivity($conn, $user_id, 'Deleted Bank Account', "Deleted bank account #{$account_id}");
+                }
+                $_SESSION['toast_msg']  = 'Bank account deleted successfully!';
                 $_SESSION['toast_type'] = 'success';
             } else {
-                $_SESSION['toast_msg']  = 'Failed to update status.';
+                $_SESSION['toast_msg']  = 'Failed to delete bank account.';
                 $_SESSION['toast_type'] = 'error';
             }
         }
@@ -553,19 +571,25 @@ include 'dashboard_header.php';
                         <span data-label="Account Title" style="font-weight: 600; color: var(--text-dark);"><?= htmlspecialchars($row['account_title']) ?></span>
                         <span data-label="Number / IBAN" style="font-family: monospace; font-size: 13.5px; color: var(--text-muted); letter-spacing: 0.5px;"><?= htmlspecialchars($row['account_number']) ?></span>
                         <div data-label="Status">
-                            <a href="manage_bank_accounts.php?action=toggle&id=<?= $row['id'] ?>" style="text-decoration:none;">
-                                <span class="badge-status <?= $row['status'] === 'active' ? 'active' : 'inactive' ?>">
-                                    <?= htmlspecialchars($row['status']) ?>
-                                </span>
-                            </a>
+                            <form method="POST" style="display:inline;">
+                                <?= gfx_csrf_field() ?>
+                                <input type="hidden" name="action" value="toggle_account">
+                                <input type="hidden" name="account_id" value="<?= (int)$row['id'] ?>">
+                                <button type="submit" style="background:none; border:none; padding:0; cursor:pointer;" title="Toggle Active/Inactive">
+                                    <span class="badge-status <?= $row['status'] === 'active' ? 'active' : 'inactive' ?>">
+                                        <?= htmlspecialchars($row['status']) ?>
+                                    </span>
+                                </button>
+                            </form>
                         </div>
                         <span data-label="Added" style="color: #888; font-size: 13px;"><?= timeAgo($row['created_at']) ?></span>
                         <div style="display:flex; gap:6px; align-items:center;">
-                            <button class="dots" onclick="openViewModal(<?= $row['id'] ?>)" title="View"><i class="fas fa-eye"></i></button>
-                            <button class="dots" onclick="openEditModal(<?= $row['id'] ?>)" title="Edit"><i class="fas fa-pencil-alt"></i></button>
+                            <button class="dots" onclick="openViewModal(<?= (int)$row['id'] ?>)" title="View"><i class="fas fa-eye"></i></button>
+                            <button class="dots" onclick="openEditModal(<?= (int)$row['id'] ?>)" title="Edit"><i class="fas fa-pencil-alt"></i></button>
                             <form method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to delete this bank account? This cannot be undone.');">
+                                <?= gfx_csrf_field() ?>
                                 <input type="hidden" name="action" value="delete_account">
-                                <input type="hidden" name="account_id" value="<?= $row['id'] ?>">
+                                <input type="hidden" name="account_id" value="<?= (int)$row['id'] ?>">
                                 <button type="submit" class="dots" title="Delete" style="color:#ef4444;"><i class="fas fa-trash-alt"></i></button>
                             </form>
                         </div>

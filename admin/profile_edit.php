@@ -26,18 +26,25 @@ $gender = !empty($data['gender']) ? ucfirst(strtolower(trim($data['gender']))) :
 $alert = '';
 
 if (isset($_POST['update'])) {
-    $up_name = mysqli_real_escape_string($conn, $_POST['up_name'] ?? '');
-    $up_email = mysqli_real_escape_string($conn, $_POST['up_email'] ?? '');
-    $up_phone = mysqli_real_escape_string($conn, $_POST['up_phone'] ?? '');
+    gfx_require_csrf(false, 'profile_edit.php');
+    $up_name = trim($_POST['up_name'] ?? '');
+    $up_email = trim($_POST['up_email'] ?? '');
+    $up_phone = trim($_POST['up_phone'] ?? '');
     $up_gender = (strcasecmp(trim($_POST['up_gender'] ?? 'Male'), 'Female') === 0) ? 'Female' : 'Male';
     $current_password = $_POST['current_password'] ?? '';
     $new_password = $_POST['new_password'] ?? '';
     $confirm_password = $_POST['confirm_password'] ?? '';
 
+    if (empty($up_name)) {
+        $alert = 'Name is required!';
+    } elseif (!filter_var($up_email, FILTER_VALIDATE_EMAIL)) {
+        $alert = 'Please enter a valid email address!';
+    }
+
     // Flag to track if password should be updated
     $update_password = false;
 
-    if (!empty($current_password) || !empty($new_password) || !empty($confirm_password)) {
+    if (empty($alert) && (!empty($current_password) || !empty($new_password) || !empty($confirm_password))) {
         // Verify current password
         if (!password_verify($current_password, $hashed_password)) {
             $alert = 'Current password is incorrect!';

@@ -2,35 +2,46 @@
 
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm'])) {
+if (!gfx_can_manage_projects($role)) {
     header("Location: manage_projects.php?error=unauthorized");
     exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'project_add.php');
 
-    $project_name = $_POST['project_name'];
-    $client_id = $_POST['client_id'];
-    $description = $_POST['description'];
-    $public_description = $_POST['public_description'];
-    $internal_notes = $_POST['internal_notes'];
-    $status = $_POST['status'];
-    $priority = $_POST['priority'];
-    $start_date = $_POST['start_date'];
-    $end_date = $_POST['end_date'];
-    $visibility         = $_POST['visibility'];
+    $project_name = trim($_POST['project_name'] ?? '');
+    $client_id = intval($_POST['client_id'] ?? 0);
+    $description = $_POST['description'] ?? '';
+    $public_description = $_POST['public_description'] ?? '';
+    $internal_notes = $_POST['internal_notes'] ?? '';
+    $status = $_POST['status'] ?? 'Not Started';
+    $priority = $_POST['priority'] ?? 'Medium';
+    $start_date = $_POST['start_date'] ?? '';
+    $end_date = $_POST['end_date'] ?? '';
+    $visibility         = $_POST['visibility'] ?? 'private';
     $category           = $_POST['category'] ?? '';
     $progress           = max(0, min(100, intval($_POST['progress'] ?? 0)));
-    $team_members       = $_POST['team_members'] ?? [];
-    $slug               = strtolower(str_replace(' ', '-', $project_name));
+    $team_members       = is_array($_POST['team_members'] ?? null) ? $_POST['team_members'] : [];
+    $slug               = strtolower(preg_replace('/[^a-zA-Z0-9-]+/', '-', $project_name));
 
-    // Upload thumbnail if provided
+    $thumbDir = "assets/images/uploads/projects/" . time();
+
+    // Upload thumbnail if provided (image-only validation)
     $thumbPath = '';
-    if (!empty($_FILES['thumbnail']['name'])) {
-        $thumbDir = "assets/images/uploads/projects/" . time();
-        mkdir($thumbDir, 0777, true);
-        $thumbPath = $thumbDir . "/thumb_" . $_FILES['thumbnail']['name'];
-        move_uploaded_file($_FILES['thumbnail']['tmp_name'], $thumbPath);
+    if (!empty($_FILES['thumbnail']['name']) && ($_FILES['thumbnail']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+        $up = gfx_handle_safe_upload(
+            $_FILES['thumbnail'],
+            ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+            10 * 1024 * 1024,
+            __DIR__ . '/' . $thumbDir,
+            'thumb'
+        );
+        if (!$up['ok']) {
+            echo "<script>alert(" . json_encode($up['error']) . ");window.location='project_add.php';</script>";
+            exit;
+        }
+        $thumbPath = $thumbDir . "/" . $up['filename'];
     }
 
     // Insert into projects
@@ -60,39 +71,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute();
     $project_id = $stmt->insert_id;
 
-    // Insert team members
+    // Insert team members (parameterized)
+    $clean_team = [];
     foreach ($team_members as $uid) {
-        $conn->query("INSERT INTO project_team (project_id, user_id) VALUES ($project_id, $uid)");
+        $uid_int = intval($uid);
+        if ($uid_int <= 0) continue;
+        $clean_team[] = $uid_int;
+        $st_tm = $conn->prepare("INSERT INTO project_team (project_id, user_id) VALUES (?, ?)");
+        $st_tm->bind_param("ii", $project_id, $uid_int);
+        $st_tm->execute();
+        $st_tm->close();
     }
 
-    if (!empty($team_members)) {
+    if (!empty($clean_team)) {
         require_once __DIR__ . '/../core/notification_mailer.php';
-        notifyProjectTeamAssigned($conn, $project_id, $team_members);
+        notifyProjectTeamAssigned($conn, $project_id, $clean_team);
     }
 
-    // Upload gallery images
+    // Upload gallery images (image-only validation + parameterized SQL)
     if (!empty($_FILES['gallery']['tmp_name'])) {
         foreach ($_FILES['gallery']['tmp_name'] as $key => $tmp) {
-            if (!empty($tmp)) {
-                $imgPath = $thumbDir . "/img_" . $_FILES['gallery']['name'][$key];
-                move_uploaded_file($tmp, $imgPath);
+            if (!empty($tmp) && ($_FILES['gallery']['error'][$key] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                $single_file = [
+                    'name'     => $_FILES['gallery']['name'][$key],
+                    'type'     => $_FILES['gallery']['type'][$key] ?? '',
+                    'tmp_name' => $tmp,
+                    'error'    => $_FILES['gallery']['error'][$key],
+                    'size'     => $_FILES['gallery']['size'][$key] ?? 0,
+                ];
+                $up_g = gfx_handle_safe_upload(
+                    $single_file,
+                    ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+                    10 * 1024 * 1024,
+                    __DIR__ . '/' . $thumbDir,
+                    'img'
+                );
+                if ($up_g['ok']) {
+                    $imgPath = $thumbDir . "/" . $up_g['filename'];
+                    $sort_order = intval($key);
+                    $sg = $conn->prepare("INSERT INTO project_gallery (project_id, image_path, sort_order) VALUES (?, ?, ?)");
+                    $sg->bind_param("isi", $project_id, $imgPath, $sort_order);
+                    $sg->execute();
+                    $sg->close();
 
-                $conn->query("INSERT INTO project_gallery (project_id, image_path, sort_order) 
-                              VALUES ($project_id, '$imgPath', $key)");
-
-                $conn->query("INSERT INTO project_files (project_id, file_path, file_type) 
-                              VALUES ($project_id, '$imgPath', 'image')");
+                    $sf = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type) VALUES (?, ?, 'image')");
+                    $sf->bind_param("is", $project_id, $imgPath);
+                    $sf->execute();
+                    $sf->close();
+                }
             }
         }
     }
 
     // Insert thumbnail into project_files
     if ($thumbPath) {
-        $conn->query("INSERT INTO project_files (project_id, file_path, file_type) 
-                      VALUES ($project_id, '$thumbPath', 'thumbnail')");
+        $st_th = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type) VALUES (?, ?, 'thumbnail')");
+        $st_th->bind_param("is", $project_id, $thumbPath);
+        $st_th->execute();
+        $st_th->close();
     }
 
     echo "<script>alert('Project Added Successfully!');window.location='manage_projects.php';</script>";
+    exit;
 }
 ?>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tinymce/6.8.3/tinymce.min.js"></script>
@@ -143,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <?php
                             $res = $conn->query("SELECT id, client_name FROM clients");
                             while($row=$res->fetch_assoc()){
-                                echo "<option value='{$row['id']}'>{$row['client_name']}</option>";
+                                echo "<option value='" . (int)$row['id'] . "'>" . htmlspecialchars($row['client_name']) . "</option>";
                             }
                             ?>
                         </select>

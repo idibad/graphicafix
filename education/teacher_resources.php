@@ -9,26 +9,34 @@ if (!in_array($role, ['teacher', 'super_admin', 'superadmin', 'admin', 'pm'])) {
 $user_id = intval($_SESSION['user_id'] ?? 0);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_resource'])) {
-    $cid = intval($_POST['course_id']);
-    $title = trim($_POST['title']);
-    $fpath = trim($_POST['file_url'] ?? '');
+    if (function_exists('gfx_require_csrf')) gfx_require_csrf(false, 'teacher_resources.php');
+    $cid = intval($_POST['course_id'] ?? 0);
+    $title = trim($_POST['title'] ?? '');
+    $fpath = function_exists('gfx_safe_url') ? gfx_safe_url(trim($_POST['file_url'] ?? '')) : trim($_POST['file_url'] ?? '');
     
     if (!empty($_FILES['res_file']['name'])) {
         $dir = PORTAL_UPLOADS_PATH . 'resources/' . date('Y_m');
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-        $fn = time() . '_' . basename($_FILES['res_file']['name']);
-        if (move_uploaded_file($_FILES['res_file']['tmp_name'], $dir . '/' . $fn)) {
-            $fpath = 'resources/' . date('Y_m') . '/' . $fn;
+        $up = gfx_handle_safe_upload(
+            $_FILES['res_file'],
+            ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'webp', 'zip', 'rar', 'psd', 'ai'],
+            50 * 1024 * 1024,
+            $dir,
+            'res_' . $user_id
+        );
+        if ($up['ok']) {
+            $fpath = 'resources/' . date('Y_m') . '/' . $up['filename'];
+        } else {
+            $error = $up['error'];
         }
     }
     
-    if ($fpath) {
+    if (empty($error) && $fpath) {
         $stmt = $conn->prepare("INSERT INTO course_resources (course_id, teacher_id, title, file_path, created_at) VALUES (?, ?, ?, ?, NOW())");
         $stmt->bind_param("iiss", $cid, $user_id, $title, $fpath);
         $stmt->execute();
         header("Location: teacher_resources.php?added=1"); exit;
-    } else {
-        $error = "Please provide a file URL or upload a file.";
+    } elseif (empty($error)) {
+        $error = "Please provide a valid file URL or upload a file.";
     }
 }
 

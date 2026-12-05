@@ -54,6 +54,7 @@ if (!in_array('recipient_company', $lCols)) {
 //  HANDLE POST ACTIONS
 // ══════════════════════════════════════════════════════════════════════════════
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'correspondence.php');
 
     // Delete contact message
     if (isset($_POST['delete_contact'])) {

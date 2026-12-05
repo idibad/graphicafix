@@ -1,17 +1,38 @@
 <?php
 include 'dashboard_header.php';
 
+if (!in_array($role, ['teacher', 'super_admin', 'admin'], true)) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+
 $user_id = intval($_SESSION['user_id'] ?? 0);
 
-// Handle Teacher Reply
+// Handle Teacher Reply (CSRF + course ownership verification)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reply_query'])) {
-    $qid = intval($_POST['query_id']);
-    $answer = trim($_POST['answer_text']);
-    $stmt = $conn->prepare("UPDATE course_queries SET answer_text = ?, status = 'answered' WHERE id = ?");
-    $stmt->bind_param("si", $answer, $qid);
-    $stmt->execute();
-    require_once __DIR__ . '/../core/notification_mailer.php';
-    notifyStudentQueryAnswered($conn, $qid, $answer, $user_id);
+    gfx_require_csrf(false, 'student_queries.php');
+    $qid = intval($_POST['query_id'] ?? 0);
+    $answer = trim($_POST['answer_text'] ?? '');
+    if ($qid > 0 && $answer !== '') {
+        // Verify this query belongs to one of this teacher's courses (or caller is super_admin/admin)
+        $is_mgr = in_array($role, ['super_admin', 'admin'], true);
+        $own_ok = $is_mgr;
+        if (!$own_ok) {
+            $chk = $conn->prepare("SELECT q.id FROM course_queries q JOIN courses c ON q.course_id = c.id WHERE q.id = ? AND c.instructor_id = ? LIMIT 1");
+            $chk->bind_param("ii", $qid, $user_id);
+            $chk->execute();
+            $own_ok = $chk->get_result()->num_rows > 0;
+            $chk->close();
+        }
+        if ($own_ok) {
+            $stmt = $conn->prepare("UPDATE course_queries SET answer_text = ?, status = 'answered' WHERE id = ?");
+            $stmt->bind_param("si", $answer, $qid);
+            $stmt->execute();
+            $stmt->close();
+            require_once __DIR__ . '/../core/notification_mailer.php';
+            notifyStudentQueryAnswered($conn, $qid, $answer, $user_id);
+        }
+    }
     header("Location: student_queries.php?replied=1"); exit;
 }
 

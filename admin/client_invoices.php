@@ -16,6 +16,7 @@ if ($client_id <= 0) {
 
 // ── Handle Payment Proof Upload ──────────────────────────────────────────────
 if (isset($_POST['upload_proof']) && isset($_POST['invoice_id'])) {
+    gfx_require_csrf(false, 'client_invoices.php');
     $inv_id = intval($_POST['invoice_id']);
     
     // Verify invoice belongs to client
@@ -23,33 +24,38 @@ if (isset($_POST['upload_proof']) && isset($_POST['invoice_id'])) {
     $check->bind_param("ii", $inv_id, $client_id);
     $check->execute();
     if ($check->get_result()->num_rows > 0) {
-        if (!empty($_FILES['proof_screenshot']['name'])) {
-            $upload_dir = "uploads/payments/";
-            if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-            
-            $file_name = time() . "_" . basename($_FILES['proof_screenshot']['name']);
-            $file_path = $upload_dir . $file_name;
-            
-            if (move_uploaded_file($_FILES['proof_screenshot']['tmp_name'], $file_path)) {
-                $stmt_upd = $conn->prepare("UPDATE invoices SET payment_screenshot = ?, payment_uploaded_at = NOW() WHERE id = ?");
-                $stmt_upd->bind_param("si", $file_path, $inv_id);
-                if ($stmt_upd->execute()) {
-                    // Send notification to admin/PM
-                    require_once __DIR__ . '/../core/task_email_helper.php';
-                    // Fetch admins
-                    $admins = $conn->query("SELECT email FROM users WHERE (role IN ('super_admin', 'superadmin', 'admin', 'pm')) AND (status = 'active' OR status IS NULL)");
-                    $subject = "Payment Receipt Uploaded: Invoice #{$inv_id}";
-                    $heading = "New Payment Proof Uploaded";
-                    $body = "<p>Client contact <strong>" . htmlspecialchars($name) . "</strong> has uploaded a payment proof screenshot for Invoice #<strong>" . intval($inv_id) . "</strong>.</p>
-                             <p>Please review and approve the payment in the admin panel.</p>";
-                    while ($adm = $admins->fetch_assoc()) {
-                        if (!empty($adm['email'])) {
-                            sendClientEmail($adm['email'], $subject, $heading, $body, 0);
-                        }
+        if (!empty($_FILES['proof_screenshot']['name']) && ($_FILES['proof_screenshot']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $up = gfx_handle_safe_upload(
+                $_FILES['proof_screenshot'],
+                ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+                10 * 1024 * 1024,
+                __DIR__ . '/uploads/payments/',
+                'pay_' . $inv_id
+            );
+            if (!$up['ok']) {
+                echo "<script>alert(" . json_encode($up['error']) . "); window.location='client_invoices.php';</script>";
+                exit;
+            }
+            $file_path = 'uploads/payments/' . $up['filename'];
+
+            $stmt_upd = $conn->prepare("UPDATE invoices SET payment_screenshot = ?, payment_uploaded_at = NOW() WHERE id = ?");
+            $stmt_upd->bind_param("si", $file_path, $inv_id);
+            if ($stmt_upd->execute()) {
+                // Send notification to admin/PM
+                require_once __DIR__ . '/../core/task_email_helper.php';
+                // Fetch admins
+                $admins = $conn->query("SELECT email FROM users WHERE (role IN ('super_admin', 'superadmin', 'admin', 'pm')) AND (status = 'active' OR status IS NULL)");
+                $subject = "Payment Receipt Uploaded: Invoice #{$inv_id}";
+                $heading = "New Payment Proof Uploaded";
+                $body = "<p>Client contact <strong>" . htmlspecialchars($name) . "</strong> has uploaded a payment proof screenshot for Invoice #<strong>" . intval($inv_id) . "</strong>.</p>
+                         <p>Please review and approve the payment in the admin panel.</p>";
+                while ($adm = $admins->fetch_assoc()) {
+                    if (!empty($adm['email'])) {
+                        sendClientEmail($adm['email'], $subject, $heading, $body, 0);
                     }
-                    echo "<script>alert('Payment proof uploaded successfully! Our team will review and approve it shortly.'); window.location='client_invoices.php';</script>";
-                    exit;
                 }
+                echo "<script>alert('Payment proof uploaded successfully! Our team will review and approve it shortly.'); window.location='client_invoices.php';</script>";
+                exit;
             }
         }
     }

@@ -2,13 +2,24 @@
 // ── AJAX handler (fetch only — delete uses plain form POST below) ─────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     if (session_status() === PHP_SESSION_NONE) session_start();
+    require_once __DIR__ . '/../core/config.php';
     header('Content-Type: application/json');
 
-    $conn = mysqli_connect('localhost', 'DB_USERNAME', 'DB_PASSWORD', 'DB_NAME');
-    if (!$conn) { echo json_encode(['success'=>false,'message'=>'DB error']); exit; }
-
     $user_id = intval($_SESSION['user_id'] ?? 0);
-    if (!$user_id) { echo json_encode(['success'=>false,'message'=>'Unauthorized']); exit; }
+    if (!$user_id) { http_response_code(401); echo json_encode(['success'=>false,'message'=>'Unauthorized']); exit; }
+
+    $u_st = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+    $u_st->bind_param("i", $user_id);
+    $u_st->execute();
+    $u_row = $u_st->get_result()->fetch_assoc();
+    $u_st->close();
+    if (!$u_row || strtolower(trim($u_row['status'] ?? '')) === 'deactivated' || !gfx_can_manage_resources($u_row['role'] ?? '')) {
+        http_response_code(403);
+        echo json_encode(['success'=>false,'message'=>'Forbidden']);
+        exit;
+    }
+
+    gfx_require_csrf(true);
 
     $action = $_POST['ajax_action'];
     $id     = intval($_POST['id'] ?? 0);
@@ -29,8 +40,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
 
 include 'dashboard_header.php';
 
+if (!gfx_can_manage_resources($role)) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+
 // ── Delete ────────────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_resource'])) {
+    gfx_require_csrf(false, 'manage_resources.php');
     $id = intval($_POST['resource_id'] ?? 0);
     if ($id) {
         $stmt = $conn->prepare("DELETE FROM resources WHERE id=?");
@@ -46,13 +63,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_resource'])) {
 // ── Save (add / edit) ─────────────────────────────────────────────────────────
 $errors = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_resource'])) {
+    gfx_require_csrf(false, 'manage_resources.php');
     $rid         = intval($_POST['resource_id'] ?? 0);
     $title       = trim($_POST['title']       ?? '');
     $description = trim($_POST['description'] ?? '');
     $link        = trim($_POST['link']        ?? '');
 
     if (!$title) $errors[] = 'Title is required.';
-    if ($link && !filter_var($link, FILTER_VALIDATE_URL)) $errors[] = 'Link must be a valid URL.';
+    if ($link) {
+        $safe_link = gfx_safe_url($link);
+        if (!$safe_link || !preg_match('#^https?://#i', $safe_link) || !filter_var($safe_link, FILTER_VALIDATE_URL)) {
+            $errors[] = 'Link must be a valid HTTP/HTTPS URL.';
+        } else {
+            $link = $safe_link;
+        }
+    }
 
     if (empty($errors)) {
         if ($rid) {
@@ -134,8 +159,8 @@ $total = $conn->query("SELECT COUNT(*) FROM resources")->fetch_row()[0];
                     <?= htmlspecialchars($r['description'] ?: '—') ?>
                 </span>
                 <span>
-                    <?php if ($r['link']): ?>
-                    <a href="<?= htmlspecialchars($r['link']) ?>" target="_blank" style="color:#024442;font-weight:600;font-size:13px;text-decoration:none;"><i class="fas fa-link"></i> Open</a>
+                    <?php if (!empty($r['link']) && ($safe_res_link = gfx_safe_url($r['link'], '')) !== ''): ?>
+                    <a href="<?= htmlspecialchars($safe_res_link) ?>" target="_blank" rel="noopener noreferrer" style="color:#024442;font-weight:600;font-size:13px;text-decoration:none;"><i class="fas fa-link"></i> Open</a>
                     <?php else: ?>
                     <span style="color:#aaa;">—</span>
                     <?php endif; ?>

@@ -1,6 +1,6 @@
 <?php
-error_reporting(E_ALL);
-ini_set('display_errors', '1');
+error_reporting(0);
+ini_set('display_errors', '0');
 
 include 'dashboard_header.php';
 
@@ -69,6 +69,9 @@ function buildBroadcastEmail($heading, $body_html, $category = 'Announcement') {
 // ══════════════════════════════════════════════════════════════════════════════
 //  HANDLE BROADCAST SUBMISSION
 // ══════════════════════════════════════════════════════════════════════════════
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'newsletter.php');
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_broadcast'])) {
     $subject = trim($_POST['subject'] ?? '');
     $category = trim($_POST['category'] ?? 'General Announcement');

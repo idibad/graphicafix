@@ -14,6 +14,7 @@ $active_tab = isset($_GET['tab']) ? $_GET['tab'] : 'ms-applications';
 
 // ── Handle actions ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'manage_applications.php');
     // Determine which tab to redirect back to based on the action
     $redirect_tab = isset($_POST['add_position']) || isset($_POST['edit_position']) || isset($_POST['toggle_position']) || isset($_POST['delete_position']) ? 'ms-positions' : 'ms-applications';
 
@@ -82,14 +83,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pid    = isset($_POST['pos_id']) ? intval($_POST['pos_id']) : 0;
         $status = isset($_POST['pos_status']) ? $_POST['pos_status'] : 'open';
         $new    = $status === 'open' ? 'closed' : 'open';
-        if ($pid) $conn->query("UPDATE career_positions SET status='$new' WHERE id=$pid");
+        if ($pid) {
+            $st_tp = $conn->prepare("UPDATE career_positions SET status = ? WHERE id = ?");
+            $st_tp->bind_param("si", $new, $pid);
+            $st_tp->execute();
+            $st_tp->close();
+        }
         header("Location: manage_applications.php?pos_updated=1&tab=" . $redirect_tab); exit;
     }
 
     // Delete position
     if (isset($_POST['delete_position'])) {
         $pid = isset($_POST['pos_id']) ? intval($_POST['pos_id']) : 0;
-        if ($pid) $conn->query("DELETE FROM career_positions WHERE id=$pid");
+        if ($pid) {
+            $st_dp = $conn->prepare("DELETE FROM career_positions WHERE id = ?");
+            $st_dp->bind_param("i", $pid);
+            $st_dp->execute();
+            $st_dp->close();
+        }
         header("Location: manage_applications.php?pos_deleted=1&tab=" . $redirect_tab); exit;
     }
 }

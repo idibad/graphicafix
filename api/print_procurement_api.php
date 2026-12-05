@@ -43,8 +43,13 @@ if (empty($current_role) && isset($conn)) {
     $_SESSION['role'] = $current_role;
 }
 
-if (!in_array($current_role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sales'])) {
+if (!gfx_can_access_procurement($current_role)) {
+    http_response_code(403);
     send_json(['success' => false, 'message' => 'Forbidden: Insufficient privileges for print procurement']);
+}
+
+if ($method === 'POST') {
+    gfx_require_csrf(true);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -403,16 +408,15 @@ if ($action === 'create_vendor_order') {
     $instructions = trim($_POST['special_instructions'] ?? '');
     $artwork_url  = trim($_POST['artwork_url'] ?? '');
 
-    // Handle artwork file upload if uploaded directly
+    // Handle artwork file upload if uploaded directly (hardened against RCE)
     if (isset($_FILES['artwork_file']) && $_FILES['artwork_file']['error'] === UPLOAD_ERR_OK) {
-        $upload_dir = __DIR__ . '/../uploads/print_artworks/';
-        if (!is_dir($upload_dir)) {
-            @mkdir($upload_dir, 0777, true);
+        $allowed_art = ['pdf', 'ai', 'eps', 'psd', 'jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff', 'zip', 'rar', 'cdr'];
+        $up = gfx_handle_safe_upload($_FILES['artwork_file'], $allowed_art, 50 * 1024 * 1024, __DIR__ . '/../uploads/print_artworks/', 'artwork');
+        if (!$up['success']) {
+            http_response_code(400);
+            send_json(['success' => false, 'message' => 'Artwork upload rejected: ' . $up['error']]);
         }
-        $filename = time() . '_' . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $_FILES['artwork_file']['name']);
-        if (move_uploaded_file($_FILES['artwork_file']['tmp_name'], $upload_dir . $filename)) {
-            $artwork_url = 'uploads/print_artworks/' . $filename;
-        }
+        $artwork_url = 'uploads/print_artworks/' . $up['filename'];
     }
 
     if ($vendor_id <= 0) {

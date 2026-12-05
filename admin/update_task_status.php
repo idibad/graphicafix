@@ -9,27 +9,43 @@ header('Content-Type: application/json');
 
 // Auth check
 if (!isset($_SESSION['user_id'])) {
+    http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'Unauthorized: Please log in']);
     exit;
 }
 
-$user_id = intval($_SESSION['user_id']);
-$role = strtolower($_SESSION['role'] ?? '');
-
-if (empty($role)) {
-    $u_stmt = $conn->prepare("SELECT role FROM users WHERE user_id = ?");
-    $u_stmt->bind_param("i", $user_id);
-    $u_stmt->execute();
-    $u_row = $u_stmt->get_result()->fetch_assoc();
-    $role = strtolower($u_row['role'] ?? '');
-    $_SESSION['role'] = $role;
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['success' => false, 'message' => 'POST method required']);
+    exit;
 }
+gfx_require_csrf(true);
 
-$is_admin = in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'hrm', 'sales']);
+$user_id = intval($_SESSION['user_id']);
+$u_stmt = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$u_stmt->bind_param("i", $user_id);
+$u_stmt->execute();
+$u_row = $u_stmt->get_result()->fetch_assoc();
+$u_stmt->close();
+if (!$u_row || strtolower(trim($u_row['status'] ?? 'active')) !== 'active') {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Account inactive']);
+    exit;
+}
+$role = strtolower(trim($u_row['role'] ?? ''));
+$_SESSION['role'] = $role;
+
+$is_admin = gfx_can_edit_task($role);
 
 if (isset($_POST['id'], $_POST['status'])) {
     $task_id = intval($_POST['id']);
     $status = trim($_POST['status']);
+    $allowed_statuses = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
+    if (!in_array($status, $allowed_statuses, true)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'Invalid task status']);
+        exit;
+    }
 
     // Verify ownership/permissions
     $check = $conn->prepare("SELECT id, created_by, assigned_to, project_id FROM tasks WHERE id = ?");
@@ -39,15 +55,25 @@ if (isset($_POST['id'], $_POST['status'])) {
 
     $is_member = ($t && ($t['assigned_to'] == $user_id || $t['created_by'] == $user_id || isUserAssignedToTask($conn, $task_id, $user_id)));
     if (!$t || (!$is_admin && !$is_member)) {
+        http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Unauthorized: You do not have permission to modify this task']);
         exit;
     }
 
-    // Restrict 'Completed' status to Super Admins, Admins, PMs, and Managers
-    if ($status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($role)) {
+    // Restrict 'Completed' and 'Cancelled' status to Super Admins, Admins, PMs, and Managers
+    if ($status === 'Completed' && !gfx_can_complete_task($role)) {
+        http_response_code(403);
         echo json_encode([
             'success' => false, 
             'message' => 'Restricted: Only Super Admins, Admins, or Project Managers can approve and mark a task as Completed. Please submit your task for "In Review" for manager verification.'
+        ]);
+        exit;
+    }
+    if ($status === 'Cancelled' && !gfx_can_cancel_task($role)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.'
         ]);
         exit;
     }

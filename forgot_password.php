@@ -8,7 +8,11 @@ $success_message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = trim($_POST['email'] ?? '');
     
-    if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    if (!gfx_verify_csrf(false)) {
+        $error_message = 'Invalid security token. Please refresh and try again.';
+    } elseif (function_exists('gfx_check_rate_limit') && !gfx_check_rate_limit($conn, 'forgot_password', 5, 900)) {
+        $error_message = 'Too many reset attempts. Please wait a few minutes and try again.';
+    } elseif (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error_message = 'Please enter a valid email address.';
     } else {
         $stmt = $conn->prepare("SELECT user_id, name FROM users WHERE email = ? AND (status = 'active' OR status IS NULL)");
@@ -54,8 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $stmt->close();
         } else {
-            // Check if column exists, if not, show helpful error
-            $error_message = 'Database error. Please run: ALTER TABLE users ADD COLUMN reset_token VARCHAR(64) DEFAULT NULL, ADD COLUMN reset_expires_at DATETIME DEFAULT NULL;';
+            $error_message = 'Unable to process password reset request right now. Please try again later.';
         }
     }
 }
@@ -116,6 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php else: ?>
                 <form action="forgot_password.php" method="POST">
+                    <?= gfx_csrf_field() ?>
                     <div class="form-group">
                         <label for="email">Email Address</label>
                         <input type="email" id="email" name="email" class="form-control" placeholder="Enter your email" required>

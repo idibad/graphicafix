@@ -1,7 +1,12 @@
 <?php
 include 'dashboard_header.php';
 
-$service_id = $_GET['id'] ?? 0;
+if (!gfx_can_manage_services($role)) {
+    header("Location: manage_services.php?error=unauthorized");
+    exit;
+}
+
+$service_id = intval($_GET['id'] ?? 0);
 
 // Fetch service
 $stmt = $conn->prepare("SELECT * FROM services WHERE id = ?");
@@ -34,14 +39,15 @@ unset($pkg);
 
 // ── Handle POST ──────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, "edit_service.php?id={$service_id}");
 
-    $title            = $_POST['title'];
-    $description      = $_POST['description'];
-    $icon             = $_POST['icon'];
-    $icon_style       = $_POST['icon_style'];
-    $status           = $_POST['status'];
-    $starting_price   = $_POST['starting_price'];
-    $discount_percent = $_POST['discount_percent'];
+    $title            = trim($_POST['title'] ?? '');
+    $description      = trim($_POST['description'] ?? '');
+    $icon             = trim($_POST['icon'] ?? '');
+    $icon_style       = trim($_POST['icon_style'] ?? '');
+    $status           = in_array($_POST['status'] ?? '', ['active', 'inactive', 'draft'], true) ? $_POST['status'] : 'active';
+    $starting_price   = $_POST['starting_price'] ?? '0';
+    $discount_percent = $_POST['discount_percent'] ?? '0';
 
     // Update service
     $stmt = $conn->prepare("UPDATE services SET 

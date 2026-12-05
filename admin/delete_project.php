@@ -1,12 +1,14 @@
 <?php
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm'])) {
+if (!gfx_can_delete_project($role)) {
     header("Location: manage_projects.php?error=unauthorized");
     exit;
 }
 
-$project_id = intval($_GET['id'] ?? 0);
+gfx_require_csrf(false, 'manage_projects.php?error=csrf', true);
+
+$project_id = intval($_POST['id'] ?? $_GET['id'] ?? 0);
 
 if (!$project_id) {
     echo "<script>alert('Invalid project ID.');window.location='manage_projects.php';</script>";

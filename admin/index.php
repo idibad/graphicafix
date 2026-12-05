@@ -110,25 +110,38 @@ $conn->query("CREATE TABLE IF NOT EXISTS daily_progress_reports (
 
 // ── 2. Handle POST Requests (Teacher Actions) ──
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $role === 'teacher') {
+    gfx_require_csrf(false, 'index.php');
     if (isset($_POST['post_meeting'])) {
-        $cid = intval($_POST['course_id']);
-        $topic = trim($_POST['topic']);
-        $link = trim($_POST['meeting_link']);
-        $time = $_POST['start_time'];
-        
-        $s = $conn->prepare("INSERT INTO live_sessions (course_id, teacher_id, topic, meeting_link, start_time) VALUES (?, ?, ?, ?, ?)");
-        $s->bind_param("iisss", $cid, $user_id, $topic, $link, $time);
-        $s->execute();
+        $cid = intval($_POST['course_id'] ?? 0);
+        $topic = trim($_POST['topic'] ?? '');
+        $link = gfx_safe_url(trim($_POST['meeting_link'] ?? ''), '');
+        $time = trim($_POST['start_time'] ?? '');
+
+        // Double-validate teacher owns the course & URL uses http/https
+        $own = $conn->prepare("SELECT id FROM courses WHERE id = ? AND instructor_id = ? LIMIT 1");
+        $own->bind_param("ii", $cid, $user_id);
+        $own->execute();
+        $owns_course = ($own->get_result()->num_rows > 0);
+        $own->close();
+
+        if ($owns_course && $topic !== '' && preg_match('/^https?:\/\//i', $link)) {
+            $s = $conn->prepare("INSERT INTO live_sessions (course_id, teacher_id, topic, meeting_link, start_time) VALUES (?, ?, ?, ?, ?)");
+            $s->bind_param("iisss", $cid, $user_id, $topic, $link, $time);
+            $s->execute();
+            $s->close();
+        }
         header("Location: index.php?meeting_posted=1"); exit;
     }
     
     if (isset($_POST['update_recording'])) {
-        $sid = intval($_POST['session_id']);
-        $rec_link = trim($_POST['recording_link']);
-        
-        $s = $conn->prepare("UPDATE live_sessions SET recording_link = ? WHERE id = ? AND teacher_id = ?");
-        $s->bind_param("sii", $rec_link, $sid, $user_id);
-        $s->execute();
+        $sid = intval($_POST['session_id'] ?? 0);
+        $rec_link = gfx_safe_url(trim($_POST['recording_link'] ?? ''), '');
+        if ($sid > 0 && ($rec_link === '' || preg_match('/^https?:\/\//i', $rec_link))) {
+            $s = $conn->prepare("UPDATE live_sessions SET recording_link = ? WHERE id = ? AND teacher_id = ?");
+            $s->bind_param("sii", $rec_link, $sid, $user_id);
+            $s->execute();
+            $s->close();
+        }
         header("Location: index.php?recording_added=1"); exit;
     }
 }
@@ -301,12 +314,18 @@ elseif ($role === 'teacher') {
 }
 elseif ($role === 'student') {
     // Student Data
-    $my_enrollments = $conn->query("
+    $enr_stmt = $conn->prepare("
         SELECT e.*, c.title, c.thumbnail 
         FROM course_enrollments e 
         JOIN courses c ON e.course_id = c.id 
-        WHERE e.student_email = '$email'
+        WHERE e.student_email = ?
     ");
+    $my_enrollments = null;
+    if ($enr_stmt) {
+        $enr_stmt->bind_param("s", $email);
+        $enr_stmt->execute();
+        $my_enrollments = $enr_stmt->get_result();
+    }
     
     $stats['active_courses'] = 0;
     $stats['completed'] = 0;
@@ -1354,6 +1373,13 @@ a.stat-card:active {
 
 <div class="dashboard-container">
 
+    <?php if (isset($_GET['error']) && $_GET['error'] === 'unauthorized'): ?>
+    <div class="alert alert-danger alert-dismissible fade show" role="alert" style="border-radius:12px;margin-bottom:18px;">
+        <i class="fas fa-lock me-2"></i><strong>Access Denied:</strong> You do not have permission to access that page or action.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    <?php endif; ?>
+
     <div class="ov-topbar">
         <div class="ov-topbar-title">
             <h1>Welcome back, <?= htmlspecialchars($name) ?></h1>
@@ -1400,7 +1426,7 @@ a.stat-card:active {
             ($motm_disp_email !== '' && isset($email) && strtolower(trim($email)) === $motm_disp_email)
             || ($motm_disp_name !== '' && strtolower(trim($name ?? '')) === strtolower($motm_disp_name))
         );
-        $can_manage_spotlight = in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm']);
+        $can_manage_spotlight = function_exists('gfx_can_manage_team') ? gfx_can_manage_team($role) : in_array($role, ['super_admin', 'superadmin', 'admin', 'hrm'], true);
         $meta_bits = array_filter([$motm_disp_role, $motm_disp_dept]);
     ?>
     <!-- Full-Width Graphicafix Family Spotlight Card -->
@@ -1706,12 +1732,12 @@ a.stat-card:active {
                     <div class="client">
                         <div class="avatar <?= in_array($u['role'],['pink','blue','green','orange','purple']) ? $u['role'] : 'blue' ?>"
                              style="width:32px;height:32px;font-size:13px;">
-                            <?= strtoupper(substr($u['name'],0,1)) ?>
+                            <?= htmlspecialchars(strtoupper(substr($u['name'] ?? 'U', 0, 1)), ENT_QUOTES, 'UTF-8') ?>
                         </div>
-                        <strong style="font-size:13.5px;"><?= htmlspecialchars($u['name']) ?></strong>
+                        <strong style="font-size:13.5px;"><?= htmlspecialchars($u['name'], ENT_QUOTES, 'UTF-8') ?></strong>
                     </div>
-                    <span data-label="Email" style="font-size:13px;color:#666;"><?= htmlspecialchars($u['email']) ?></span>
-                    <span data-label="Role"><span class="role-badge <?= strtolower($u['role']) ?>"><?= ucfirst($u['role']) ?></span></span>
+                    <span data-label="Email" style="font-size:13px;color:#666;"><?= htmlspecialchars($u['email'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <span data-label="Role"><span class="role-badge <?= htmlspecialchars(strtolower($u['role']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(ucfirst($u['role']), ENT_QUOTES, 'UTF-8') ?></span></span>
                 </div>
                 <?php endwhile; ?>
             </div>
@@ -1847,7 +1873,9 @@ a.stat-card:active {
 
             <div class="card-header-custom" style="margin-top:10px;">
                 <h3><i class="fas fa-bullhorn"></i> Latest Notices</h3>
+                <?php if (function_exists('gfx_can_manage_notices') && gfx_can_manage_notices($role)): ?>
                 <a href="manage_notices.php" class="view-all-link">Manage →</a>
+                <?php endif; ?>
             </div>
             <?php
                 mysqli_data_seek($notice_result, 0);
@@ -1894,7 +1922,7 @@ a.stat-card:active {
                     <div style="font-size:12.5px;color:#888;"><?= htmlspecialchars(substr($task['description'] ?? '',0,60)) ?><?= strlen($task['description'] ?? '')>60?'…':'' ?></div>
                 </div>
                 <span data-label="Priority">
-                    <span class="task-priority priority-<?= strtolower($task['priority']) ?>"><?= $task['priority'] ?></span>
+                    <span class="task-priority priority-<?= htmlspecialchars(strtolower($task['priority'] ?? 'medium'), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($task['priority'] ?? 'Medium', ENT_QUOTES, 'UTF-8') ?></span>
                 </span>
                 <span data-label="Assignee" title="<?= htmlspecialchars($t_names_title ?: 'Unassigned') ?>">
                     <?php if (!empty($t_members)): ?>
@@ -1905,17 +1933,21 @@ a.stat-card:active {
                         </span>
                     </div>
                     <?php elseif (!empty($task['assigned_to'])): ?>
-                    <span class="assignee-chip"><i class="fas fa-user"></i> User #<?= $task['assigned_to'] ?></span>
+                    <span class="assignee-chip"><i class="fas fa-user"></i> User #<?= intval($task['assigned_to']) ?></span>
                     <?php else: ?>
                     <span style="color:#aaa;font-size:13px;">—</span>
                     <?php endif; ?>
                 </span>
                 <span data-label="Due" style="font-size:12.5px;color:#64748b;font-weight:600;"><i class="far fa-calendar-alt" style="margin-right:4px;color:#94a3b8 !important;"></i><?= !empty($task['due_date']) ? date('M d, Y', strtotime($task['due_date'])) : 'No date' ?></span>
                 <span>
+                    <?php if (function_exists('gfx_can_complete_task') && gfx_can_complete_task($role)): ?>
                     <input type="checkbox" class="task-status"
-                        data-task-id="<?= $task['id'] ?>"
+                        data-task-id="<?= intval($task['id']) ?>"
                         <?= $task['status'] === 'Completed' ? 'checked' : '' ?>
                         style="width:18px;height:18px;cursor:pointer;accent-color:var(--accent);">
+                    <?php else: ?>
+                    <span class="status-pill <?= htmlspecialchars(strtolower(str_replace(' ', '-', $task['status'] ?? 'pending')), ENT_QUOTES, 'UTF-8') ?>" style="font-size:10.5px;"><?= htmlspecialchars($task['status'] ?? 'Pending', ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php endif; ?>
                 </span>
             </div>
             <?php endforeach; ?>
@@ -1932,7 +1964,7 @@ a.stat-card:active {
         </div>
         <div class="resources-list">
             <?php mysqli_data_seek($resource_result, 0); while($resource = mysqli_fetch_assoc($resource_result)): ?>
-            <a href="<?= htmlspecialchars($resource['link']) ?>" class="resource-item" target="_blank">
+            <a href="<?= htmlspecialchars(gfx_safe_url($resource['link']), ENT_QUOTES, 'UTF-8') ?>" class="resource-item" target="_blank" rel="noopener noreferrer">
                 <div class="resource-icon"><i class="fas fa-file-alt"></i></div>
                 <div class="resource-info">
                     <div class="resource-title"><?= htmlspecialchars($resource['title']) ?></div>
@@ -2001,14 +2033,15 @@ a.stat-card:active {
                                 <div class="m-course"><i class="fas fa-book" style="color:#aaa;"></i> <?= htmlspecialchars($sess['course_title']) ?></div>
                             </div>
                             <div class="m-actions">
-                                <a href="<?= htmlspecialchars($sess['meeting_link']) ?>" target="_blank" class="btn-meet"><i class="fas fa-play"></i> Host Now</a>
+                                <a href="<?= htmlspecialchars(gfx_safe_url($sess['meeting_link']), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn-meet"><i class="fas fa-play"></i> Host Now</a>
                             </div>
                         </div>
                         
                         <form method="POST" style="margin-top: 15px; background:#f9fbfc; padding:12px; border-radius:10px; display:flex; gap:10px; border:1px dashed #d0d0d0;">
+                            <?= gfx_csrf_field() ?>
                             <input type="hidden" name="update_recording" value="1">
-                            <input type="hidden" name="session_id" value="<?= $sess['id'] ?>">
-                            <input type="url" name="recording_link" placeholder="Paste Recording URL here..." value="<?= htmlspecialchars($sess['recording_link'] ?? '') ?>" style="flex:1; padding:8px 12px; border:1px solid #ddd; border-radius:6px; font-size:.85rem; outline:none;">
+                            <input type="hidden" name="session_id" value="<?= intval($sess['id']) ?>">
+                            <input type="url" name="recording_link" placeholder="Paste Recording URL here..." value="<?= htmlspecialchars($sess['recording_link'] ?? '', ENT_QUOTES, 'UTF-8') ?>" style="flex:1; padding:8px 12px; border:1px solid #ddd; border-radius:6px; font-size:.85rem; outline:none;">
                             <button type="submit" class="btn btn-primary-custom" style="padding:8px 16px; border-radius:6px; font-size:.85rem;">Save Link</button>
                         </form>
                     </div>
@@ -2024,6 +2057,7 @@ a.stat-card:active {
                 <div class="d-card" style="margin-bottom:20px;">
                     <h3 class="d-card-title"><i class="fas fa-plus-circle" style="color:var(--accent);"></i> Post Meeting</h3>
                     <form method="POST">
+                        <?= gfx_csrf_field() ?>
                         <input type="hidden" name="post_meeting" value="1">
                         
                         <div class="form-group" style="margin-bottom:15px;">
@@ -2162,10 +2196,10 @@ a.stat-card:active {
                                     <span style="color:#888; font-size:12px;">Instructor: <?= htmlspecialchars($m['teacher_name'] ?? 'Instructor') ?></span>
                                 </div>
                                 <div class="m-actions">
-                                    <a href="<?= htmlspecialchars($m['meeting_link']) ?>" target="_blank" class="btn-meet"><i class="fas fa-video"></i> Join Live Class</a>
+                                    <a href="<?= htmlspecialchars(gfx_safe_url($m['meeting_link']), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn-meet"><i class="fas fa-video"></i> Join Live Class</a>
                                     
                                     <?php if(!empty($m['recording_link'])): ?>
-                                        <a href="<?= htmlspecialchars($m['recording_link']) ?>" target="_blank" class="btn-rec"><i class="fas fa-play-circle"></i> Watch Recording</a>
+                                        <a href="<?= htmlspecialchars(gfx_safe_url($m['recording_link']), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn-rec"><i class="fas fa-play-circle"></i> Watch Recording</a>
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -2215,7 +2249,7 @@ a.stat-card:active {
                         <?php foreach($active_courses_list as $ac): ?>
                             <div class="sc-card">
                                 <?php if(!empty($ac['thumbnail'])): ?>
-                                    <img src="<?= $ac['thumbnail'] ?>" class="sc-img">
+                                    <img src="<?= htmlspecialchars(gfx_safe_url($ac['thumbnail']), ENT_QUOTES, 'UTF-8') ?>" class="sc-img" alt="">
                                 <?php else: ?>
                                <div class="sc-img" style="display:flex;align-items:center;justify-content:center;font-size:1.5rem;color:#fff;"><i class="fas fa-graduation-cap"></i></div>
                                 <?php endif; ?>
@@ -2488,6 +2522,24 @@ a.stat-card:active {
                 <span class="ov-action-ico"><i class="fas fa-clock" style="color:#0d9488 !important;"></i></span>
                 <span>Attendance</span>
             </a>
+            <?php if ($role === 'hrm'): ?>
+            <a href="manage_team.php" class="ov-action-tile">
+                <span class="ov-action-ico"><i class="fas fa-id-badge" style="color:#0284c7 !important;"></i></span>
+                <span>Staff Directory</span>
+            </a>
+            <a href="salaries.php" class="ov-action-tile">
+                <span class="ov-action-ico"><i class="fas fa-file-invoice-dollar" style="color:#059669 !important;"></i></span>
+                <span>Payroll</span>
+            </a>
+            <a href="manage_applications.php" class="ov-action-tile">
+                <span class="ov-action-ico"><i class="fas fa-file-alt" style="color:#7c3aed !important;"></i></span>
+                <span>Applications</span>
+            </a>
+            <a href="deduction_tickets.php" class="ov-action-tile">
+                <span class="ov-action-ico"><i class="fas fa-ticket-alt" style="color:#dc2626 !important;"></i></span>
+                <span>Dispute Tickets</span>
+            </a>
+            <?php else: ?>
             <a href="tasks.php" class="ov-action-tile">
                 <span class="ov-action-ico"><i class="fas fa-tasks" style="color:#365314 !important;"></i></span>
                 <span>My Tasks</span>
@@ -2504,10 +2556,7 @@ a.stat-card:active {
                 <span class="ov-action-ico"><i class="fas fa-ticket-alt" style="color:#dc2626 !important;"></i></span>
                 <span>Dispute Ticket</span>
             </a>
-            <a href="price_calculator.php" class="ov-action-tile">
-                <span class="ov-action-ico"><i class="fas fa-calculator" style="color:#0284c7 !important;"></i></span>
-                <span>Price Calc</span>
-            </a>
+            <?php endif; ?>
             <a href="entertainment.php" class="ov-action-tile">
                 <span class="ov-action-ico"><i class="fas fa-gamepad" style="color:#db2777 !important;"></i></span>
                 <span>Entertainment</span>
@@ -2539,7 +2588,11 @@ a.stat-card:active {
                     $t_is_overdue = (!empty($task['due_date']) && strtotime($task['due_date']) < strtotime(date('Y-m-d')) && $task['status'] !== 'Completed');
                 ?>
                 <div class="ov-task-row">
-                    <input type="checkbox" class="task-status ov-task-check" data-task-id="<?= $task['id'] ?>" <?= $task['status'] === 'Completed' ? 'checked' : '' ?>>
+                    <?php if (function_exists('gfx_can_complete_task') && gfx_can_complete_task($role)): ?>
+                    <input type="checkbox" class="task-status ov-task-check" data-task-id="<?= intval($task['id']) ?>" <?= $task['status'] === 'Completed' ? 'checked' : '' ?>>
+                    <?php else: ?>
+                    <span style="width:18px;height:18px;margin-top:2px;display:inline-flex;align-items:center;justify-content:center;color:#65a30d;flex-shrink:0;" title="<?= htmlspecialchars($task['status'] ?? 'Pending', ENT_QUOTES, 'UTF-8') ?>"><i class="far fa-circle" style="font-size:13px;"></i></span>
+                    <?php endif; ?>
                     <div style="flex:1; min-width:0;">
                         <div class="task-title" style="font-weight:700; color:#0f172a; font-size:0.9rem; display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:2px;">
                             <a href="task_details.php?id=<?= $task['id'] ?>" style="color:inherit; text-decoration:none;"><?= htmlspecialchars($task['title']) ?></a>
@@ -2623,7 +2676,7 @@ a.stat-card:active {
                     while($resource = mysqli_fetch_assoc($resource_result)):
                         if ($rc >= 4) break; $rc++;
                     ?>
-                    <a href="<?= htmlspecialchars($resource['link']) ?>" class="resource-item" target="_blank">
+                    <a href="<?= htmlspecialchars(gfx_safe_url($resource['link']), ENT_QUOTES, 'UTF-8') ?>" class="resource-item" target="_blank" rel="noopener noreferrer">
                         <div class="resource-icon"><i class="fas fa-file-alt"></i></div>
                         <div class="resource-info">
                             <div class="resource-title"><?= htmlspecialchars($resource['title']) ?></div>

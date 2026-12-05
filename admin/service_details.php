@@ -1,7 +1,13 @@
 <?php
 include 'dashboard_header.php';
 
-$service_id = $_GET['id'] ?? 0;
+if (!gfx_can_manage_services($role) && $role !== 'sales') {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+$can_edit_services = gfx_can_manage_services($role);
+
+$service_id = intval($_GET['id'] ?? 0);
 
 // Fetch service
 $stmt = $conn->prepare("SELECT * FROM services WHERE id = ?");
@@ -61,12 +67,14 @@ function getServiceStatusClass($status) {
                 <button class="btn btn-secondary" onclick="window.location='manage_services.php'">
                     <span>←</span> Back
                 </button>
+                <?php if ($can_edit_services): ?>
                 <button class="btn btn-secondary" onclick="window.location='edit_service.php?id=<?= $service_id ?>'">
                     <span><i class="fas fa-pencil-alt"></i>️</span> Edit
                 </button>
                 <button class="btn btn-primary" onclick="window.location='edit_service.php?id=<?= $service_id ?>'">
                     <span><i class="fas fa-plus"></i></span> Add Package
                 </button>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -402,14 +410,15 @@ function getServiceStatusClass($status) {
 </style>
 
 <script>
+const GFX_SRV_CSRF = <?= json_encode(gfx_csrf_token()) ?>;
 function deletePackage(id) {
     if (!confirm('Are you sure you want to delete this package and all its features?')) return;
-    window.location = 'delete_package.php?id=' + id + '&service_id=<?= $service_id ?>';
+    window.location = 'delete_package.php?id=' + encodeURIComponent(id) + '&service_id=<?= (int)$service_id ?>&_csrf_token=' + encodeURIComponent(GFX_SRV_CSRF);
 }
 
 function deleteService(id) {
     if (!confirm('Are you sure you want to delete this service? This will also delete all packages and features.')) return;
-    window.location = 'delete_service.php?id=' + id;
+    window.location = 'delete_service.php?id=' + encodeURIComponent(id) + '&_csrf_token=' + encodeURIComponent(GFX_SRV_CSRF);
 }
 </script>
 

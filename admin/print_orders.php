@@ -31,10 +31,11 @@ if (isset($conn) && $conn instanceof mysqli) {
 // Handle Status Update
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status'])) {
+    gfx_require_csrf(false, 'print_orders.php');
     $order_id = intval($_POST['order_id'] ?? 0);
     $new_status = trim($_POST['order_status'] ?? '');
     $allowed = ['assigned', 'acknowledged', 'in_production', 'qc_ready', 'dispatched', 'delivered', 'cancelled'];
-    if ($order_id > 0 && in_array($new_status, $allowed)) {
+    if ($order_id > 0 && in_array($new_status, $allowed, true)) {
         $stmt = $conn->prepare("UPDATE print_vendor_orders SET order_status = ? WHERE id = ?");
         $stmt->bind_param("si", $new_status, $order_id);
         $stmt->execute();
@@ -43,19 +44,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
     }
 }
 
-// Query Orders
-$status_filter = trim($_GET['status'] ?? 'all');
-$where = "1=1";
-if ($status_filter !== 'all' && !empty($status_filter)) {
-    $where .= " AND pvo.order_status = '" . $conn->real_escape_string($status_filter) . "'";
-}
-
-$orders_query = "SELECT pvo.*, pv.company_name AS vendor_name, pv.whatsapp AS vendor_whatsapp, pv.city AS vendor_city
+// Query Orders (strictly whitelisted filter + prepared statement)
+$allowed_order_filters = ['all', 'assigned', 'acknowledged', 'in_production', 'qc_ready', 'dispatched', 'delivered', 'cancelled'];
+$status_filter = in_array(trim($_GET['status'] ?? 'all'), $allowed_order_filters, true) ? trim($_GET['status']) : 'all';
+if ($status_filter !== 'all') {
+    $o_stmt = $conn->prepare("SELECT pvo.*, pv.company_name AS vendor_name, pv.whatsapp AS vendor_whatsapp, pv.city AS vendor_city
                  FROM print_vendor_orders pvo
                  JOIN print_vendors pv ON pv.id = pvo.vendor_id
-                 WHERE {$where}
-                 ORDER BY pvo.id DESC";
-$orders_res = $conn->query($orders_query);
+                 WHERE pvo.order_status = ?
+                 ORDER BY pvo.id DESC");
+    $o_stmt->bind_param("s", $status_filter);
+    $o_stmt->execute();
+    $orders_res = $o_stmt->get_result();
+} else {
+    $orders_res = $conn->query("SELECT pvo.*, pv.company_name AS vendor_name, pv.whatsapp AS vendor_whatsapp, pv.city AS vendor_city
+                 FROM print_vendor_orders pvo
+                 JOIN print_vendors pv ON pv.id = pvo.vendor_id
+                 ORDER BY pvo.id DESC");
+}
 $orders = [];
 $total_po_value = 0;
 $total_margin_value = 0;

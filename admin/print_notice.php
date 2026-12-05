@@ -10,10 +10,20 @@ ini_set('display_errors', '0');
 
 require_once __DIR__ . '/../core/config.php';
 
-// Auth check
+// Auth check — internal staff only (block clients and students)
 if (empty($_SESSION['user_id'])) {
     header('Location: login.php');
     exit;
+}
+$pn_uid = (int)$_SESSION['user_id'];
+$pn_st = $conn->prepare("SELECT role, status FROM users WHERE user_id = ? LIMIT 1");
+$pn_st->bind_param("i", $pn_uid);
+$pn_st->execute();
+$pn_user = $pn_st->get_result()->fetch_assoc();
+$pn_st->close();
+if (!$pn_user || strtolower(trim($pn_user['status'] ?? '')) === 'deactivated' || !gfx_is_internal_staff($pn_user['role'] ?? '')) {
+    http_response_code(403);
+    die('Access Denied. Internal notices are restricted to staff members.');
 }
 
 $notice_id = isset($_GET['id']) ? intval($_GET['id']) : 0;

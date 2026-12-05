@@ -12,22 +12,67 @@ ensure_task_delay_schema($conn);
 $task_id   = isset($_GET['id']) ? intval($_GET['id']) : 0;
 $user_id   = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $user_role = strtolower($_SESSION['role'] ?? '');
-$is_admin  = canUserCompleteTask($user_role);
+$is_admin  = gfx_can_complete_task($user_role);
+$can_edit_brief = gfx_can_edit_task_brief($user_role);
+$can_cancel_task = gfx_can_cancel_task($user_role);
 
 if (!$task_id || !$user_id) {
     echo "<script>window.location='tasks.php';</script>";
     exit;
 }
 
-// ── Handle Status Update from Details Page ───────────────────────────────────
+// ── Fetch Task, Project, Client and User Data FIRST (prevents POST IDOR) ─────
+$stmt = $conn->prepare("
+    SELECT t.*, 
+           u_assign.name AS assignee_name, u_assign.email AS assignee_email,
+           u_create.name AS creator_name, u_create.email AS creator_email,
+           u_rev.name AS reviewer_name,
+           p.project_name, c.client_name
+    FROM tasks t
+    LEFT JOIN users u_assign ON t.assigned_to = u_assign.user_id
+    LEFT JOIN users u_create ON t.created_by = u_create.user_id
+    LEFT JOIN users u_rev ON t.extension_reviewed_by = u_rev.user_id
+    LEFT JOIN projects p ON t.project_id = p.id
+    LEFT JOIN clients c ON t.client_id = c.id
+    WHERE t.id = ?
+");
+$task = null;
+if ($stmt) {
+    $stmt->bind_param("i", $task_id);
+    $stmt->execute();
+    $task = $stmt->get_result()->fetch_assoc();
+}
+
+// ── Security Check (enforced before ANY mutation or render) ───────────────────
+if (!$task) {
+    echo "<div class='height-100'><div class='main-card' style='text-align:center; padding: 50px;'><h2 style='color:#ef4444;'>Task Not Found</h2><p>This task does not exist or has been deleted.</p><a href='tasks.php' class='btn-primary-custom'>Go Back</a></div></div>";
+    include('dashboard_footer.php');
+    exit;
+}
+
+$is_task_member = ($task['assigned_to'] == $user_id || $task['created_by'] == $user_id || isUserAssignedToTask($conn, $task_id, $user_id));
+if (!$is_admin && !$is_task_member) {
+    echo "<div class='height-100'><div class='main-card' style='text-align:center; padding: 50px;'><h2 style='color:#ef4444;'>Unauthorized Access</h2><p>You do not have permission to view this task.</p><a href='tasks.php' class='btn-primary-custom'>Go Back</a></div></div>";
+    include('dashboard_footer.php');
+    exit;
+}
+
+// ── Handle Status Update from Details Page (post-auth, CSRF-protected) ───────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
+    gfx_require_csrf(false, "task_details.php?id=" . $task_id);
     $new_status = isset($_POST['new_status']) ? trim($_POST['new_status']) : '';
     $allowed = array('Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled');
     
-    if (in_array($new_status, $allowed)) {
-        // STRICT PERMISSION CHECK: Only Super Admins, Admins, or PMs can complete a task
+    if (in_array($new_status, $allowed, true)) {
+        // STRICT PERMISSION CHECK: Only Super Admins, Admins, Managers, or PMs can complete or cancel a task
         if ($new_status === 'Completed' && !$is_admin) {
             $_SESSION['toast_msg'] = 'Restricted: Only Super Admins, Admins, or Project Managers can approve and complete tasks. Please submit for "In Review".';
+            $_SESSION['toast_type'] = 'error';
+            header("Location: task_details.php?id=" . $task_id);
+            exit;
+        }
+        if ($new_status === 'Cancelled' && !$can_cancel_task) {
+            $_SESSION['toast_msg'] = 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.';
             $_SESSION['toast_type'] = 'error';
             header("Location: task_details.php?id=" . $task_id);
             exit;
@@ -52,41 +97,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
         header("Location: task_details.php?id=" . $task_id . "&updated=1");
         exit;
     }
-}
-
-// ── Fetch Task, Project, Client and User Data ─────────────────────────────────
-$stmt = $conn->prepare("
-    SELECT t.*, 
-           u_assign.name AS assignee_name, u_assign.email AS assignee_email,
-           u_create.name AS creator_name, u_create.email AS creator_email,
-           u_rev.name AS reviewer_name,
-           p.project_name, c.client_name
-    FROM tasks t
-    LEFT JOIN users u_assign ON t.assigned_to = u_assign.user_id
-    LEFT JOIN users u_create ON t.created_by = u_create.user_id
-    LEFT JOIN users u_rev ON t.extension_reviewed_by = u_rev.user_id
-    LEFT JOIN projects p ON t.project_id = p.id
-    LEFT JOIN clients c ON t.client_id = c.id
-    WHERE t.id = ?
-");
-if ($stmt) {
-    $stmt->bind_param("i", $task_id);
-    $stmt->execute();
-    $task = $stmt->get_result()->fetch_assoc();
-}
-
-// ── Security Check ────────────────────────────────────────────────────────────
-if (!$task) {
-    echo "<div class='height-100'><div class='main-card' style='text-align:center; padding: 50px;'><h2 style='color:#ef4444;'>Task Not Found</h2><p>This task does not exist or has been deleted.</p><a href='tasks.php' class='btn-primary-custom'>Go Back</a></div></div>";
-    include('dashboard_footer.php');
-    exit;
-}
-
-$is_task_member = ($task['assigned_to'] == $user_id || $task['created_by'] == $user_id || isUserAssignedToTask($conn, $task_id, $user_id));
-if (!$is_admin && !$is_task_member) {
-    echo "<div class='height-100'><div class='main-card' style='text-align:center; padding: 50px;'><h2 style='color:#ef4444;'>Unauthorized Access</h2><p>You do not have permission to view this task.</p><a href='tasks.php' class='btn-primary-custom'>Go Back</a></div></div>";
-    include('dashboard_footer.php');
-    exit;
 }
 
 // ── Fetch Assignees (Grouped Task Support) ───────────────────────────────────
@@ -574,11 +584,13 @@ $priorityBadge = getPriorityBadge($task['priority']);
         </div>
 
         <div style="display:flex; gap:8px;">
+            <?php if ($can_edit_brief): ?>
             <button type="button" class="btn-outline-custom" style="padding:7px 14px; font-size:12.5px;" onclick="openBriefModal()">
                 <i class="fas fa-edit"></i> Edit Brief
             </button>
+            <?php endif; ?>
             <?php if ($is_admin): ?>
-            <a href="create_task.php?edit=<?= $task['id'] ?>" class="btn-primary-custom" style="padding:7px 14px; font-size:12.5px;">
+            <a href="create_task.php?edit=<?= intval($task['id']) ?>" class="btn-primary-custom" style="padding:7px 14px; font-size:12.5px;">
                 <i class="fas fa-cog"></i> Settings
             </a>
             <?php endif; ?>
@@ -1071,6 +1083,7 @@ $priorityBadge = getPriorityBadge($task['priority']);
                 <div class="td-side-section">
                     <div class="td-side-title">Status</div>
                     <form method="POST">
+                        <?= gfx_csrf_field() ?>
                         <input type="hidden" name="update_status" value="1">
                         <select name="new_status" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; font-weight:600; color:#0f172a;">
                             <option value="Pending" <?= $task['status'] == 'Pending' ? 'selected' : '' ?>>Pending</option>
@@ -1081,7 +1094,11 @@ $priorityBadge = getPriorityBadge($task['priority']);
                             <?php else: ?>
                             <option value="Completed" disabled style="color:#94a3b8;">Completed (Admin only)</option>
                             <?php endif; ?>
+                            <?php if ($can_cancel_task): ?>
                             <option value="Cancelled" <?= $task['status'] == 'Cancelled' ? 'selected' : '' ?>>Cancelled</option>
+                            <?php elseif ($task['status'] == 'Cancelled'): ?>
+                            <option value="Cancelled" selected disabled>Cancelled</option>
+                            <?php endif; ?>
                         </select>
                         <button type="submit" class="btn-primary-custom" style="width:100%; margin-top:10px; padding:8px 14px; font-size:12.5px; font-weight:700;">
                             <i class="fas fa-sync-alt"></i> Update Status
@@ -1186,7 +1203,13 @@ $priorityBadge = getPriorityBadge($task['priority']);
 function showToast(msg, type='success') {
     const t = document.createElement('div');
     t.style.cssText = `background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 16px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 12px rgba(0,0,0,.08);font-size:13px;border-left:3px solid ${type==='success'?'#10b981':'#ef4444'};`;
-    t.innerHTML = `<span style="font-weight:800;color:${type==='success'?'#10b981':'#ef4444'}">${type==='success'?'✓':'✕'}</span><span>${msg}</span>`;
+    const ico = document.createElement('span');
+    ico.style.cssText = `font-weight:800;color:${type==='success'?'#10b981':'#ef4444'}`;
+    ico.textContent = type === 'success' ? '✓' : '✕';
+    const txt = document.createElement('span');
+    txt.textContent = String(msg ?? '');
+    t.appendChild(ico);
+    t.appendChild(txt);
     document.getElementById('toastContainer').appendChild(t);
     setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .25s'; setTimeout(()=>t.remove(),250); }, 3000);
 }

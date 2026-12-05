@@ -57,25 +57,20 @@ if ($role === 'student') {
     exit;
 }
 
-// 2. Clients and Client Sub-users are strictly confined to client portal pages
-if ($role === 'client' || $role === 'client_sub') {
-    $allowed_client_scripts = [
-        'index.php',
-        'client_projects.php',
-        'client_project_details.php',
-        'client_invoices.php',
-        'client_users.php',
-        'client_info.php',
-        'client_approval.php',
-        'profile.php',
-        'profile_edit.php',
-        'logout.php'
-    ];
-    if (!in_array($current_admin_script, $allowed_client_scripts)) {
+// 2. Enforce centralized page-level role allowlist across ALL roles (clients, staff, HR, sales, PM, manager, admin, teacher)
+if (function_exists('gfx_is_admin_page_allowed') && !gfx_is_admin_page_allowed($role, $current_admin_script)) {
+    if ($role === 'client' || $role === 'client_sub') {
         header("Location: index.php?error=unauthorized");
-        exit;
+    } else {
+        $_SESSION['toast_msg']  = 'Access denied: Your role does not have permission to view that section.';
+        $_SESSION['toast_type'] = 'error';
+        header("Location: index.php?error=unauthorized");
     }
+    exit;
 }
+
+// Ensure unified CSRF token is initialized for this session
+$gfx_csrf_token = function_exists('gfx_csrf_token') ? gfx_csrf_token() : '';
 
 // Auto-patch notices table schema
 $existing_not_cols = @array_column(
@@ -361,18 +356,6 @@ $menus = [
             ]
         ],
         [
-            'title' => 'Sales & Tools',
-            'link'  => '#',
-            'icon'  => 'fas fa-file-invoice-dollar',
-            'submenus' => [
-                ['title' => 'Price Calculator',     'link' => 'price_calculator.php',    'icon' => 'fas fa-calculator'],
-                ['title' => 'Print Procurement',    'link' => 'print_procurement.php',   'icon' => 'fas fa-print'],
-                ['title' => 'Print Vendors',        'link' => 'print_vendors.php',       'icon' => 'fas fa-warehouse'],
-                ['title' => 'Print Orders (POs)',   'link' => 'print_orders.php',        'icon' => 'fas fa-boxes'],
-                ['title' => 'Vendor Rate Portal',   'link' => 'vendor_login.php',        'icon' => 'fas fa-sign-in-alt'],
-            ]
-        ],
-        [
             'title' => 'Account & Settings',
             'link'  => 'profile.php',
             'icon'  => 'fas fa-cog',
@@ -642,7 +625,6 @@ $menus = [
             'icon'  => 'fas fa-tasks',
             'submenus' => [
                 ['title' => 'My Tasks',             'link' => 'tasks.php',               'icon' => 'fas fa-clipboard-list'],
-                ['title' => 'Create Task',          'link' => 'create_task.php',         'icon' => 'fas fa-plus-circle'],
                 ['title' => 'Projects List',        'link' => 'manage_projects.php',     'icon' => 'fas fa-folder-open'],
             ]
         ],
@@ -653,6 +635,42 @@ $menus = [
             'submenus' => [
                 ['title' => 'My Profile',           'link' => 'profile.php',             'icon' => 'fas fa-user-circle'],
                 ['title' => 'Login History',        'link' => 'login_history.php',       'icon' => 'fas fa-shield-alt'],
+            ]
+        ],
+    ],
+    'teacher' => [
+        [
+            'title' => 'Dashboard & LMS',
+            'link'  => 'index.php',
+            'icon'  => 'fas fa-chalkboard-teacher',
+            'submenus' => [
+                ['title' => 'Overview',             'link' => 'index.php',               'icon' => 'fas fa-home'],
+                ['title' => 'My Courses',           'link' => 'teacher_courses.php',     'icon' => 'fas fa-book-open'],
+                ['title' => 'Assignments',          'link' => 'teacher_assignments.php', 'icon' => 'fas fa-tasks'],
+                ['title' => 'Recorded Lectures',    'link' => 'teacher_lectures.php',    'icon' => 'fas fa-video'],
+                ['title' => 'Student Queries',      'link' => 'student_queries.php',     'icon' => 'fas fa-question-circle'],
+                ['title' => 'My Documents',         'link' => 'teacher_documents.php',   'icon' => 'fas fa-folder-open'],
+                ['title' => 'Notices',              'link' => 'teacher_notices.php',     'icon' => 'fas fa-bullhorn'],
+            ]
+        ],
+        [
+            'title' => 'Workspace',
+            'link'  => '#',
+            'icon'  => 'fas fa-briefcase',
+            'submenus' => [
+                ['title' => 'Mailbox',              'link' => 'mailbox.php',             'icon' => 'fas fa-envelope'],
+                ['title' => 'Team Chat',            'link' => 'team_chat.php',           'icon' => 'fas fa-comments'],
+                ['title' => 'Daily Reports (DPR)',  'link' => 'dpr.php',                 'icon' => 'fas fa-calendar-check'],
+                ['title' => 'My Attendance',        'link' => 'attendance.php',          'icon' => 'fas fa-user-clock'],
+                ['title' => 'My Salary & Slips',    'link' => 'my_salary.php',           'icon' => 'fas fa-receipt'],
+            ]
+        ],
+        [
+            'title' => 'Account & Settings',
+            'link'  => 'profile.php',
+            'icon'  => 'fas fa-cog',
+            'submenus' => [
+                ['title' => 'My Profile',           'link' => 'profile.php',             'icon' => 'fas fa-user-circle'],
             ]
         ],
     ],
@@ -668,7 +686,80 @@ $notifications_html = ob_get_clean();
 <head>
     <meta charset='utf-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1, shrink-to-fit=no'>
+    <meta name="csrf-token" content="<?= htmlspecialchars($gfx_csrf_token, ENT_QUOTES, 'UTF-8') ?>">
     <title>Graphicafix - Dashboard</title>
+    <script>
+    (function(){
+        var token = <?= json_encode($gfx_csrf_token) ?>;
+        window.GFX_CSRF_TOKEN = token;
+        if (!token) return;
+
+        function injectFormCsrf(form) {
+            if (!form || !form.tagName || form.tagName.toUpperCase() !== 'FORM') return;
+            var method = (form.getAttribute('method') || 'GET').toUpperCase();
+            if (method !== 'POST') return;
+            var existing = form.querySelector('input[name="_csrf_token"], input[name="csrf_token"]');
+            if (existing) {
+                if (!existing.value) existing.value = token;
+                return;
+            }
+            var inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = '_csrf_token';
+            inp.value = token;
+            form.appendChild(inp);
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            document.querySelectorAll('form').forEach(injectFormCsrf);
+        });
+        document.addEventListener('submit', function(e) {
+            if (e.target) injectFormCsrf(e.target);
+        }, true);
+
+        // Auto-attach X-CSRF-Token on same-origin mutating fetch() calls
+        if (typeof window.fetch === 'function') {
+            var origFetch = window.fetch;
+            window.fetch = function(input, init) {
+                init = init || {};
+                var method = (init.method || (input && input.method) || 'GET').toUpperCase();
+                if (method !== 'GET' && method !== 'HEAD') {
+                    var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                    var isSameOrigin = !url || url.indexOf('http') !== 0 || url.indexOf(window.location.origin) === 0;
+                    if (isSameOrigin) {
+                        var hdrs = new Headers(init.headers || (input && input.headers) || {});
+                        if (!hdrs.has('X-CSRF-Token')) {
+                            hdrs.set('X-CSRF-Token', token);
+                        }
+                        init.headers = hdrs;
+                    }
+                }
+                return origFetch.call(this, input, init);
+            };
+        }
+
+        // Auto-attach X-CSRF-Token on same-origin mutating XMLHttpRequest / jQuery.ajax calls
+        if (typeof XMLHttpRequest !== 'undefined') {
+            var origOpen = XMLHttpRequest.prototype.open;
+            var origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function(method, url) {
+                this._gfxMethod = (method || 'GET').toUpperCase();
+                this._gfxUrl = url || '';
+                return origOpen.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function(body) {
+                if (this._gfxMethod && this._gfxMethod !== 'GET' && this._gfxMethod !== 'HEAD') {
+                    var u = String(this._gfxUrl || '');
+                    var isSameOrigin = !u || u.indexOf('http') !== 0 || u.indexOf(window.location.origin) === 0;
+                    if (isSameOrigin) {
+                        try { this.setRequestHeader('X-CSRF-Token', token); } catch(e) {}
+                    }
+                }
+                return origSend.apply(this, arguments);
+            };
+        }
+    })();
+    </script>
     <meta name="theme-color" content="#024442">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -928,7 +1019,7 @@ $notifications_html = ob_get_clean();
 
     <div class="header-right">
 
-        <?php if ($role !== 'client' && $role !== 'student'): 
+        <?php if (!in_array($role, ['client', 'client_sub', 'student'], true)): 
             $user_work_mode = strtolower($user_meta['work_mode'] ?? 'remote');
             $att_has_verified_loc = ($user_work_mode === 'onsite') ? (!empty($today_attendance['latitude']) || !empty($today_attendance['location_denied'])) : (!empty($today_attendance['check_in_time']));
             $att_is_checked_in = (!empty($today_attendance) && !empty($today_attendance['check_in_time']) && $att_has_verified_loc);
@@ -1007,8 +1098,8 @@ $notifications_html = ob_get_clean();
         ?>
         <div class="header-profile-wrap" id="headerProfileWrap">
             <button type="button" class="header-profile-btn" onclick="toggleProfileMenu()">
-                <div class="header-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : strtoupper(substr($name, 0, 1)) ?></div>
-                <span class="header-name"><?= htmlspecialchars($name) ?></span>
+                <div class="header-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : htmlspecialchars(strtoupper(substr($name, 0, 1)), ENT_QUOTES, 'UTF-8') ?></div>
+                <span class="header-name"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></span>
                 <svg class="header-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="6 9 12 15 18 9"/>
                 </svg>
@@ -1016,10 +1107,10 @@ $notifications_html = ob_get_clean();
 
             <div class="header-dropdown">
                 <div class="header-dropdown-top">
-                    <div class="header-dropdown-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : strtoupper(substr($name, 0, 1)) ?></div>
+                    <div class="header-dropdown-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : htmlspecialchars(strtoupper(substr($name, 0, 1)), ENT_QUOTES, 'UTF-8') ?></div>
                     <div>
-                        <div class="header-dropdown-name"><?= htmlspecialchars($name) ?></div>
-                        <div class="header-dropdown-role"><span style="<?= $is_super_admin ? 'color:#b45309;font-weight:700;' : '' ?>"><?= htmlspecialchars($role_badge_title) ?></span></div>
+                        <div class="header-dropdown-name"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="header-dropdown-role"><span style="<?= $is_super_admin ? 'color:#b45309;font-weight:700;' : '' ?>"><?= htmlspecialchars($role_badge_title, ENT_QUOTES, 'UTF-8') ?></span></div>
                     </div>
                 </div>
                 <div class="header-dropdown-divider"></div>
@@ -1030,8 +1121,10 @@ $notifications_html = ob_get_clean();
                     <span data-push-status-dot style="width:8px;height:8px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
                 </a>
                 <?php endif; ?>
+                <?php if (function_exists('gfx_is_internal_staff') && gfx_is_internal_staff($role)): ?>
                 <a class="header-dropdown-item" href="login_history.php"><i class="fas fa-clock"></i> Login History</a>
-                <?php if (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager)): ?>
+                <?php endif; ?>
+                <?php if (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager) || !empty($is_pm)): ?>
                 <a class="header-dropdown-item" href="activity_logs.php"><i class="fas fa-clipboard-list"></i> Activity Logs</a>
                 <?php endif; ?>
                 <a class="header-dropdown-item" href="javascript:void(0)" data-pwa-install data-pwa-display="flex" onclick="triggerGfxPwaInstall()" style="display:none; color:#365314; font-weight:700;">
@@ -1218,8 +1311,9 @@ document.addEventListener('click', function (e) {
 </script>
 
 <!-- ══════════════════════════════════════════════════════════════════════════════
-     GLOBAL REAL-TIME SALES RADAR ENGINE (Alerts across ALL Admin Pages)
+     GLOBAL REAL-TIME SALES RADAR ENGINE (Sales & Management Roles Only)
      ══════════════════════════════════════════════════════════════════════════════ -->
+<?php if (function_exists('gfx_can_access_sales_radar') && gfx_can_access_sales_radar($role)): ?>
 <?php
 // Initialize latest sales visit ID
 $global_last_id_q = @$conn->query("SELECT MAX(id) AS mid FROM sales_visits");
@@ -1409,9 +1503,10 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
     setInterval(pollGlobalRadar, 4000);
 })();
 </script>
+<?php endif; ?>
 
 <!-- Daily Attendance Geolocation Modal & Engine -->
-<?php if ($role !== 'client' && $role !== 'student'): 
+<?php if (!in_array($role, ['client', 'client_sub', 'student'], true)): 
     $user_work_mode = strtolower($user_meta['work_mode'] ?? 'remote');
     $att_has_verified_loc = ($user_work_mode === 'onsite') ? (!empty($today_attendance['latitude']) || !empty($today_attendance['location_denied'])) : (!empty($today_attendance['check_in_time']));
     $att_needs_checkin = (empty($today_attendance) || empty($today_attendance['check_in_time']) || !$att_has_verified_loc);

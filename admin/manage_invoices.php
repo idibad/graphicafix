@@ -3,41 +3,93 @@ ob_start();
 
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin'])) {
+if (!gfx_can_manage_invoices($role)) {
     header("Location: index.php?error=unauthorized");
     exit;
 }
 
-// ── Quick actions ─────────────────────────────────────────────────────────────
-if (isset($_GET['action'], $_GET['id'])) {
-    if (!in_array($role, ['super_admin', 'superadmin'])) {
-        header("Location: manage_invoices.php?error=unauthorized");
+// ── Quick actions (POST + CSRF + Double-Validation ONLY) ─────────────────────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_action'], $_POST['id'])) {
+    gfx_require_csrf(false, 'manage_invoices.php');
+    if (!gfx_can_manage_invoices($role)) {
+        header("Location: index.php?error=unauthorized");
         exit;
     }
-    $id = intval($_GET['id']);
-    $type = $_GET['type'] ?? 'invoice';
+    $id      = intval($_POST['id']);
+    $type    = ($_POST['type'] ?? 'invoice') === 'quotation' ? 'quotation' : 'invoice';
+    $act     = trim($_POST['finance_action'] ?? '');
+    $confirm = ($_POST['confirm_action'] ?? '') === '1';
+    $backTab = (($_POST['tab'] ?? 'invoices') === 'quotations') ? 'quotations' : 'invoices';
 
-    if ($type === 'invoice') {
-        match($_GET['action']) {
-            'mark_paid'   => $conn->query("UPDATE invoices SET status='paid', amount_paid=total_amount, amount_due=0, paid_at=NOW() WHERE id={$id}"),
-            'approve_payment' => $conn->query("UPDATE invoices SET status='paid', amount_paid=total_amount, amount_due=0, paid_at=NOW() WHERE id={$id}"),
-            'reject_payment' => $conn->query("UPDATE invoices SET status='sent', payment_screenshot=NULL, payment_uploaded_at=NULL WHERE id={$id}"),
-            'mark_sent'   => $conn->query("UPDATE invoices SET status='sent' WHERE id={$id}"),
-            'cancel'      => $conn->query("UPDATE invoices SET status='cancelled' WHERE id={$id}"),
-            'delete'      => $conn->query("DELETE FROM invoices WHERE id={$id}"),
-            default       => null,
-        };
-    } else {
-        match($_GET['action']) {
-            'delete'      => $conn->query("DELETE FROM quotations WHERE id={$id}"),
-            'mark_sent'   => $conn->query("UPDATE quotations SET status='sent' WHERE id={$id}"),
-            'mark_accepted'=> $conn->query("UPDATE quotations SET status='accepted' WHERE id={$id}"),
-            default       => null,
-        };
+    if ($id > 0 && $confirm) {
+        if ($type === 'invoice') {
+            $chk = $conn->prepare("SELECT id, invoice_number FROM invoices WHERE id = ? LIMIT 1");
+            $chk->bind_param("i", $id);
+            $chk->execute();
+            $exists = $chk->get_result()->fetch_assoc();
+            $chk->close();
+
+            if ($exists) {
+                $stmt_act = null;
+                switch ($act) {
+                    case 'mark_paid':
+                    case 'approve_payment':
+                        $stmt_act = $conn->prepare("UPDATE invoices SET status='paid', amount_paid=total_amount, amount_due=0, paid_at=NOW(), updated_at=NOW() WHERE id=?");
+                        break;
+                    case 'reject_payment':
+                        $stmt_act = $conn->prepare("UPDATE invoices SET status='sent', payment_screenshot=NULL, payment_uploaded_at=NULL, updated_at=NOW() WHERE id=?");
+                        break;
+                    case 'mark_sent':
+                        $stmt_act = $conn->prepare("UPDATE invoices SET status='sent', updated_at=NOW() WHERE id=?");
+                        break;
+                    case 'cancel':
+                        $stmt_act = $conn->prepare("UPDATE invoices SET status='cancelled', updated_at=NOW() WHERE id=?");
+                        break;
+                    case 'delete':
+                        $stmt_act = $conn->prepare("DELETE FROM invoices WHERE id=?");
+                        break;
+                }
+                if ($stmt_act) {
+                    $stmt_act->bind_param("i", $id);
+                    $stmt_act->execute();
+                    $stmt_act->close();
+                    logActivity($conn, 'invoice_' . $act, "Performed action '{$act}' on invoice #{$id} ({$exists['invoice_number']})", 'invoice', $id);
+                }
+            }
+        } else {
+            $chk = $conn->prepare("SELECT id, quotation_number FROM quotations WHERE id = ? LIMIT 1");
+            $chk->bind_param("i", $id);
+            $chk->execute();
+            $exists = $chk->get_result()->fetch_assoc();
+            $chk->close();
+
+            if ($exists) {
+                $stmt_act = null;
+                switch ($act) {
+                    case 'delete':
+                        if (gfx_can_delete_quotation($role)) {
+                            $stmt_act = $conn->prepare("DELETE FROM quotations WHERE id=?");
+                        }
+                        break;
+                    case 'mark_sent':
+                        $stmt_act = $conn->prepare("UPDATE quotations SET status='sent', updated_at=NOW() WHERE id=?");
+                        break;
+                    case 'mark_accepted':
+                        if (gfx_can_approve_quotation($role)) {
+                            $stmt_act = $conn->prepare("UPDATE quotations SET status='accepted', updated_at=NOW() WHERE id=?");
+                        }
+                        break;
+                }
+                if ($stmt_act) {
+                    $stmt_act->bind_param("i", $id);
+                    $stmt_act->execute();
+                    $stmt_act->close();
+                    logActivity($conn, 'quotation_' . $act, "Performed action '{$act}' on quotation #{$id} ({$exists['quotation_number']})", 'quotation', $id);
+                }
+            }
+        }
     }
-    logActivity($conn, $type . '_' . $_GET['action'], "Performed action '{$_GET['action']}' on {$type} #{$id}", $type, $id);
-    echo "<script>alert('Action completed successfully');</script>";
-    header("Location: manage_invoices.php" . (isset($_GET['tab']) ? "?tab={$_GET['tab']}" : ""));
+    header("Location: manage_invoices.php?tab=" . $backTab);
     exit;
 }
 
@@ -75,17 +127,29 @@ $quotStats = $conn->query("
     FROM quotations
 ")->fetch_assoc();
 
-// ── Active tab & filters ──────────────────────────────────────────────────────
-$activeTab    = $_GET['tab']    ?? 'invoices';
-$invFilter    = $_GET['filter'] ?? 'all';
-$quotFilter   = $_GET['qfilter'] ?? 'all';
+// ── Active tab & filters (strictly whitelisted — prevents SQLi) ───────────────
+$activeTab  = in_array($_GET['tab'] ?? 'invoices', ['invoices', 'quotations'], true) ? $_GET['tab'] : 'invoices';
+$invFilter  = in_array($_GET['filter'] ?? 'all', ['all', 'draft', 'sent', 'paid', 'overdue', 'cancelled'], true) ? $_GET['filter'] : 'all';
+$quotFilter = in_array($_GET['qfilter'] ?? 'all', ['all', 'draft', 'sent', 'accepted', 'rejected', 'expired'], true) ? $_GET['qfilter'] : 'all';
 
-$invWhere  = $invFilter  !== 'all' ? "WHERE i.status = '{$invFilter}'"  : "";
-$quotWhere = $quotFilter !== 'all' ? "WHERE q.status = '{$quotFilter}'" : "";
+// ── Fetch (parameterized) ─────────────────────────────────────────────────────
+if ($invFilter !== 'all') {
+    $invStmt = $conn->prepare("SELECT i.*, c.client_name, c.company FROM invoices i LEFT JOIN clients c ON i.client_id=c.id WHERE i.status = ? ORDER BY i.created_at DESC");
+    $invStmt->bind_param("s", $invFilter);
+    $invStmt->execute();
+    $invoices = $invStmt->get_result();
+} else {
+    $invoices = $conn->query("SELECT i.*, c.client_name, c.company FROM invoices i LEFT JOIN clients c ON i.client_id=c.id ORDER BY i.created_at DESC");
+}
 
-// ── Fetch ─────────────────────────────────────────────────────────────────────
-$invoices   = $conn->query("SELECT i.*, c.client_name, c.company FROM invoices i LEFT JOIN clients c ON i.client_id=c.id {$invWhere} ORDER BY i.created_at DESC");
-$quotations = $conn->query("SELECT q.* FROM quotations q {$quotWhere} ORDER BY q.created_at DESC");
+if ($quotFilter !== 'all') {
+    $quotStmt = $conn->prepare("SELECT q.* FROM quotations q WHERE q.status = ? ORDER BY q.created_at DESC");
+    $quotStmt->bind_param("s", $quotFilter);
+    $quotStmt->execute();
+    $quotations = $quotStmt->get_result();
+} else {
+    $quotations = $conn->query("SELECT q.* FROM quotations q ORDER BY q.created_at DESC");
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function invBadge($s) {
@@ -277,21 +341,21 @@ function quotBadge($s) {
                             <a href="edit_invoice.php?id=<?= $inv['id'] ?>"    class="action-btn" title="Edit"><i class="fas fa-pencil-alt"></i>️</a>
                             <a href="generate_invoice_pdf.php?id=<?= $inv['id'] ?>" class="action-btn" title="PDF" target="_blank"><i class="fas fa-inbox"></i></a>
                             <?php if ($inv['payment_screenshot'] && $inv['status'] !== 'paid'): ?>
-                                <a href="?action=approve_payment&id=<?= $inv['id'] ?>&type=invoice&tab=invoices&filter=<?= $invFilter ?>"
-                                   class="action-btn" style="color:#22c55e;" title="Approve Payment"
-                                   onclick="return confirm('Approve this payment proof?')"><i class="fas fa-thumbs-up"></i></a>
-                                <a href="?action=reject_payment&id=<?= $inv['id'] ?>&type=invoice&tab=invoices&filter=<?= $invFilter ?>"
-                                   class="action-btn action-danger" style="color:#ef4444;" title="Reject Payment"
-                                   onclick="return confirm('Reject this payment proof?')"><i class="fas fa-thumbs-down"></i></a>
+                                <button type="button"
+                                   class="action-btn" style="color:#22c55e;cursor:pointer;" title="Approve Payment"
+                                   onclick="submitFinanceAction('approve_payment', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Approve this payment proof and mark invoice as PAID?')"><i class="fas fa-thumbs-up"></i></button>
+                                <button type="button"
+                                   class="action-btn action-danger" style="color:#ef4444;cursor:pointer;" title="Reject Payment"
+                                   onclick="submitFinanceAction('reject_payment', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Reject this payment proof?')"><i class="fas fa-thumbs-down"></i></button>
                             <?php endif; ?>
                             <?php if (!in_array($inv['status'],['paid','cancelled'])): ?>
-                            <a href="?action=mark_paid&id=<?= $inv['id'] ?>&type=invoice&tab=invoices&filter=<?= $invFilter ?>"
-                               class="action-btn" title="Mark Paid"
-                               onclick="return confirm('Mark as paid?')"><i class="fas fa-check-circle"></i></a>
+                            <button type="button"
+                               class="action-btn" style="cursor:pointer;" title="Mark Paid"
+                               onclick="submitFinanceAction('mark_paid', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Mark this invoice as PAID?')"><i class="fas fa-check-circle"></i></button>
                             <?php endif; ?>
-                            <a href="?action=delete&id=<?= $inv['id'] ?>&type=invoice&tab=invoices&filter=<?= $invFilter ?>"
-                               class="action-btn action-danger" title="Delete"
-                               onclick="return confirm('Delete invoice <?= htmlspecialchars($inv['invoice_number']) ?>?')"><i class="fas fa-trash"></i>️</a>
+                            <button type="button"
+                               class="action-btn action-danger" style="cursor:pointer;" title="Delete"
+                               onclick="submitFinanceAction('delete', <?= intval($inv['id']) ?>, 'invoice', 'invoices', <?= htmlspecialchars(json_encode('Permanently delete invoice ' . $inv['invoice_number'] . '? This cannot be undone.'), ENT_QUOTES, 'UTF-8') ?>)"><i class="fas fa-trash"></i>️</button>
                             <?php else: ?>
                             <span style="color:#aaa; font-size:12px; font-style:italic;">No Actions</span>
                             <?php endif; ?>
@@ -393,9 +457,9 @@ function quotBadge($s) {
                             <?php if (!$q['converted_invoice_id']): ?>
                             <a href="create_invoice.php?from_quot=<?= $q['id'] ?>"    class="action-btn" title="Convert to Invoice"><i class="fas fa-file-invoice-dollar"></i></a>
                             <?php endif; ?>
-                            <a href="?action=delete&id=<?= $q['id'] ?>&type=quotation&tab=quotations&qfilter=<?= $quotFilter ?>"
-                               class="action-btn action-danger" title="Delete"
-                               onclick="return confirm('Delete quotation <?= htmlspecialchars($q['quotation_number']) ?>?')"><i class="fas fa-trash"></i>️</a>
+                            <button type="button"
+                               class="action-btn action-danger" style="cursor:pointer;" title="Delete"
+                               onclick="submitFinanceAction('delete', <?= intval($q['id']) ?>, 'quotation', 'quotations', <?= htmlspecialchars(json_encode('Permanently delete quotation ' . $q['quotation_number'] . '? This cannot be undone.'), ENT_QUOTES, 'UTF-8') ?>)"><i class="fas fa-trash"></i>️</button>
                         </div>
                     </td>
                 </tr>
@@ -464,7 +528,25 @@ function quotBadge($s) {
 .action-danger:hover { background:#fff5f5; border-color:#e53e3e; }
 </style>
 
+<form id="financeActionForm" method="POST" action="manage_invoices.php" style="display:none;">
+    <?= gfx_csrf_field() ?>
+    <input type="hidden" name="finance_action" id="faAction" value="">
+    <input type="hidden" name="id" id="faId" value="">
+    <input type="hidden" name="type" id="faType" value="invoice">
+    <input type="hidden" name="tab" id="faTab" value="invoices">
+    <input type="hidden" name="confirm_action" value="1">
+</form>
+
 <script>
+function submitFinanceAction(action, id, type, tab, confirmMsg) {
+    if (!confirm(confirmMsg || 'Confirm this financial action?')) return;
+    document.getElementById('faAction').value = action;
+    document.getElementById('faId').value = id;
+    document.getElementById('faType').value = type || 'invoice';
+    document.getElementById('faTab').value = tab || 'invoices';
+    document.getElementById('financeActionForm').submit();
+}
+
 function switchMainTab(tab) {
     document.querySelectorAll('.main-tab-panel').forEach(p => p.style.display = 'none');
     document.querySelectorAll('.mp-tab-buttons button').forEach(b => b.classList.remove('active'));

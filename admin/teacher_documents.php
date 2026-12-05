@@ -1,26 +1,40 @@
 <?php
 include 'dashboard_header.php';
 
+if (!in_array($role, ['teacher', 'super_admin', 'admin'], true)) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+
 $user_id = intval($_SESSION['user_id'] ?? 0);
 
-// Handle upload
+// Handle upload (CSRF + strict file validation)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_doc'])) {
+    gfx_require_csrf(false, 'teacher_documents.php');
     $title = trim($_POST['doc_title'] ?? '');
     $desc = trim($_POST['doc_description'] ?? '');
     
     if (!$title || empty($_FILES['doc_file']['name'])) {
         $error = 'Title and file are required.';
     } else {
-        $upload_dir = 'uploads/teacher_docs/' . date('Y_m');
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
-        $file_name = time() . '_' . basename($_FILES['doc_file']['name']);
-        $file_path = $upload_dir . '/' . $file_name;
-        move_uploaded_file($_FILES['doc_file']['tmp_name'], $file_path);
-        
-        $stmt = $conn->prepare("INSERT INTO teacher_documents (teacher_id, title, description, file_path) VALUES (?, ?, ?, ?)");
-        $stmt->bind_param("isss", $user_id, $title, $desc, $file_path);
-        $stmt->execute();
-        header("Location: teacher_documents.php?uploaded=1"); exit;
+        $upload_rel = 'uploads/teacher_docs/' . date('Y_m');
+        $up = gfx_handle_safe_upload(
+            $_FILES['doc_file'],
+            ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'jpg', 'jpeg', 'png', 'webp', 'zip'],
+            25 * 1024 * 1024,
+            __DIR__ . '/' . $upload_rel,
+            'tdoc_' . $user_id
+        );
+        if (!$up['ok']) {
+            $error = $up['error'];
+        } else {
+            $file_path = $upload_rel . '/' . $up['filename'];
+            $stmt = $conn->prepare("INSERT INTO teacher_documents (teacher_id, title, description, file_path) VALUES (?, ?, ?, ?)");
+            $stmt->bind_param("isss", $user_id, $title, $desc, $file_path);
+            $stmt->execute();
+            $stmt->close();
+            header("Location: teacher_documents.php?uploaded=1"); exit;
+        }
     }
 }
 

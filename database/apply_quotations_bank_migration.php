@@ -3,11 +3,11 @@
  * database/apply_quotations_bank_migration.php
  * Adds Remittance Bank Details columns to the quotations table.
  */
-require_once __DIR__ . '/../core/config.php';
-
 if (php_sapi_name() !== 'cli') {
-    header('Content-Type: text/plain; charset=utf-8');
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
 }
+require_once __DIR__ . '/../core/config.php';
 
 echo "========================================================\n";
 echo " Graphicafix: Quotations Remittance Bank Details Migration\n";

@@ -347,6 +347,42 @@ $notifications_html = ob_get_clean();
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <?php if (function_exists('gfx_csrf_token')): ?>
+    <meta name="csrf-token" content="<?= htmlspecialchars(gfx_csrf_token()) ?>">
+    <script>
+    (function(){
+        const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        if (!token) return;
+        window.GFX_CSRF_TOKEN = token;
+        const injectIntoForm = (form) => {
+            if (!form || (form.method || 'get').toLowerCase() !== 'post') return;
+            let input = form.querySelector('input[name="_csrf_token"]');
+            if (!input) {
+                input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = '_csrf_token';
+                form.appendChild(input);
+            }
+            input.value = token;
+        };
+        document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('form').forEach(injectIntoForm));
+        document.addEventListener('submit', (e) => injectIntoForm(e.target), true);
+        const origFetch = window.fetch;
+        if (typeof origFetch === 'function') {
+            window.fetch = function(input, init) {
+                init = init || {};
+                const method = (init.method || 'GET').toUpperCase();
+                if (method !== 'GET' && method !== 'HEAD') {
+                    const headers = new Headers(init.headers || {});
+                    if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+                    init.headers = headers;
+                }
+                return origFetch.call(this, input, init);
+            };
+        }
+    })();
+    </script>
+    <?php endif; ?>
     <title>Graphicafix Education Portal</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" />
     <link rel="icon" type="image/png" href="<?= MAIN_SITE_URL ?>assets/images/icon.png">

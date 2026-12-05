@@ -3,10 +3,12 @@
  * database/apply_work_mode_migration.php
  * Sets default work_mode to remote, and sets designated users to onsite.
  */
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
 require_once __DIR__ . '/../core/config.php';
 require_once __DIR__ . '/../core/attendance_schema.php';
-
-header('Content-Type: text/plain');
 
 echo "Starting work_mode schema synchronization...\n";
 ensure_attendance_schema($conn);

@@ -1,20 +1,21 @@
 <?php
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'])) {
+if (!gfx_can_manage_services($role)) {
     header("Location: manage_services.php?error=unauthorized");
     exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'service_add.php');
 
-    $title            = $_POST['title'];
-    $description      = $_POST['description'];
-    $icon             = $_POST['icon'];
-    $icon_style       = $_POST['icon_style'];
-    $status           = $_POST['status'];
-    $starting_price   = $_POST['starting_price'];
-    $discount_percent = $_POST['discount_percent'];
+    $title            = trim($_POST['title'] ?? '');
+    $description      = trim($_POST['description'] ?? '');
+    $icon             = trim($_POST['icon'] ?? '');
+    $icon_style       = trim($_POST['icon_style'] ?? '');
+    $status           = in_array($_POST['status'] ?? '', ['active', 'inactive', 'draft'], true) ? $_POST['status'] : 'active';
+    $starting_price   = $_POST['starting_price'] ?? '0';
+    $discount_percent = $_POST['discount_percent'] ?? '0';
 
     // Insert into services
     $stmt = $conn->prepare("INSERT INTO services 

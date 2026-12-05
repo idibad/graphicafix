@@ -42,16 +42,32 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $current_user_id   = intval($_SESSION['user_id']);
-$current_role      = strtolower($_SESSION['role'] ?? 'user');
-$current_user_name = $_SESSION['name'] ?? ($_SESSION['username'] ?? 'User');
+$sv_st = $conn->prepare("SELECT name, role, status FROM users WHERE user_id = ? LIMIT 1");
+$sv_st->bind_param("i", $current_user_id);
+$sv_st->execute();
+$sv_user = $sv_st->get_result()->fetch_assoc();
+$sv_st->close();
 
-$is_admin = in_array($current_role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm']);
+if (!$sv_user || strtolower(trim($sv_user['status'] ?? '')) === 'deactivated') {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Account inactive or not found.']);
+    exit;
+}
+
+$current_role      = gfx_normalize_role($sv_user['role'] ?? 'user');
+$current_user_name = $sv_user['name'] ?? ($_SESSION['username'] ?? 'User');
+
+$is_admin = in_array($current_role, ['super_admin', 'admin', 'manager', 'pm'], true);
 $is_sales = ($current_role === 'sales');
 
-if (!$is_admin && !$is_sales) {
+if (!gfx_can_access_sales_radar($current_role)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Unauthorized: Access restricted to sales and management staff.']);
     exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(true);
 }
 
 // ── Fast Schema Provisioning (Only runs if tables do not exist) ──

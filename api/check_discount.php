@@ -1,5 +1,5 @@
 <?php
-require_once 'core/config.php';
+require_once __DIR__ . '/../core/config.php';
 header('Content-Type: application/json');
 
 $code = trim($_GET['code'] ?? '');

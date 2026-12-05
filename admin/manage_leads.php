@@ -60,26 +60,39 @@ $uid = $_SESSION['user_id'] ?? null;
 // ══════════════════════════════════════════════════════════════════════════════
 if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'update_stage') {
     header('Content-Type: application/json');
+    gfx_require_csrf(true);
     $lid   = intval($_POST['lead_id'] ?? 0);
     $stage = cleanPost('new_stage');
     
     if ($lid && array_key_exists($stage, $stage_meta)) {
-        $old = $conn->query("SELECT pipeline_stage FROM leads WHERE id=$lid")->fetch_assoc();
+        $old_st = $conn->prepare("SELECT pipeline_stage FROM leads WHERE id = ?");
+        $old_st->bind_param("i", $lid);
+        $old_st->execute();
+        $old = $old_st->get_result()->fetch_assoc();
+        $old_st->close();
         
         if ($old && $old['pipeline_stage'] !== $stage) {
-            // Auto-logic based on drop stage
+            // Auto-logic based on drop stage (stage validated against $stage_meta keys)
             $extraSql = "";
             if ($stage === 'won') { $extraSql = ", converted_at=NOW(), waiting_on='none'"; }
             if ($stage === 'proposal_sent') { $extraSql = ", waiting_on='client', next_action='Follow up on proposal', next_action_date=DATE_ADD(NOW(), INTERVAL 2 DAY)"; }
             if ($stage === 'negotiation') { $extraSql = ", waiting_on='client', next_action='Finalize terms', next_action_date=DATE_ADD(NOW(), INTERVAL 1 DAY)"; }
             
-            $conn->query("UPDATE leads SET pipeline_stage='$stage' $extraSql WHERE id=$lid");
+            $upd_st = $conn->prepare("UPDATE leads SET pipeline_stage = ? {$extraSql} WHERE id = ?");
+            $upd_st->bind_param("si", $stage, $lid);
+            $upd_st->execute();
+            $upd_st->close();
             echo json_encode(['success' => true]);
             exit;
         }
     }
     echo json_encode(['success' => false]);
     exit;
+}
+
+// Enforce CSRF for all remaining POST actions on manage_leads.php
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'manage_leads.php');
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -3,6 +3,10 @@
  * Migration Script: Updates the `team` table with verification, employee ID,
  * photo, department, and social fields, and backfills sample data.
  */
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
 
 $_SERVER['SERVER_PORT'] = $_SERVER['SERVER_PORT'] ?? 80;
 $_SERVER['HTTP_HOST'] = $_SERVER['HTTP_HOST'] ?? 'localhost';

@@ -3,40 +3,49 @@ require_once __DIR__ . '/../core/config.php';
 
 require_once '../templates/dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'])) {
+if (!gfx_can_manage_projects($role)) {
     header("Location: ../admin/index.php?error=unauthorized");
     exit;
 }
 
 
 // Get project ID from URL
-$id = $_GET['id'] ?? 0;
+$id = intval($_GET['id'] ?? 0);
 
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $project_name = $_POST['project_name'];
-    $client_id = $_POST['client_id'];
-    $description = $_POST['description'];
-    $public_description = $_POST['public_description'];
-    $internal_notes = $_POST['internal_notes'];
-    $status = $_POST['status'];
-    $priority = $_POST['priority'];
-    $start_date = $_POST['start_date'];
-    $end_date = $_POST['end_date'];
-    $visibility = $_POST['visibility'];
+    gfx_require_csrf(false, "edit_project.php?id={$id}");
+    $project_name = trim($_POST['project_name'] ?? '');
+    $client_id = intval($_POST['client_id'] ?? 0);
+    $description = $_POST['description'] ?? '';
+    $public_description = $_POST['public_description'] ?? '';
+    $internal_notes = $_POST['internal_notes'] ?? '';
+    $status = $_POST['status'] ?? 'Not Started';
+    $priority = $_POST['priority'] ?? 'Medium';
+    $start_date = $_POST['start_date'] ?? '';
+    $end_date = $_POST['end_date'] ?? '';
+    $visibility = $_POST['visibility'] ?? 'private';
     $category = $_POST['category'] ?? '';
-    $team_members = $_POST['team_members'] ?? [];
-    $slug = strtolower(str_replace(' ', '-', $project_name));
+    $team_members = is_array($_POST['team_members'] ?? null) ? $_POST['team_members'] : [];
+    $slug = strtolower(preg_replace('/[^a-zA-Z0-9-]+/', '-', $project_name));
 
 
-    $thumbDir = "assets/images/uploads/projects";
-    // Upload new thumbnail if provided
-    $thumbPath = $_POST['existing_thumbnail'] ?? '';
-    if (!empty($_FILES['thumbnail']['name'])) {
-        $thumbDir = "assets/images/uploads/projects" . time();
-        mkdir($thumbDir, 0777, true);
-        $thumbPath = $thumbDir . "/thumb_" . $_FILES['thumbnail']['name'];
-        move_uploaded_file($_FILES['thumbnail']['tmp_name'], $thumbPath);
+    $thumbDir = "assets/images/uploads/projects/" . time();
+    // Upload new thumbnail if provided (image-only)
+    $thumbPath = trim($_POST['existing_thumbnail'] ?? '');
+    if (!empty($_FILES['thumbnail']['name']) && ($_FILES['thumbnail']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+        $up = gfx_handle_safe_upload(
+            $_FILES['thumbnail'],
+            ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+            10 * 1024 * 1024,
+            __DIR__ . '/' . $thumbDir,
+            'thumb'
+        );
+        if (!$up['ok']) {
+            echo "<script>alert(" . json_encode($up['error']) . ");window.location='edit_project.php?id={$id}';</script>";
+            exit;
+        }
+        $thumbPath = $thumbDir . "/" . $up['filename'];
     }
 
     // Update project
@@ -55,33 +64,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $stmt->execute();
 
-    // Update team members
+    // Update team members (parameterized)
     logActivity($conn, 'edit_project', "Updated project #$id: '$project_name'", 'project', $id);
-    $conn->query("DELETE FROM project_team WHERE project_id = $id");
+    $del_tm = $conn->prepare("DELETE FROM project_team WHERE project_id = ?");
+    $del_tm->bind_param("i", $id);
+    $del_tm->execute();
+    $del_tm->close();
 
 foreach ($team_members as $uid) {
+    $uid_int = intval($uid);
+    if ($uid_int <= 0) continue;
     $stmt = $conn->prepare("INSERT INTO project_team (project_id, user_id) VALUES (?, ?)");
-    $stmt->bind_param("ii", $id, $uid);
+    $stmt->bind_param("ii", $id, $uid_int);
     $stmt->execute();
+    $stmt->close();
 }
 
-    // Upload new gallery images if provided
+    // Upload new gallery images if provided (image-only + parameterized)
     if (!empty($_FILES['gallery']['tmp_name'][0])) {
         foreach ($_FILES['gallery']['tmp_name'] as $key => $tmp) {
-            if (!empty($tmp)) {
-                $imgPath = $thumbDir . "/img_" . $_FILES['gallery']['name'][$key];
-                move_uploaded_file($tmp, $imgPath);
+            if (!empty($tmp) && ($_FILES['gallery']['error'][$key] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                $single_file = [
+                    'name'     => $_FILES['gallery']['name'][$key],
+                    'type'     => $_FILES['gallery']['type'][$key] ?? '',
+                    'tmp_name' => $tmp,
+                    'error'    => $_FILES['gallery']['error'][$key],
+                    'size'     => $_FILES['gallery']['size'][$key] ?? 0,
+                ];
+                $up_g = gfx_handle_safe_upload(
+                    $single_file,
+                    ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+                    10 * 1024 * 1024,
+                    __DIR__ . '/' . $thumbDir,
+                    'img'
+                );
+                if ($up_g['ok']) {
+                    $imgPath = $thumbDir . "/" . $up_g['filename'];
+                    $sort_order = intval($key);
+                    $sg = $conn->prepare("INSERT INTO project_gallery (project_id, image_path, sort_order) VALUES (?, ?, ?)");
+                    $sg->bind_param("isi", $id, $imgPath, $sort_order);
+                    $sg->execute();
+                    $sg->close();
 
-                $conn->query("INSERT INTO project_gallery (project_id, image_path, sort_order) 
-                    VALUES ($id, '$imgPath', $key)");
-
-                $conn->query("INSERT INTO project_files (project_id, file_path, file_type) 
-                            VALUES ($id, '$imgPath', 'image')");
+                    $sf = $conn->prepare("INSERT INTO project_files (project_id, file_path, file_type) VALUES (?, ?, 'image')");
+                    $sf->bind_param("is", $id, $imgPath);
+                    $sf->execute();
+                    $sf->close();
+                }
             }
         }
     }
 
-    echo "<script>alert('Project Updated Successfully!');window.location='project_details.php?id=$id';</script>";
+    echo "<script>alert('Project Updated Successfully!');window.location='project_details.php?id={$id}';</script>";
+    exit;
 }
 
 
@@ -145,6 +180,7 @@ $gallery = $stmt->get_result();
     <!-- Form Container -->
     <div class="form-container">
         <form method="POST" enctype="multipart/form-data" id="projectForm">
+            <?= gfx_csrf_field() ?>
             <input type="hidden" name="existing_thumbnail" value="<?= htmlspecialchars($project['thumbnail']) ?>">
 
             <!-- Basic Info Tab -->

@@ -9,7 +9,8 @@ $user_id   = intval($_SESSION['user_id']);
 $user_role = strtolower($role);
 require_once __DIR__ . '/../core/task_delay_helper.php';
 
-$can_create = canUserCreateTask($user_role);
+$can_create = gfx_can_create_task($user_role);
+$can_edit_task = gfx_can_edit_task($user_role);
 $is_admin   = $can_create;
 
 // Edit mode?
@@ -24,6 +25,12 @@ if (!$is_edit && !$can_create) {
 }
 
 if ($is_edit) {
+    // DOUBLE-VALIDATION: Regular staff cannot open create_task.php?edit=ID to modify task options, deadlines, or assignees
+    if (!$can_edit_task) {
+        header('Location: tasks.php?error=unauthorized_edit');
+        exit;
+    }
+
     $stmt = $conn->prepare("SELECT * FROM tasks WHERE id=?");
     $stmt->bind_param("i", $edit_id);
     $stmt->execute();
@@ -31,39 +38,44 @@ if ($is_edit) {
 
     if (!$task) { header('Location: tasks.php'); exit; }
 
-    $is_member = ($task['assigned_to'] == $user_id || $task['created_by'] == $user_id || isUserAssignedToTask($conn, $edit_id, $user_id));
-    if (!$is_admin && !$is_member) {
-        header('Location: tasks.php'); exit;
-    }
-
     $existing_assignees = getTaskAssignees($conn, $edit_id);
     $selected_assignee_ids = array_map(function($m) { return intval($m['user_id']); }, $existing_assignees);
 }
 
 // ── Handle POST ───────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'tasks.php');
     $title        = trim($_POST['title'] ?? '');
     $description  = trim($_POST['description'] ?? '');
-    $priority     = $_POST['priority']    ?? 'Medium';
+    $priority     = in_array($_POST['priority'] ?? '', ['Low', 'Medium', 'High'], true) ? $_POST['priority'] : 'Medium';
     $status       = $_POST['status']      ?? 'Pending';
-    $due_date     = $_POST['due_date']    ?? null;
+    $due_date     = gfx_sanitize_date($_POST['due_date'] ?? '', null);
     $project_id   = intval($_POST['project_id'] ?? 0) ?: null;
     $task_type    = trim($_POST['task_type'] ?? 'Design');
     $assignee_ids = parseAssigneeIdsInput($_POST['assignees'] ?? null, intval($_POST['assigned_to'] ?? 0));
     $assigned_to  = !empty($assignee_ids) ? $assignee_ids[0] : null;
     $selected_assignee_ids = $assignee_ids;
 
+    $allowed_statuses = ['Pending', 'In Progress', 'In Review', 'Completed', 'Cancelled'];
+    if (!in_array($status, $allowed_statuses, true)) $status = 'Pending';
+
     $errors = [];
     if (!$title)    $errors[] = 'Title is required.';
-    if (!$due_date) $errors[] = 'Due date is required.';
+    if (!$due_date) $errors[] = 'Valid due date is required.';
     if (empty($assignee_ids)) $errors[] = 'Please assign at least one team member.';
 
     if (!$is_edit && !$can_create) {
-        $errors[] = 'Restricted: Only Super Admins, Admins, and Project Managers can create tasks.';
+        $errors[] = 'Restricted: Only Super Admins, Admins, Managers, and Project Managers can create tasks.';
+    }
+    if ($is_edit && !$can_edit_task) {
+        $errors[] = 'Restricted: Only Super Admins, Admins, Managers, and Project Managers can edit task options.';
     }
 
-    if ($status === 'Completed' && function_exists('canUserCompleteTask') && !canUserCompleteTask($user_role)) {
+    if ($status === 'Completed' && !gfx_can_complete_task($user_role)) {
         $status = 'In Review';
+    }
+    if ($status === 'Cancelled' && !gfx_can_cancel_task($user_role)) {
+        $errors[] = 'Restricted: Only Super Admins, Admins, Managers, or Project Managers can cancel tasks.';
     }
 
     if (empty($errors)) {
@@ -166,6 +178,7 @@ $page_title  = $is_edit ? 'Edit Task' : ($is_csv_mode ? 'Bulk CSV Task Upload' :
 
 <div class="form-card">
 <form method="POST" id="taskForm">
+    <?= gfx_csrf_field() ?>
 
     <div class="form-grid">
         <div class="form-group" style="grid-column: 1 / -1;">

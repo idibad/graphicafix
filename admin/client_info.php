@@ -16,39 +16,49 @@ if ($client_id <= 0) {
 
 // ── Handle Update Submission ─────────────────────────────────────────────────
 if (isset($_POST['update_client_info'])) {
-    $client_name = trim($_POST['client_name']);
-    $company     = trim($_POST['company']);
-    $email       = trim($_POST['email']);
-    $phone       = trim($_POST['phone']);
-    $address     = trim($_POST['address']);
+    gfx_require_csrf(false, 'client_info.php');
+    $client_name = trim($_POST['client_name'] ?? '');
+    $company     = trim($_POST['company'] ?? '');
+    $email       = trim($_POST['email'] ?? '');
+    $phone       = trim($_POST['phone'] ?? '');
+    $address     = trim($_POST['address'] ?? '');
     
     // Validate required fields
     if (empty($client_name)) {
         $error = "Client Name is required.";
     } else {
-        // Handle logo upload
+        // Handle logo upload (strict image whitelist — SVG blocked to prevent stored XSS)
         $logo_path = null;
-        if (!empty($_FILES['logo']['name'])) {
-            $upload_dir = "uploads/logos/";
-            if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-            $logo_name = time() . "_" . basename($_FILES['logo']['name']);
-            $logo_path = $upload_dir . $logo_name;
-            move_uploaded_file($_FILES['logo']['tmp_name'], $logo_path);
+        if (!empty($_FILES['logo']['name']) && ($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $up = gfx_handle_safe_upload(
+                $_FILES['logo'],
+                ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+                5 * 1024 * 1024,
+                __DIR__ . '/uploads/logos/',
+                'logo_' . $client_id
+            );
+            if (!$up['ok']) {
+                $error = $up['error'];
+            } else {
+                $logo_path = 'uploads/logos/' . $up['filename'];
+            }
         }
         
-        if ($logo_path) {
-            $stmt_upd = $conn->prepare("UPDATE clients SET client_name = ?, company = ?, email = ?, phone = ?, address = ?, logo = ? WHERE id = ?");
-            $stmt_upd->bind_param("ssssssi", $client_name, $company, $email, $phone, $address, $logo_path, $client_id);
-        } else {
-            $stmt_upd = $conn->prepare("UPDATE clients SET client_name = ?, company = ?, email = ?, phone = ?, address = ? WHERE id = ?");
-            $stmt_upd->bind_param("sssssi", $client_name, $company, $email, $phone, $address, $client_id);
-        }
-        
-        if ($stmt_upd->execute()) {
-            echo "<script>alert('Company Profile Updated Successfully!'); window.location='client_info.php';</script>";
-            exit;
-        } else {
-            $error = "Error updating database: " . $conn->error;
+        if (empty($error)) {
+            if ($logo_path) {
+                $stmt_upd = $conn->prepare("UPDATE clients SET client_name = ?, company = ?, email = ?, phone = ?, address = ?, logo = ? WHERE id = ?");
+                $stmt_upd->bind_param("ssssssi", $client_name, $company, $email, $phone, $address, $logo_path, $client_id);
+            } else {
+                $stmt_upd = $conn->prepare("UPDATE clients SET client_name = ?, company = ?, email = ?, phone = ?, address = ? WHERE id = ?");
+                $stmt_upd->bind_param("sssssi", $client_name, $company, $email, $phone, $address, $client_id);
+            }
+            
+            if ($stmt_upd->execute()) {
+                echo "<script>alert('Company Profile Updated Successfully!'); window.location='client_info.php';</script>";
+                exit;
+            } else {
+                $error = "Error updating database.";
+            }
         }
     }
 }

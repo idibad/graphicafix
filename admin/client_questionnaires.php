@@ -42,6 +42,7 @@ if ($conn) {
 
 // ── Handle Actions ───────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(!empty($_POST['ajax_update']), 'client_questionnaires.php');
     // 1. Delete
     if (isset($_POST['delete_submission'])) {
         $sub_id = intval($_POST['sub_id'] ?? 0);

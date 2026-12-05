@@ -8,13 +8,14 @@ if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'hr
 
 // Handle mark read / delete actions
 if (isset($_GET['action'])) {
+    gfx_require_csrf(false, 'manage_notifications.php', true);
     $id = intval($_GET['id'] ?? 0);
 
     if ($_GET['action'] === 'mark_read' && $id) {
-        $conn->prepare("UPDATE notifications SET is_read = 1 WHERE id = ?")->execute([$id]) ;
         $stmt = $conn->prepare("UPDATE notifications SET is_read = 1 WHERE id = ?");
         $stmt->bind_param("i", $id);
         $stmt->execute();
+        $stmt->close();
     }
 
     if ($_GET['action'] === 'mark_all_read') {
@@ -25,6 +26,7 @@ if (isset($_GET['action'])) {
         $stmt = $conn->prepare("DELETE FROM notifications WHERE id = ?");
         $stmt->bind_param("i", $id);
         $stmt->execute();
+        $stmt->close();
     }
 
     if ($_GET['action'] === 'delete_all_read') {
@@ -144,13 +146,14 @@ $notifs = $conn->query("SELECT * FROM notifications {$where} ORDER BY created_at
             </div>
 
             <div class="notif-actions-btns">
+                <?php $notif_csrf = urlencode(gfx_csrf_token()); ?>
                 <?php if ($unreadCount > 0): ?>
-                <a href="manage_notifications.php?action=mark_all_read"
+                <a href="manage_notifications.php?action=mark_all_read&_csrf_token=<?= $notif_csrf ?>"
                    class="btn btn-secondary" style="font-size:13px;padding:7px 14px;">
                     <i class="fas fa-check-circle"></i> Mark All Read
                 </a>
                 <?php endif; ?>
-                <a href="manage_notifications.php?action=delete_all_read"
+                <a href="manage_notifications.php?action=delete_all_read&_csrf_token=<?= $notif_csrf ?>"
                    class="btn btn-danger" style="font-size:13px;padding:7px 14px;"
                    onclick="return confirm('Delete all read notifications?')">
                     <i class="fas fa-trash"></i>️ Clear Read
@@ -186,20 +189,20 @@ $notifs = $conn->query("SELECT * FROM notifications {$where} ORDER BY created_at
                 </div>
 
                 <div class="notif-row-actions">
-                    <?php if (!empty($n['link'])): ?>
-                    <a href="<?= htmlspecialchars($n['link']) ?>"
+                    <?php if (!empty($n['link']) && ($safe_nlink = gfx_safe_url($n['link'], '')) !== ''): ?>
+                    <a href="<?= htmlspecialchars($safe_nlink) ?>"
                        class="btn btn-secondary" style="font-size:12px;padding:6px 12px;"
-                       onclick="markRead(<?= $n['id'] ?>)">
+                       onclick="markRead(<?= (int)$n['id'] ?>)">
                         <i class="fas fa-eye"></i>️ View
                     </a>
                     <?php endif; ?>
                     <?php if (!$n['is_read']): ?>
-                    <a href="manage_notifications.php?action=mark_read&id=<?= $n['id'] ?>&filter=<?= $filter ?>"
+                    <a href="manage_notifications.php?action=mark_read&id=<?= (int)$n['id'] ?>&filter=<?= urlencode($filter) ?>&_csrf_token=<?= $notif_csrf ?>"
                        class="btn btn-secondary" style="font-size:12px;padding:6px 12px;">
                         <i class="fas fa-check-circle"></i> Read
                     </a>
                     <?php endif; ?>
-                    <a href="manage_notifications.php?action=delete&id=<?= $n['id'] ?>&filter=<?= $filter ?>"
+                    <a href="manage_notifications.php?action=delete&id=<?= (int)$n['id'] ?>&filter=<?= urlencode($filter) ?>&_csrf_token=<?= $notif_csrf ?>"
                        class="btn btn-danger" style="font-size:12px;padding:6px 12px;"
                        onclick="return confirm('Delete this notification?')">
                         <i class="fas fa-trash"></i>️

@@ -8,6 +8,7 @@ if (!in_array($role, ['super_admin', 'superadmin'])) {
 
 // ── Handle actions ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'messages.php');
     if (isset($_POST['delete_contact'])) {
         $del_id = intval($_POST['contact_id'] ?? 0);
         if ($del_id) {

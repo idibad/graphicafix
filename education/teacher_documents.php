@@ -8,27 +8,30 @@ if (!in_array($role, ['teacher', 'super_admin', 'superadmin', 'admin', 'pm'])) {
 
 $user_id = intval($_SESSION['user_id'] ?? 0);
 
-// Handle Document Upload (Preserving admin approval workflow)
+// Handle Document Upload (Preserving admin approval workflow — CSRF + strict file validation)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_doc'])) {
-    $title = trim($_POST['title']);
-    $type  = trim($_POST['doc_type']); // ID Proof, Degree, Certificate, Contract, Other
+    if (function_exists('gfx_require_csrf')) gfx_require_csrf(false, 'teacher_documents.php');
+    $title = trim($_POST['title'] ?? '');
+    $type  = trim($_POST['doc_type'] ?? ''); // ID Proof, Degree, Certificate, Contract, Other
     
     if (!empty($_FILES['doc_file']['name'])) {
-        // Store in portal uploads — production-safe for cross-domain deployments
         $target_dir = PORTAL_UPLOADS_PATH . 'teacher_docs/' . date('Y_m');
-        if (!is_dir($target_dir)) mkdir($target_dir, 0755, true);
-        
-        $fn = time() . '_' . preg_replace('/[^a-zA-Z0-9_\.-]/', '', $_FILES['doc_file']['name']);
-        
-        if (move_uploaded_file($_FILES['doc_file']['tmp_name'], $target_dir . '/' . $fn)) {
-            $db_path = 'teacher_docs/' . date('Y_m') . '/' . $fn;
+        $up = gfx_handle_safe_upload(
+            $_FILES['doc_file'],
+            ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'webp'],
+            15 * 1024 * 1024,
+            $target_dir,
+            'tdoc_' . $user_id
+        );
+        if ($up['ok']) {
+            $db_path = 'teacher_docs/' . date('Y_m') . '/' . $up['filename'];
             
             $stmt = $conn->prepare("INSERT INTO teacher_documents (teacher_id, title, doc_type, file_path, status, uploaded_at) VALUES (?, ?, ?, ?, 'pending', NOW())");
             $stmt->bind_param("isss", $user_id, $title, $type, $db_path);
             $stmt->execute();
             header("Location: teacher_documents.php?uploaded=1"); exit;
         } else {
-            $error = "Failed to upload file physical binary.";
+            $error = $up['error'];
         }
     } else {
         $error = "Please select a file to upload.";

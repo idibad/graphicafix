@@ -33,6 +33,7 @@ if (isset($conn) && $conn instanceof mysqli) {
 $msg = '';
 $err = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_action'])) {
+    gfx_require_csrf(false, 'print_vendors.php');
     $act = $_POST['vendor_action'];
     if ($act === 'save_vendor') {
         $v_id        = intval($_POST['vendor_id'] ?? 0);

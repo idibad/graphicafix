@@ -2,26 +2,45 @@
 include 'dashboard_header.php';
 
 // Check permissions
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'hrm', 'user', 'sales'])) {
-    header('location:index.php'); exit;
+if (!gfx_can_manage_quotations($role)) {
+    header('location:index.php?error=unauthorized'); exit;
 }
 
-$id = intval($_GET['id'] ?? 0);
-if (!$id) { echo "<script>alert('Invalid quotation.');window.location='manage_invoices.php?tab=quotations';</script>"; exit; }
+$can_approve_quot = gfx_can_approve_quotation($role);
+$can_delete_quot  = gfx_can_delete_quotation($role);
+$can_convert_inv  = gfx_can_manage_invoices($role);
 
-// ── Inline actions ────────────────────────────────────────────────────────────
-if (isset($_GET['action'])) {
-    match($_GET['action']) {
-        'mark_sent'     => $conn->query("UPDATE quotations SET status='sent',     updated_at=NOW() WHERE id={$id}"),
-        'mark_accepted' => $conn->query("UPDATE quotations SET status='accepted', updated_at=NOW() WHERE id={$id}"),
-        'mark_rejected' => $conn->query("UPDATE quotations SET status='rejected', updated_at=NOW() WHERE id={$id}"),
-        'delete'        => null,
-        default         => null,
-    };
-    if ($_GET['action'] === 'delete') {
-        $conn->query("DELETE FROM quotations WHERE id={$id}");
-        echo "<script>alert('Quotation deleted.');window.location='manage_invoices.php?tab=quotations';</script>";
-        exit;
+$id = intval($_GET['id'] ?? ($_POST['id'] ?? 0));
+if (!$id) { echo "<script>alert('Invalid quotation.');window.location='index.php';</script>"; exit; }
+
+// ── Inline actions (POST + CSRF + Double-Validation ONLY) ────────────────────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['quot_action'])) {
+    gfx_require_csrf(false, "quotation_details.php?id={$id}");
+    $act     = trim($_POST['quot_action'] ?? '');
+    $confirm = ($_POST['confirm_action'] ?? '') === '1';
+
+    if ($confirm) {
+        $stmt_act = null;
+        if ($act === 'mark_sent' && gfx_can_manage_quotations($role)) {
+            $stmt_act = $conn->prepare("UPDATE quotations SET status='sent', updated_at=NOW() WHERE id=?");
+        } elseif ($act === 'mark_accepted' && $can_approve_quot) {
+            $stmt_act = $conn->prepare("UPDATE quotations SET status='accepted', updated_at=NOW() WHERE id=?");
+        } elseif ($act === 'mark_rejected' && $can_approve_quot) {
+            $stmt_act = $conn->prepare("UPDATE quotations SET status='rejected', updated_at=NOW() WHERE id=?");
+        } elseif ($act === 'delete' && $can_delete_quot) {
+            $stmt_act = $conn->prepare("DELETE FROM quotations WHERE id=?");
+        }
+
+        if ($stmt_act) {
+            $stmt_act->bind_param("i", $id);
+            $stmt_act->execute();
+            $stmt_act->close();
+            logActivity($conn, 'quotation_' . $act, "Performed action '{$act}' on quotation #{$id}", 'quotation', $id);
+            if ($act === 'delete') {
+                echo "<script>alert('Quotation deleted.');window.location='manage_invoices.php?tab=quotations';</script>";
+                exit;
+            }
+        }
     }
     header("Location: quotation_details.php?id={$id}");
     exit;
@@ -108,11 +127,13 @@ function quotStatusColor($s) {
     <div class="header-actions">
         <a href="generate_quotation_pdf.php?id=<?= $id ?>"     target="_blank" class="btn btn-secondary"><i class="fas fa-inbox"></i> View PDF</a>
         <a href="generate_quotation_pdf.php?id=<?= $id ?>&dl=1" class="btn btn-secondary">⬇️ Download PDF</a>
-        <a href="edit_quotation.php?id=<?= $id ?>"             class="btn btn-secondary"><i class="fas fa-pencil-alt"></i>️ Edit</a>
-        <?php if (!$convertedInv): ?>
-        <a href="create_invoice.php?from_quot=<?= $id ?>"      class="btn btn-primary"><i class="fas fa-file-invoice-dollar"></i> Convert to Invoice</a>
+        <a href="edit_quotation.php?id=<?= intval($id) ?>"             class="btn btn-secondary"><i class="fas fa-pencil-alt"></i>️ Edit</a>
+        <?php if (!$convertedInv && $can_convert_inv): ?>
+        <a href="create_invoice.php?from_quot=<?= intval($id) ?>"      class="btn btn-primary"><i class="fas fa-file-invoice-dollar"></i> Convert to Invoice</a>
         <?php endif; ?>
-        <button class="btn btn-danger" onclick="deleteQuot(<?= $id ?>,'<?= htmlspecialchars($q['quotation_number']) ?>')"><i class="fas fa-trash"></i>️ Delete</button>
+        <?php if ($can_delete_quot): ?>
+        <button type="button" class="btn btn-danger" onclick="deleteQuot(<?= intval($id) ?>,<?= htmlspecialchars(json_encode($q['quotation_number']), ENT_QUOTES, 'UTF-8') ?>)"><i class="fas fa-trash"></i>️ Delete</button>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -522,25 +543,27 @@ function quotStatusColor($s) {
                     <span><i class="fas fa-pencil-alt"></i>️</span> Edit Quotation
                 </a>
                 <?php if ($q['status'] === 'draft'): ?>
-                <a href="quotation_details.php?id=<?= $id ?>&action=mark_sent"
-                   class="quick-btn" onclick="return confirm('Mark as sent to client?')">
+                <button type="button"
+                   class="quick-btn" onclick="submitQuotAction('mark_sent', 'Mark this quotation as SENT to client?')">
                     <span><i class="fas fa-upload"></i></span> Mark as Sent
-                </a>
+                </button>
                 <?php endif; ?>
-                <?php if (in_array($q['status'],['draft','sent'])): ?>
-                <a href="quotation_details.php?id=<?= $id ?>&action=mark_accepted"
-                   class="quick-btn quick-btn-green" onclick="return confirm('Mark as accepted?')">
+                <?php if ($can_approve_quot && in_array($q['status'],['draft','sent'])): ?>
+                <button type="button"
+                   class="quick-btn quick-btn-green" onclick="submitQuotAction('mark_accepted', 'Mark this quotation as ACCEPTED?')">
                     <span><i class="fas fa-check-circle"></i></span> Mark as Accepted
-                </a>
-                <a href="quotation_details.php?id=<?= $id ?>&action=mark_rejected"
-                   class="quick-btn quick-btn-warn" onclick="return confirm('Mark as rejected?')">
+                </button>
+                <button type="button"
+                   class="quick-btn quick-btn-warn" onclick="submitQuotAction('mark_rejected', 'Mark this quotation as REJECTED?')">
                     <span><i class="fas fa-times-circle"></i></span> Mark as Rejected
-                </a>
+                </button>
                 <?php endif; ?>
-                <button onclick="deleteQuot(<?= $id ?>,'<?= htmlspecialchars($q['quotation_number']) ?>')"
+                <?php if ($can_delete_quot): ?>
+                <button type="button" onclick="deleteQuot(<?= intval($id) ?>,<?= htmlspecialchars(json_encode($q['quotation_number']), ENT_QUOTES, 'UTF-8') ?>)"
                         class="quick-btn quick-btn-red">
                     <span><i class="fas fa-trash"></i>️</span> Delete Quotation
                 </button>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -662,10 +685,21 @@ function quotStatusColor($s) {
 .brow-total{font-weight:800;color:#024442;font-size:14px;padding-top:8px;border-top:2px solid #f0f0f0;border-bottom:1px solid #f5f5f5;}
 </style>
 
+<form id="quotActionForm" method="POST" action="quotation_details.php?id=<?= intval($id) ?>" style="display:none;">
+    <?= gfx_csrf_field() ?>
+    <input type="hidden" name="id" value="<?= intval($id) ?>">
+    <input type="hidden" name="quot_action" id="quotActField" value="">
+    <input type="hidden" name="confirm_action" value="1">
+</form>
+
 <script>
+function submitQuotAction(action, confirmMsg) {
+    if (!confirm(confirmMsg || 'Confirm this quotation action?')) return;
+    document.getElementById('quotActField').value = action;
+    document.getElementById('quotActionForm').submit();
+}
 function deleteQuot(id, num) {
-    if (!confirm('Permanently delete quotation ' + num + '?\n\nThis cannot be undone.')) return;
-    window.location = 'quotation_details.php?id=' + id + '&action=delete';
+    submitQuotAction('delete', 'Permanently delete quotation ' + num + '?\n\nThis cannot be undone.');
 }
 </script>
 

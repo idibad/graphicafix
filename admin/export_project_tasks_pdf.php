@@ -64,9 +64,29 @@ if (!$project) {
 }
 
 // Client visibility check
-if (in_array($role, ['client', 'client_sub'])) {
+if (in_array($role, ['client', 'client_sub'], true)) {
     if (intval($project['client_id']) !== $current_client_id || $current_client_id <= 0) {
+        http_response_code(403);
         die('Access Denied. You do not have permission to access tasks for this project.');
+    }
+} elseif (!gfx_can_manage_projects($role) && $role !== 'sales') {
+    // Non-admin/non-PM staff must belong to project_team or be assigned to a task in this project
+    $uid_int = (int)$current_user['user_id'];
+    $pm_chk = $conn->prepare("SELECT 1 FROM project_team WHERE project_id = ? AND user_id = ? LIMIT 1");
+    $pm_chk->bind_param("ii", $project_id, $uid_int);
+    $pm_chk->execute();
+    $is_pm_mem = $pm_chk->get_result()->num_rows > 0;
+    $pm_chk->close();
+    if (!$is_pm_mem) {
+        $tk_chk = $conn->prepare("SELECT 1 FROM tasks t LEFT JOIN task_assignees ta ON ta.task_id = t.id WHERE t.project_id = ? AND (t.assigned_to = ? OR ta.user_id = ?) LIMIT 1");
+        $tk_chk->bind_param("iii", $project_id, $uid_int, $uid_int);
+        $tk_chk->execute();
+        $is_pm_mem = $tk_chk->get_result()->num_rows > 0;
+        $tk_chk->close();
+    }
+    if (!$is_pm_mem) {
+        http_response_code(403);
+        die('Access Denied. You are not assigned to this project.');
     }
 }
 

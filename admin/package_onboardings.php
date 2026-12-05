@@ -41,6 +41,7 @@ if ($conn) {
 $allowed_statuses = ['new', 'contacted', 'booked', 'in_progress', 'completed', 'archived'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    gfx_require_csrf(false, 'package_onboardings.php');
     $back_tab = urlencode($_POST['current_tab'] ?? 'all');
 
     if (isset($_POST['update_status'])) {

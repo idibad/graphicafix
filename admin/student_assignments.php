@@ -1,26 +1,41 @@
 <?php
 include 'dashboard_header.php';
 
+if (!in_array($role, ['student', 'super_admin', 'admin'], true)) {
+    header("Location: index.php?error=unauthorized");
+    exit;
+}
+
 $user_id = intval($_SESSION['user_id'] ?? 0);
 $safe_email = mysqli_real_escape_string($conn, strtolower(trim($email)));
 
-// Handle submission
+// Handle submission (CSRF + strict file validation)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_assignment'])) {
-    $aid = intval($_POST['assignment_id']);
+    gfx_require_csrf(false, 'student_assignments.php');
+    $aid = intval($_POST['assignment_id'] ?? 0);
     $notes = trim($_POST['notes'] ?? '');
     
     $file_path = '';
-    if (!empty($_FILES['assignment_file']['name'])) {
-        $upload_dir = 'uploads/assignments/' . date('Y_m');
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
-        $file_name = time() . '_' . basename($_FILES['assignment_file']['name']);
-        $file_path = $upload_dir . '/' . $file_name;
-        move_uploaded_file($_FILES['assignment_file']['tmp_name'], $file_path);
+    if (!empty($_FILES['assignment_file']['name']) && ($_FILES['assignment_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+        $upload_rel = 'uploads/assignments/' . date('Y_m');
+        $up = gfx_handle_safe_upload(
+            $_FILES['assignment_file'],
+            ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'webp', 'zip', 'rar', 'psd', 'ai'],
+            25 * 1024 * 1024,
+            __DIR__ . '/' . $upload_rel,
+            'asg_' . $user_id
+        );
+        if (!$up['ok']) {
+            echo "<script>alert(" . json_encode($up['error']) . "); window.location='student_assignments.php';</script>";
+            exit;
+        }
+        $file_path = $upload_rel . '/' . $up['filename'];
     }
     
     $stmt = $conn->prepare("INSERT INTO assignment_submissions (assignment_id, student_id, file_path, notes) VALUES (?, ?, ?, ?)");
     $stmt->bind_param("iiss", $aid, $user_id, $file_path, $notes);
     $stmt->execute();
+    $stmt->close();
     header("Location: student_assignments.php?submitted=1"); exit;
 }
 
