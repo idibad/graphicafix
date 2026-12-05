@@ -105,7 +105,7 @@ class ChatService {
     }
 
     /**
-     * Loads and caches roles from the `team` (team members) table once per request.
+     * Loads and caches roles and photos from the `team` (team members) table once per request.
      * Active team rows take precedence over inactive rows.
      */
     private static function getTeamRoleLookup(mysqli $conn): array {
@@ -113,9 +113,12 @@ class ChatService {
             return self::$teamRoleCache;
         }
         self::$teamRoleCache = [
-            'by_emp_id' => [],
-            'by_email'  => [],
-            'by_name'   => [],
+            'by_emp_id'       => [],
+            'by_email'        => [],
+            'by_name'         => [],
+            'photo_by_emp_id' => [],
+            'photo_by_email'  => [],
+            'photo_by_name'   => [],
         ];
 
         $tblChk = @$conn->query("SHOW TABLES LIKE 'team'");
@@ -130,43 +133,92 @@ class ChatService {
                 $cols[strtolower((string)$c['Field'])] = true;
             }
         }
-        if (empty($cols['role'])) {
+        if (empty($cols['role']) && empty($cols['photo'])) {
             return self::$teamRoleCache;
         }
 
         $empSel    = !empty($cols['employee_id']) ? "`employee_id`" : "NULL AS `employee_id`";
         $nameSel   = !empty($cols['member_name']) ? "`member_name`" : "NULL AS `member_name`";
         $emailSel  = !empty($cols['email']) ? "`email`" : "NULL AS `email`";
+        $roleSel   = !empty($cols['role']) ? "`role`" : "NULL AS `role`";
+        $photoSel  = !empty($cols['photo']) ? "`photo`" : "NULL AS `photo`";
         $statusOrd = !empty($cols['status']) ? "(LOWER(COALESCE(`status`, 'active')) = 'active') DESC, " : "";
 
         $res = @$conn->query("
-            SELECT {$empSel}, {$nameSel}, {$emailSel}, `role`
+            SELECT {$empSel}, {$nameSel}, {$emailSel}, {$roleSel}, {$photoSel}
             FROM `team`
-            WHERE `role` IS NOT NULL AND TRIM(`role`) <> ''
             ORDER BY {$statusOrd}`id` ASC
         ");
         if ($res) {
+            $projectRoot = dirname(__DIR__, 2);
+            $baseUrl = defined('BASE_URL') ? rtrim((string)BASE_URL, '/') . '/' : '../';
+
             while ($row = $res->fetch_assoc()) {
-                $tRole = trim((string)($row['role'] ?? ''));
-                if ($tRole === '') continue;
-
-                $empId = strtolower(trim((string)($row['employee_id'] ?? '')));
-                if ($empId !== '' && !isset(self::$teamRoleCache['by_emp_id'][$empId])) {
-                    self::$teamRoleCache['by_emp_id'][$empId] = $tRole;
-                }
-
-                $email = strtolower(trim((string)($row['email'] ?? '')));
-                if ($email !== '' && !isset(self::$teamRoleCache['by_email'][$email])) {
-                    self::$teamRoleCache['by_email'][$email] = $tRole;
-                }
-
+                $empId    = strtolower(trim((string)($row['employee_id'] ?? '')));
+                $email    = strtolower(trim((string)($row['email'] ?? '')));
                 $normName = self::normalizeTeamName((string)($row['member_name'] ?? ''));
-                if ($normName !== '' && !isset(self::$teamRoleCache['by_name'][$normName])) {
-                    self::$teamRoleCache['by_name'][$normName] = $tRole;
+
+                $tRole = trim((string)($row['role'] ?? ''));
+                if ($tRole !== '') {
+                    if ($empId !== '' && !isset(self::$teamRoleCache['by_emp_id'][$empId])) {
+                        self::$teamRoleCache['by_emp_id'][$empId] = $tRole;
+                    }
+                    if ($email !== '' && !isset(self::$teamRoleCache['by_email'][$email])) {
+                        self::$teamRoleCache['by_email'][$email] = $tRole;
+                    }
+                    if ($normName !== '' && !isset(self::$teamRoleCache['by_name'][$normName])) {
+                        self::$teamRoleCache['by_name'][$normName] = $tRole;
+                    }
+                }
+
+                $rawPhoto = ltrim(str_replace('\\', '/', trim((string)($row['photo'] ?? ''))), '/');
+                if ($rawPhoto !== '') {
+                    $photoUrl = null;
+                    if (preg_match('#^https?://#i', $rawPhoto)) {
+                        $photoUrl = $rawPhoto;
+                    } elseif (is_file($projectRoot . '/' . $rawPhoto)) {
+                        $photoUrl = $baseUrl . $rawPhoto;
+                    }
+                    if ($photoUrl !== null) {
+                        if ($empId !== '' && !isset(self::$teamRoleCache['photo_by_emp_id'][$empId])) {
+                            self::$teamRoleCache['photo_by_emp_id'][$empId] = $photoUrl;
+                        }
+                        if ($email !== '' && !isset(self::$teamRoleCache['photo_by_email'][$email])) {
+                            self::$teamRoleCache['photo_by_email'][$email] = $photoUrl;
+                        }
+                        if ($normName !== '' && !isset(self::$teamRoleCache['photo_by_name'][$normName])) {
+                            self::$teamRoleCache['photo_by_name'][$normName] = $photoUrl;
+                        }
+                    }
                 }
             }
         }
         return self::$teamRoleCache;
+    }
+
+    /**
+     * Resolves a user's profile picture URL from the `team` table
+     * (matching by employee_id -> email -> normalized member_name), or null if none.
+     */
+    public static function resolveUserAvatar(mysqli $conn, array $userRow, string $prefix = ''): ?string {
+        $lookup = self::getTeamRoleLookup($conn);
+
+        $empId = strtolower(trim((string)($userRow[$prefix . 'employee_id'] ?? '')));
+        if ($empId !== '' && isset($lookup['photo_by_emp_id'][$empId])) {
+            return $lookup['photo_by_emp_id'][$empId];
+        }
+
+        $email = strtolower(trim((string)($userRow[$prefix . 'email'] ?? '')));
+        if ($email !== '' && isset($lookup['photo_by_email'][$email])) {
+            return $lookup['photo_by_email'][$email];
+        }
+
+        $normName = self::normalizeTeamName((string)($userRow[$prefix . 'name'] ?? ''));
+        if ($normName !== '' && isset($lookup['photo_by_name'][$normName])) {
+            return $lookup['photo_by_name'][$normName];
+        }
+
+        return null;
     }
 
     /**
@@ -317,6 +369,7 @@ class ChatService {
                     'email'            => (string)($row['email'] ?? ''),
                     'role'             => strtolower((string)$row['role']),
                     'role_label'       => self::resolveUserRoleLabel($conn, $row),
+                    'avatar'           => self::resolveUserAvatar($conn, $row),
                     'presence'         => $effectiveStatus,
                     'custom_status'    => $row['custom_status'] ? (string)$row['custom_status'] : '',
                     'last_seen_at'     => $row['last_seen_at'],
@@ -464,6 +517,7 @@ class ChatService {
                             'username'      => (string)$r['username'],
                             'role'          => strtolower((string)$r['role']),
                             'role_label'    => self::resolveUserRoleLabel($conn, $r),
+                            'avatar'        => self::resolveUserAvatar($conn, $r),
                             'presence'      => self::computeEffectivePresence($r['presence_status'] ?? null, $r['last_seen_at'] ?? null, $now),
                             'custom_status' => (string)($r['custom_status'] ?? ''),
                             'last_seen_at'  => $r['last_seen_at'],
@@ -957,6 +1011,7 @@ class ChatService {
             'sender_username' => (string)$row['sender_username'],
             'sender_role'     => strtolower((string)$row['sender_role']),
             'sender_role_lbl' => self::resolveUserRoleLabel($conn, $row, 'sender_'),
+            'sender_avatar'   => self::resolveUserAvatar($conn, $row, 'sender_'),
             'msg_type'        => (string)$row['msg_type'],
             'body'            => $isDeleted ? '' : (string)($row['body'] ?? ''),
             'is_edited'       => (int)$row['is_edited'],
@@ -1736,6 +1791,7 @@ class ChatService {
                 'name'       => (string)($row['name'] ?: $row['username']),
                 'username'   => (string)$row['username'],
                 'role_label' => self::resolveUserRoleLabel($conn, $row),
+                'avatar'     => self::resolveUserAvatar($conn, $row),
                 'presence'   => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),
                 'seen_at'    => $row['last_read_at'] ? (string)$row['last_read_at'] : null,
             ];
@@ -1919,6 +1975,7 @@ class ChatService {
                 'username'             => (string)$row['username'],
                 'role'                 => strtolower((string)$row['role']),
                 'role_label'           => self::resolveUserRoleLabel($conn, $row),
+                'avatar'               => self::resolveUserAvatar($conn, $row),
                 'member_role'          => (string)$row['member_role'],
                 'last_read_message_id' => (int)$row['last_read_message_id'],
                 'presence'             => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),

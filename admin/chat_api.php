@@ -124,11 +124,13 @@ switch ($action) {
         $mePresence = 'online';
         $meCustomStatus = '';
         $meRoleLabel = null;
+        $meAvatar = null;
         foreach ($users as $u) {
             if ($u['user_id'] === $userId) {
                 $mePresence = $u['presence'];
                 $meCustomStatus = $u['custom_status'];
                 $meRoleLabel = !empty($u['role_label']) ? (string)$u['role_label'] : null;
+                $meAvatar = !empty($u['avatar']) ? (string)$u['avatar'] : null;
                 break;
             }
         }
@@ -155,6 +157,7 @@ switch ($action) {
                 'username'      => (string)$_SESSION['username'],
                 'role'          => $role,
                 'role_label'    => $meRoleLabel,
+                'avatar'        => $meAvatar,
                 'is_superadmin' => $isSuperAdmin,
                 'presence'      => $mePresence,
                 'custom_status' => $meCustomStatus,

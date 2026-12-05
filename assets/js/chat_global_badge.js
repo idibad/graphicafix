@@ -59,8 +59,9 @@
                 .tc-quick-list{padding:8px}
                 .tc-quick-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer;margin-bottom:3px;transition:background .12s}
                 .tc-quick-row:hover{background:#f1f5f9}
-                .tc-quick-av{width:34px;height:34px;border-radius:10px;background:#eaf5f4;color:#024442;font-weight:800;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+                .tc-quick-av{width:34px;height:34px;border-radius:10px;background:#eaf5f4;color:#024442;font-weight:800;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden}
                 .tc-quick-av.dm{border-radius:50%}
+                .tc-quick-av img{width:100%;height:100%;object-fit:cover;display:block}
                 .tc-quick-meta{flex:1;min-width:0}
                 .tc-quick-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
                 .tc-quick-prev{font-size:11.5px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
@@ -188,10 +189,13 @@
         el.innerHTML = conversations.map((c) => {
             const isDm = c.type === 'dm';
             const label = isDm || c.type === 'group' ? c.name : '#' + c.name;
-            const av = isDm ? (c.name || '?').slice(0, 2).toUpperCase() : '#';
+            const dmAv = isDm && c.dm_user && c.dm_user.avatar ? c.dm_user.avatar : null;
+            const avHtml = dmAv
+                ? `<img src="${esc(dmAv)}" alt="${esc(c.name || '')}" loading="lazy">`
+                : esc(isDm ? (c.name || '?').slice(0, 2).toUpperCase() : '#');
             return `
                 <div class="tc-quick-row" data-qconv="${c.id}">
-                    <div class="tc-quick-av ${isDm ? 'dm' : ''}">${esc(av)}</div>
+                    <div class="tc-quick-av ${isDm ? 'dm' : ''}">${avHtml}</div>
                     <div class="tc-quick-meta">
                         <div class="tc-quick-name">${esc(label)}</div>
                         <div class="tc-quick-prev">${esc(c.last_msg_preview || 'No messages yet')}</div>

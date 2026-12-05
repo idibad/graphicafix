@@ -1095,10 +1095,20 @@ $notifications_html = ob_get_clean();
         $avatar_style = $is_super_admin 
             ? 'background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important; color: #fff !important; box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);' 
             : ($role === 'admin' ? 'background: linear-gradient(135deg, #024442 0%, #035e5b 100%) !important; color: #fff !important;' : ($role === 'sales' ? 'background: linear-gradient(135deg, #059669 0%, #047857 100%) !important; color: #fff !important;' : ''));
+        $header_avatar_url = null;
+        if (class_exists('ChatService') && $conn instanceof mysqli && is_array($data)) {
+            $header_avatar_url = ChatService::resolveUserAvatar($conn, $data);
+        }
+        $header_avatar_inner = $header_avatar_url
+            ? '<img src="' . htmlspecialchars($header_avatar_url, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">'
+            : ($is_super_admin ? '👑' : htmlspecialchars(strtoupper(substr($name, 0, 1)), ENT_QUOTES, 'UTF-8'));
+        $header_avatar_box_style = $header_avatar_url
+            ? 'overflow:hidden;padding:0;background:#e2e8f0;'
+            : $avatar_style;
         ?>
         <div class="header-profile-wrap" id="headerProfileWrap">
             <button type="button" class="header-profile-btn" onclick="toggleProfileMenu()">
-                <div class="header-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : htmlspecialchars(strtoupper(substr($name, 0, 1)), ENT_QUOTES, 'UTF-8') ?></div>
+                <div class="header-avatar" style="<?= $header_avatar_box_style ?>"><?= $header_avatar_inner ?></div>
                 <span class="header-name"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></span>
                 <svg class="header-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="6 9 12 15 18 9"/>
@@ -1107,7 +1117,7 @@ $notifications_html = ob_get_clean();
 
             <div class="header-dropdown">
                 <div class="header-dropdown-top">
-                    <div class="header-dropdown-avatar" style="<?= $avatar_style ?>"><?= $is_super_admin ? '👑' : htmlspecialchars(strtoupper(substr($name, 0, 1)), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="header-dropdown-avatar" style="<?= $header_avatar_box_style ?>"><?= $header_avatar_inner ?></div>
                     <div>
                         <div class="header-dropdown-name"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></div>
                         <div class="header-dropdown-role"><span style="<?= $is_super_admin ? 'color:#b45309;font-weight:700;' : '' ?>"><?= htmlspecialchars($role_badge_title, ENT_QUOTES, 'UTF-8') ?></span></div>

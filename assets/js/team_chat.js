@@ -71,6 +71,13 @@
         return String(name || '?').slice(0, 2).toUpperCase();
     }
 
+    function avatarInner(avatarUrl, name) {
+        if (avatarUrl) {
+            return `<img class="tc-avatar-img" src="${esc(avatarUrl)}" alt="${esc(name || '')}" loading="lazy">`;
+        }
+        return esc(initials(name));
+    }
+
     function formatBytes(bytes) {
         if (!bytes) return '0 B';
         const k = 1024;
@@ -669,11 +676,16 @@
         const presence = isDm && c.dm_user ? c.dm_user.presence : '';
 
         let avatarHtml = '#';
+        let hasPhoto = false;
         if (c.type === 'project') avatarHtml = '<i class="fas fa-folder" style="font-size:13px;"></i>';
         else if (c.is_readonly) avatarHtml = '<i class="fas fa-bullhorn" style="font-size:13px;"></i>';
         else if (c.is_private && !isDm && !isGroup) avatarHtml = '<i class="fas fa-lock" style="font-size:12px;"></i>';
         else if (isGroup) avatarHtml = '<i class="fas fa-users" style="font-size:13px;"></i>';
-        else if (isDm) avatarHtml = esc(initials(c.name));
+        else if (isDm) {
+            const dmAv = c.dm_user && c.dm_user.avatar ? c.dm_user.avatar : null;
+            hasPhoto = !!dmAv;
+            avatarHtml = avatarInner(dmAv, c.name);
+        }
 
         const dotHtml = isDm ? `<span class="tc-avatar-dot tc-dot ${esc(presence || 'offline')}"></span>` : '';
         const mutedHtml = c.notify_level === 'muted' ? `<i class="fas fa-bell-slash tc-muted-icon"></i>` : '';
@@ -681,7 +693,7 @@
 
         return `
             <div class="tc-conv-item ${isActive ? 'active' : ''} ${unread > 0 ? 'unread' : ''}" data-conv-id="${c.id}">
-                <div class="tc-conv-avatar ${isDm ? 'dm' : ''}">${avatarHtml}${dotHtml}</div>
+                <div class="tc-conv-avatar ${isDm ? 'dm' : ''} ${hasPhoto ? 'has-photo' : ''}">${avatarHtml}${dotHtml}</div>
                 <div class="tc-conv-meta">
                     <div class="tc-conv-top">
                         <span class="tc-conv-name">${isDm || isGroup ? esc(c.name) : '#' + esc(c.name)}${mutedHtml}</span>
@@ -806,8 +818,9 @@
     function renderChatHeader(conv) {
         const av = $('tcHeaderAvatar');
         const isDm = conv.type === 'dm';
-        av.className = 'tc-header-avatar' + (isDm ? ' dm' : '');
-        if (isDm) av.textContent = initials(conv.name);
+        const dmAv = isDm && conv.dm_user && conv.dm_user.avatar ? conv.dm_user.avatar : null;
+        av.className = 'tc-header-avatar' + (isDm ? ' dm' : '') + (dmAv ? ' has-photo' : '');
+        if (isDm) av.innerHTML = avatarInner(dmAv, conv.name);
         else if (conv.type === 'project') av.innerHTML = '<i class="fas fa-folder"></i>';
         else if (conv.is_readonly) av.innerHTML = '<i class="fas fa-bullhorn"></i>';
         else if (conv.type === 'group') av.innerHTML = '<i class="fas fa-users"></i>';
@@ -972,7 +985,7 @@
                 ? ''
                 : (isGrouped
                     ? `<div class="tc-msg-avatar-spacer"></div>`
-                    : `<div class="tc-msg-avatar" title="${esc(m.sender_name)}">${esc(initials(m.sender_name))}</div>`);
+                    : `<div class="tc-msg-avatar ${m.sender_avatar ? 'has-photo' : ''}" title="${esc(m.sender_name)}">${avatarInner(m.sender_avatar, m.sender_name)}</div>`);
 
             html += `
                 <div class="tc-msg-row ${isMine ? 'mine' : 'other'} ${isGrouped ? 'grouped' : ''}" id="tc-msg-${m.id}" data-msg-id="${m.id}">
@@ -1051,8 +1064,8 @@
             const renderMemberRow = (u, showTime) => `
                 <div class="tc-msginfo-row">
                     <div class="tc-msginfo-row-left">
-                        <span class="tc-msginfo-avatar">
-                            ${esc(initials(u.name))}
+                        <span class="tc-msginfo-avatar ${u.avatar ? 'has-photo' : ''}">
+                            ${avatarInner(u.avatar, u.name)}
                             <span class="tc-avatar-dot tc-dot ${esc(u.presence || 'offline')}"></span>
                         </span>
                         <div style="min-width:0;">
@@ -1318,7 +1331,10 @@
             html += (d.members || []).map((m) => `
                 <div class="tc-detail-member">
                     <div class="tc-detail-member-left">
-                        <span class="tc-dot ${esc(m.presence)}"></span>
+                        <span class="tc-member-av ${m.avatar ? 'has-photo' : ''}">
+                            ${avatarInner(m.avatar, m.name)}
+                            <span class="tc-avatar-dot tc-dot ${esc(m.presence || 'offline')}"></span>
+                        </span>
                         <div style="min-width:0;">
                             <div class="tc-detail-member-name">${esc(m.name)} ${m.member_role === 'owner' ? '<span style="font-size:10px;color:var(--tc-primary);">(Owner)</span>' : ''}</div>
                             <div class="tc-detail-member-sub">@${esc(m.username)} · ${esc(m.role_label)}</div>
@@ -1392,7 +1408,7 @@
                 <label class="tc-pick-row">
                     <span class="tc-pick-left">
                         <input type="checkbox" value="${u.user_id}" name="ch_members">
-                        <span class="tc-dot ${esc(u.presence)}"></span>
+                        <span class="tc-member-av ${u.avatar ? 'has-photo' : ''}">${avatarInner(u.avatar, u.name)}<span class="tc-avatar-dot tc-dot ${esc(u.presence)}"></span></span>
                         <span><strong>${esc(u.name)}</strong> <span class="tc-pick-sub">${esc(u.role_label)}</span></span>
                     </span>
                 </label>
@@ -1442,7 +1458,7 @@
             <label class="tc-pick-row" ${!isGroup ? `data-start-dm="${u.user_id}"` : ''}>
                 <span class="tc-pick-left">
                     ${isGroup ? `<input type="checkbox" value="${u.user_id}" name="grp_members">` : ''}
-                    <span class="tc-dot ${esc(u.presence)}"></span>
+                    <span class="tc-member-av ${u.avatar ? 'has-photo' : ''}">${avatarInner(u.avatar, u.name)}<span class="tc-avatar-dot tc-dot ${esc(u.presence)}"></span></span>
                     <span>
                         <strong>${esc(u.name)}</strong>
                         <div class="tc-pick-sub">@${esc(u.username)} · ${esc(u.role_label)}${u.attendance_badge ? ' · ' + esc(u.attendance_badge) : ''}</div>
@@ -1476,7 +1492,7 @@
             <label class="tc-pick-row">
                 <span class="tc-pick-left">
                     <input type="checkbox" value="${u.user_id}" name="add_members">
-                    <span class="tc-dot ${esc(u.presence)}"></span>
+                    <span class="tc-member-av ${u.avatar ? 'has-photo' : ''}">${avatarInner(u.avatar, u.name)}<span class="tc-avatar-dot tc-dot ${esc(u.presence)}"></span></span>
                     <span><strong>${esc(u.name)}</strong> <span class="tc-pick-sub">${esc(u.role_label)}</span></span>
                 </span>
             </label>

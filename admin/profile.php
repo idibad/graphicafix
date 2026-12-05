@@ -23,7 +23,12 @@ include 'dashboard_header.php';
     <div class="height-100" >
     <div class="profile-card">
     <div class="profile-header">
-        <h3><i class="fas fa-user"></i> Your Profile</h3>
+        <div style="display:flex;align-items:center;gap:12px;">
+            <?php if (!empty($header_avatar_url)): ?>
+            <img src="<?= htmlspecialchars($header_avatar_url, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #e2e8f0;flex-shrink:0;">
+            <?php endif; ?>
+            <h3 style="margin:0;"><i class="fas fa-user"></i> Your Profile</h3>
+        </div>
         <a href="profile_edit.php" class="main-btn">Edit</a>
     </div>
 
