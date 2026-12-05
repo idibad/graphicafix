@@ -123,12 +123,17 @@ switch ($action) {
 
         $mePresence = 'online';
         $meCustomStatus = '';
+        $meRoleLabel = null;
         foreach ($users as $u) {
             if ($u['user_id'] === $userId) {
                 $mePresence = $u['presence'];
                 $meCustomStatus = $u['custom_status'];
+                $meRoleLabel = !empty($u['role_label']) ? (string)$u['role_label'] : null;
                 break;
             }
+        }
+        if ($meRoleLabel === null) {
+            $meRoleLabel = ChatService::resolveRoleLabelByUserId($conn, $userId, $role);
         }
 
         $totalUnread = 0;
@@ -149,7 +154,7 @@ switch ($action) {
                 'name'          => (string)($_SESSION['name'] ?? $_SESSION['username']),
                 'username'      => (string)$_SESSION['username'],
                 'role'          => $role,
-                'role_label'    => ChatService::roleLabel($role),
+                'role_label'    => $meRoleLabel,
                 'is_superadmin' => $isSuperAdmin,
                 'presence'      => $mePresence,
                 'custom_status' => $meCustomStatus,

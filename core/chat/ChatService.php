@@ -37,6 +37,9 @@ class ChatService {
 
     public const ALLOWED_REACTIONS = ['👍', '❤️', '🔥', '😂', '🎉', '👀', '✅', '🙏', '🚀', '👏', '💡', '⚡'];
 
+    private static ?array $teamRoleCache = null;
+    private static ?array $usersColCache = null;
+
     public static function isInternalStaffRole(string $role): bool {
         $r = strtolower(trim($role));
         return in_array($r, ['super_admin', 'superadmin', 'admin', 'manager', 'pm', 'hrm', 'sales', 'user', 'teacher'], true);
@@ -66,6 +69,157 @@ class ChatService {
         ];
         $r = strtolower(trim($role));
         return $map[$r] ?? ucfirst($r ?: 'Staff');
+    }
+
+    /**
+     * Checks and caches whether specific columns exist on `users`.
+     */
+    private static function usersHasColumn(mysqli $conn, string $column): bool {
+        if (self::$usersColCache === null) {
+            self::$usersColCache = [];
+            $res = @$conn->query("SHOW COLUMNS FROM `users`");
+            if ($res) {
+                while ($r = $res->fetch_assoc()) {
+                    self::$usersColCache[strtolower((string)$r['Field'])] = true;
+                }
+            }
+        }
+        return !empty(self::$usersColCache[strtolower($column)]);
+    }
+
+    /**
+     * Returns optional SELECT expressions for `u.employee_id`, `u.email`, and `u.job_title`
+     * safelyaliased with a given prefix (e.g. '' or 'sender_').
+     */
+    private static function userRoleSelectSql(mysqli $conn, string $tableAlias = 'u', string $colPrefix = ''): string {
+        $empExpr = self::usersHasColumn($conn, 'employee_id') ? "{$tableAlias}.employee_id" : "NULL";
+        $emailExpr = self::usersHasColumn($conn, 'email') ? "{$tableAlias}.email" : "NULL";
+        $jobExpr = self::usersHasColumn($conn, 'job_title') ? "{$tableAlias}.job_title" : "NULL";
+        return ", {$empExpr} AS {$colPrefix}employee_id, {$emailExpr} AS {$colPrefix}email, {$jobExpr} AS {$colPrefix}job_title";
+    }
+
+    private static function normalizeTeamName(string $name): string {
+        $clean = preg_replace('/\s*\([^)]*\)\s*/', ' ', trim($name));
+        $clean = preg_replace('/\s+/', ' ', trim((string)$clean));
+        return strtolower($clean);
+    }
+
+    /**
+     * Loads and caches roles from the `team` (team members) table once per request.
+     * Active team rows take precedence over inactive rows.
+     */
+    private static function getTeamRoleLookup(mysqli $conn): array {
+        if (self::$teamRoleCache !== null) {
+            return self::$teamRoleCache;
+        }
+        self::$teamRoleCache = [
+            'by_emp_id' => [],
+            'by_email'  => [],
+            'by_name'   => [],
+        ];
+
+        $tblChk = @$conn->query("SHOW TABLES LIKE 'team'");
+        if (!$tblChk || $tblChk->num_rows === 0) {
+            return self::$teamRoleCache;
+        }
+
+        $cols = [];
+        $cRes = @$conn->query("SHOW COLUMNS FROM `team`");
+        if ($cRes) {
+            while ($c = $cRes->fetch_assoc()) {
+                $cols[strtolower((string)$c['Field'])] = true;
+            }
+        }
+        if (empty($cols['role'])) {
+            return self::$teamRoleCache;
+        }
+
+        $empSel    = !empty($cols['employee_id']) ? "`employee_id`" : "NULL AS `employee_id`";
+        $nameSel   = !empty($cols['member_name']) ? "`member_name`" : "NULL AS `member_name`";
+        $emailSel  = !empty($cols['email']) ? "`email`" : "NULL AS `email`";
+        $statusOrd = !empty($cols['status']) ? "(LOWER(COALESCE(`status`, 'active')) = 'active') DESC, " : "";
+
+        $res = @$conn->query("
+            SELECT {$empSel}, {$nameSel}, {$emailSel}, `role`
+            FROM `team`
+            WHERE `role` IS NOT NULL AND TRIM(`role`) <> ''
+            ORDER BY {$statusOrd}`id` ASC
+        ");
+        if ($res) {
+            while ($row = $res->fetch_assoc()) {
+                $tRole = trim((string)($row['role'] ?? ''));
+                if ($tRole === '') continue;
+
+                $empId = strtolower(trim((string)($row['employee_id'] ?? '')));
+                if ($empId !== '' && !isset(self::$teamRoleCache['by_emp_id'][$empId])) {
+                    self::$teamRoleCache['by_emp_id'][$empId] = $tRole;
+                }
+
+                $email = strtolower(trim((string)($row['email'] ?? '')));
+                if ($email !== '' && !isset(self::$teamRoleCache['by_email'][$email])) {
+                    self::$teamRoleCache['by_email'][$email] = $tRole;
+                }
+
+                $normName = self::normalizeTeamName((string)($row['member_name'] ?? ''));
+                if ($normName !== '' && !isset(self::$teamRoleCache['by_name'][$normName])) {
+                    self::$teamRoleCache['by_name'][$normName] = $tRole;
+                }
+            }
+        }
+        return self::$teamRoleCache;
+    }
+
+    /**
+     * Resolves a user's display role for Team Chat from the `team` table first
+     * (matching by employee_id -> email -> member_name), falling back to non-generic
+     * `users.job_title` and finally `self::roleLabel(users.role)`.
+     */
+    public static function resolveUserRoleLabel(mysqli $conn, array $userRow, string $prefix = ''): string {
+        $lookup = self::getTeamRoleLookup($conn);
+
+        $empId = strtolower(trim((string)($userRow[$prefix . 'employee_id'] ?? '')));
+        if ($empId !== '' && isset($lookup['by_emp_id'][$empId])) {
+            return $lookup['by_emp_id'][$empId];
+        }
+
+        $email = strtolower(trim((string)($userRow[$prefix . 'email'] ?? '')));
+        if ($email !== '' && isset($lookup['by_email'][$email])) {
+            return $lookup['by_email'][$email];
+        }
+
+        $normName = self::normalizeTeamName((string)($userRow[$prefix . 'name'] ?? ''));
+        if ($normName !== '' && isset($lookup['by_name'][$normName])) {
+            return $lookup['by_name'][$normName];
+        }
+
+        $jobTitle = trim((string)($userRow[$prefix . 'job_title'] ?? ''));
+        if ($jobTitle !== '' && strtolower($jobTitle) !== 'staff') {
+            return $jobTitle;
+        }
+
+        return self::roleLabel((string)($userRow[$prefix . 'role'] ?? ''));
+    }
+
+    /**
+     * Resolves the Team Chat display role label for a single user ID.
+     */
+    public static function resolveRoleLabelByUserId(mysqli $conn, int $userId, string $fallbackRole = ''): string {
+        if ($userId <= 0) {
+            return self::roleLabel($fallbackRole);
+        }
+        $roleSelect = self::userRoleSelectSql($conn, 'u', '');
+        $stmt = @$conn->prepare("SELECT u.name, u.role{$roleSelect} FROM `users` u WHERE u.user_id = ? LIMIT 1");
+        if (!$stmt) {
+            return self::roleLabel($fallbackRole);
+        }
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$row) {
+            return self::roleLabel($fallbackRole);
+        }
+        return self::resolveUserRoleLabel($conn, $row);
     }
 
     /**
@@ -125,8 +279,11 @@ class ChatService {
             ? ", ar.check_in_time, ar.check_out_time, ar.location_type"
             : ", NULL AS check_in_time, NULL AS check_out_time, NULL AS location_type";
 
+        $roleSelect = self::userRoleSelectSql($conn, 'u', '');
+
         $sql = "
-            SELECT u.user_id, u.name, u.username, u.email, u.role,
+            SELECT u.user_id, u.name, u.username, u.role
+                   {$roleSelect},
                    p.status AS presence_status, p.custom_status, p.last_seen_at
                    {$attSelect}
             FROM `users` u
@@ -159,7 +316,7 @@ class ChatService {
                     'username'         => (string)$row['username'],
                     'email'            => (string)($row['email'] ?? ''),
                     'role'             => strtolower((string)$row['role']),
-                    'role_label'       => self::roleLabel((string)$row['role']),
+                    'role_label'       => self::resolveUserRoleLabel($conn, $row),
                     'presence'         => $effectiveStatus,
                     'custom_status'    => $row['custom_status'] ? (string)$row['custom_status'] : '',
                     'last_seen_at'     => $row['last_seen_at'],
@@ -285,8 +442,9 @@ class ChatService {
         // Resolve counterpart user for 1-on-1 DMs
         if (!empty($dmConvIds)) {
             $in = implode(',', array_map('intval', $dmConvIds));
+            $dmRoleSelect = self::userRoleSelectSql($conn, 'u', '');
             $dmSql = "
-                SELECT cm.conversation_id, u.user_id, u.name, u.username, u.role,
+                SELECT cm.conversation_id, u.user_id, u.name, u.username, u.role{$dmRoleSelect},
                        p.status AS presence_status, p.custom_status, p.last_seen_at
                 FROM `chat_members` cm
                 INNER JOIN `users` u ON u.user_id = cm.user_id
@@ -305,7 +463,7 @@ class ChatService {
                             'name'          => (string)($r['name'] ?: $r['username']),
                             'username'      => (string)$r['username'],
                             'role'          => strtolower((string)$r['role']),
-                            'role_label'    => self::roleLabel((string)$r['role']),
+                            'role_label'    => self::resolveUserRoleLabel($conn, $r),
                             'presence'      => self::computeEffectivePresence($r['presence_status'] ?? null, $r['last_seen_at'] ?? null, $now),
                             'custom_status' => (string)($r['custom_status'] ?? ''),
                             'last_seen_at'  => $r['last_seen_at'],
@@ -677,10 +835,11 @@ class ChatService {
         int $limit = 50
     ): array {
         $limit = max(1, min(100, $limit));
+        $senderRoleSelect = self::userRoleSelectSql($conn, 'u', 'sender_');
 
         if ($afterId > 0) {
             $stmt = $conn->prepare("
-                SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role{$senderRoleSelect},
                        rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
                 FROM `chat_messages` m
                 INNER JOIN `users` u ON u.user_id = m.sender_id
@@ -694,7 +853,7 @@ class ChatService {
         } elseif ($beforeId > 0) {
             $stmt = $conn->prepare("
                 SELECT * FROM (
-                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role{$senderRoleSelect},
                            rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
                     FROM `chat_messages` m
                     INNER JOIN `users` u ON u.user_id = m.sender_id
@@ -709,7 +868,7 @@ class ChatService {
         } else {
             $stmt = $conn->prepare("
                 SELECT * FROM (
-                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                    SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role{$senderRoleSelect},
                            rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
                     FROM `chat_messages` m
                     INNER JOIN `users` u ON u.user_id = m.sender_id
@@ -734,7 +893,7 @@ class ChatService {
         while ($row = $res->fetch_assoc()) {
             $mid = (int)$row['id'];
             $msgIds[] = $mid;
-            $messages[$mid] = self::formatMessageRow($row, $userId);
+            $messages[$mid] = self::formatMessageRow($conn, $row, $userId);
         }
         $stmt->close();
 
@@ -749,8 +908,9 @@ class ChatService {
      * Fetches a single hydrated message by ID.
      */
     public static function getMessageById(mysqli $conn, int $messageId, int $viewerId): ?array {
+        $senderRoleSelect = self::userRoleSelectSql($conn, 'u', 'sender_');
         $stmt = $conn->prepare("
-            SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+            SELECT m.*, u.name AS sender_name, u.username AS sender_username, u.role AS sender_role{$senderRoleSelect},
                    rm.body AS reply_body, rm.is_deleted AS reply_deleted, ru.name AS reply_sender_name
             FROM `chat_messages` m
             INNER JOIN `users` u ON u.user_id = m.sender_id
@@ -770,12 +930,12 @@ class ChatService {
         if (!$row) {
             return null;
         }
-        $map = [$messageId => self::formatMessageRow($row, $viewerId)];
+        $map = [$messageId => self::formatMessageRow($conn, $row, $viewerId)];
         self::hydrateAttachmentsAndReactions($conn, $map, [$messageId], $viewerId);
         return $map[$messageId];
     }
 
-    private static function formatMessageRow(array $row, int $viewerId): array {
+    private static function formatMessageRow(mysqli $conn, array $row, int $viewerId): array {
         $isDeleted = (int)$row['is_deleted'] === 1;
         $reply = null;
         if (!empty($row['reply_to_id'])) {
@@ -796,7 +956,7 @@ class ChatService {
             'sender_name'     => (string)($row['sender_name'] ?: $row['sender_username']),
             'sender_username' => (string)$row['sender_username'],
             'sender_role'     => strtolower((string)$row['sender_role']),
-            'sender_role_lbl' => self::roleLabel((string)$row['sender_role']),
+            'sender_role_lbl' => self::resolveUserRoleLabel($conn, $row, 'sender_'),
             'msg_type'        => (string)$row['msg_type'],
             'body'            => $isDeleted ? '' : (string)($row['body'] ?? ''),
             'is_edited'       => (int)$row['is_edited'],
@@ -1545,9 +1705,10 @@ class ChatService {
         }
 
         $senderId = (int)$msg['sender_id'];
+        $infoRoleSelect = self::userRoleSelectSql($conn, 'u', '');
         $memStmt = $conn->prepare("
             SELECT cm.user_id, cm.last_read_message_id, cm.last_read_at, cm.joined_at,
-                   u.name, u.username, u.role,
+                   u.name, u.username, u.role{$infoRoleSelect},
                    p.status AS presence_status, p.last_seen_at
             FROM `chat_members` cm
             INNER JOIN `users` u ON u.user_id = cm.user_id
@@ -1571,7 +1732,7 @@ class ChatService {
                 'user_id'    => (int)$row['user_id'],
                 'name'       => (string)($row['name'] ?: $row['username']),
                 'username'   => (string)$row['username'],
-                'role_label' => self::roleLabel((string)$row['role']),
+                'role_label' => self::resolveUserRoleLabel($conn, $row),
                 'presence'   => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),
                 'seen_at'    => $row['last_read_at'] ? (string)$row['last_read_at'] : null,
             ];
@@ -1732,9 +1893,10 @@ class ChatService {
         }
 
         // Members with live presence
+        $detRoleSelect = self::userRoleSelectSql($conn, 'u', '');
         $memStmt = $conn->prepare("
             SELECT cm.user_id, cm.member_role, cm.last_read_message_id, cm.joined_at,
-                   u.name, u.username, u.role,
+                   u.name, u.username, u.role{$detRoleSelect},
                    p.status AS presence_status, p.custom_status, p.last_seen_at
             FROM `chat_members` cm
             INNER JOIN `users` u ON u.user_id = cm.user_id
@@ -1753,7 +1915,7 @@ class ChatService {
                 'name'                 => (string)($row['name'] ?: $row['username']),
                 'username'             => (string)$row['username'],
                 'role'                 => strtolower((string)$row['role']),
-                'role_label'           => self::roleLabel((string)$row['role']),
+                'role_label'           => self::resolveUserRoleLabel($conn, $row),
                 'member_role'          => (string)$row['member_role'],
                 'last_read_message_id' => (int)$row['last_read_message_id'],
                 'presence'             => self::computeEffectivePresence($row['presence_status'] ?? null, $row['last_seen_at'] ?? null, $now),
