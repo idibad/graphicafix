@@ -794,10 +794,14 @@
 }
 
 .tc-bubble.is-deleted {
-    background: transparent !important;
-    border: 1px dashed #d5dde5 !important;
+    background: #eef2f6 !important;
+    border: 1px solid #e2e8f0 !important;
     color: var(--tc-text-muted) !important;
     box-shadow: none !important;
+}
+.tc-msg-row.mine .tc-bubble.is-deleted .tc-bubble-meta,
+.tc-bubble.is-deleted .tc-bubble-meta {
+    color: var(--tc-text-muted);
 }
 
 .tc-msg-body {

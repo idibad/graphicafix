@@ -74,6 +74,7 @@
                 .tc-quick-msgs{flex:1;overflow-y:auto;padding:12px;background:#fbfcfd;display:flex;flex-direction:column;gap:8px}
                 .tc-qmsg{max-width:85%;padding:8px 11px;border-radius:11px;font-size:13px;line-height:1.45;word-break:break-word;background:#fff;border:1px solid #e6ecf1;align-self:flex-start}
                 .tc-qmsg.mine{background:#024442;color:#fff;border-color:#024442;align-self:flex-end}
+                .tc-qmsg.deleted{background:#eef2f6;border-color:#e2e8f0;color:#94a3b8;font-style:italic}
                 .tc-qmsg-author{font-size:10.5px;font-weight:800;opacity:.75;margin-bottom:2px}
                 .tc-qmsg-system{text-align:center;font-size:11px;color:#94a3b8;margin:4px 0;padding:0 8px;line-height:1.4;align-self:center}
                 .tc-quick-form{padding:10px;border-top:1px solid #e6ecf1;display:flex;gap:6px;background:#fff}
@@ -238,14 +239,10 @@
                 if (m.msg_type === 'system') {
                     return `<div class="tc-qmsg-system">${esc(m.body)}</div>`;
                 }
-                if (m.is_deleted) {
-                    const who = m.is_mine ? 'You' : (m.sender_name || 'Someone');
-                    return `<div class="tc-qmsg-system">${esc(who)} deleted a message</div>`;
-                }
                 return `
-                    <div class="tc-qmsg ${m.is_mine ? 'mine' : ''}">
+                    <div class="tc-qmsg ${m.is_mine ? 'mine' : ''} ${m.is_deleted ? 'deleted' : ''}">
                         ${m.is_mine ? '' : `<div class="tc-qmsg-author">${esc(m.sender_name)}</div>`}
-                        <div>${esc(m.body || '📎 Attachment')}</div>
+                        <div>${m.is_deleted ? 'Message deleted' : esc(m.body || '📎 Attachment')}</div>
                     </div>
                 `;
             }).join('') : `<div class="tc-qmsg-system" style="padding:24px;">No messages yet.</div>`;

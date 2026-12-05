@@ -907,13 +907,6 @@
                 return;
             }
 
-            if (m.is_deleted) {
-                const who = m.is_mine ? 'You' : (m.sender_name || 'Someone');
-                html += `<div class="tc-msg-system tc-msg-deleted-label" id="tc-msg-${m.id}">${esc(who)} deleted a message · ${esc(formatTime(m.created_at))}</div>`;
-                prevSender = 0;
-                return;
-            }
-
             const ts = new Date((m.created_at || '').replace(' ', 'T')).getTime() || 0;
             const isGrouped = (m.sender_id === prevSender && (ts - prevTs) < 5 * 60 * 1000 && !m.reply_to);
             prevSender = m.sender_id;
