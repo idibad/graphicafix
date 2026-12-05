@@ -75,6 +75,7 @@
                 .tc-qmsg{max-width:85%;padding:8px 11px;border-radius:11px;font-size:13px;line-height:1.45;word-break:break-word;background:#fff;border:1px solid #e6ecf1;align-self:flex-start}
                 .tc-qmsg.mine{background:#024442;color:#fff;border-color:#024442;align-self:flex-end}
                 .tc-qmsg-author{font-size:10.5px;font-weight:800;opacity:.75;margin-bottom:2px}
+                .tc-qmsg-system{text-align:center;font-size:11px;color:#94a3b8;margin:4px 0;padding:0 8px;line-height:1.4;align-self:center}
                 .tc-quick-form{padding:10px;border-top:1px solid #e6ecf1;display:flex;gap:6px;background:#fff}
                 .tc-quick-form input{flex:1;height:36px;border:1px solid #cbd5e1;border-radius:9px;padding:0 11px;font-size:16px;outline:none}
                 .tc-quick-form input:focus{border-color:#024442}
@@ -225,12 +226,21 @@
             const res = await fetch(`${API_URL}?action=get_messages&conversation_id=${convId}&limit=25`, { credentials: 'same-origin' }).then((r) => r.json());
             if (!res.ok) return;
             const msgs = res.messages || [];
-            box.innerHTML = msgs.length ? msgs.map((m) => `
-                <div class="tc-qmsg ${m.is_mine ? 'mine' : ''}">
-                    ${m.is_mine ? '' : `<div class="tc-qmsg-author">${esc(m.sender_name)}</div>`}
-                    <div>${m.is_deleted ? '<em>Message deleted</em>' : esc(m.body || '📎 Attachment')}</div>
-                </div>
-            `).join('') : `<div style="text-align:center;color:#94a3b8;font-size:12.5px;padding:24px;">No messages yet.</div>`;
+            box.innerHTML = msgs.length ? msgs.map((m) => {
+                if (m.msg_type === 'system') {
+                    return `<div class="tc-qmsg-system">${esc(m.body)}</div>`;
+                }
+                if (m.is_deleted) {
+                    const who = m.is_mine ? 'You' : (m.sender_name || 'Someone');
+                    return `<div class="tc-qmsg-system">${esc(who)} deleted a message</div>`;
+                }
+                return `
+                    <div class="tc-qmsg ${m.is_mine ? 'mine' : ''}">
+                        ${m.is_mine ? '' : `<div class="tc-qmsg-author">${esc(m.sender_name)}</div>`}
+                        <div>${esc(m.body || '📎 Attachment')}</div>
+                    </div>
+                `;
+            }).join('') : `<div class="tc-qmsg-system" style="padding:24px;">No messages yet.</div>`;
             box.scrollTop = box.scrollHeight;
 
             if (msgs.length && csrfToken) {

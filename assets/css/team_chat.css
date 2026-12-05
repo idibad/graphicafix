@@ -672,15 +672,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    margin: 12px 0 6px;
+    margin: 10px 0 4px;
 }
 .tc-date-divider span {
-    background: #edf1f5;
-    color: var(--tc-text-secondary);
+    background: transparent;
+    color: var(--tc-text-muted);
     font-size: 11px;
     font-weight: 600;
-    padding: 3px 11px;
-    border-radius: 999px;
+    padding: 0 6px;
 }
 
 .tc-unread-divider {
@@ -704,9 +703,15 @@
 
 .tc-msg-system {
     text-align: center;
-    font-size: 11.5px;
+    font-size: 11px;
+    font-weight: 500;
     color: var(--tc-text-muted);
-    margin: 6px 0;
+    margin: 4px 0;
+    padding: 0 12px;
+    line-height: 1.4;
+}
+.tc-msg-deleted-label {
+    font-style: italic;
 }
 
 /* Message Row */
