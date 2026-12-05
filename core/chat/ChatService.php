@@ -1705,6 +1705,9 @@ class ChatService {
         }
 
         $senderId = (int)$msg['sender_id'];
+        if ($senderId !== $viewerId) {
+            return ['ok' => false, 'message' => 'Message info is only available for your own messages.'];
+        }
         $infoRoleSelect = self::userRoleSelectSql($conn, 'u', '');
         $memStmt = $conn->prepare("
             SELECT cm.user_id, cm.last_read_message_id, cm.last_read_at, cm.joined_at,

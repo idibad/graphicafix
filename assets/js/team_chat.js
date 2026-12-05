@@ -944,7 +944,7 @@
                 `<button type="button" class="tc-msg-act-btn" data-react-msg="${m.id}" data-react-emoji="${em}" title="React ${em}">${em}</button>`
             ).join('');
 
-            const showMsgInfo = !!(conv && conv.type !== 'dm');
+            const showMsgInfo = !!(isMine && conv && conv.type !== 'dm');
             const toolbarHtml = m.is_deleted ? '' : `
                 <div class="tc-msg-actions">
                     ${quickReactBtns}
