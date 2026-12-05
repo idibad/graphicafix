@@ -458,17 +458,19 @@
         }
 
         if (type === 'conversation_created' || type === 'members_updated' || type === 'conversation_deleted') {
-            const deletedId = type === 'conversation_deleted' ? Number(payload.conversation_id || cid) : 0;
+            const targetCid = Number(payload.conversation_id || cid);
+            const deletedId = type === 'conversation_deleted' ? targetCid : 0;
+            const removedMe = type === 'members_updated' && state.me && Number(payload.removed_user_id || 0) === Number(state.me.user_id) && targetCid === state.activeConvId;
             const initData = await apiGet('init');
             if (initData.ok) {
                 state.conversations = initData.conversations || state.conversations;
                 state.browseable = initData.browseable || state.browseable;
                 renderConversations();
                 updateGlobalBadge(initData.total_unread || 0);
-                if (deletedId && deletedId === state.activeConvId) {
+                if ((deletedId && deletedId === state.activeConvId) || removedMe) {
                     $('tcShell').classList.remove('details-open');
                     $('tcBtnDetails').classList.remove('active');
-                    showNotice('This conversation was deleted.');
+                    showNotice(removedMe ? 'You were removed from this conversation.' : 'This conversation was deleted.');
                     if (state.conversations[0]) {
                         openConversation(state.conversations[0].id);
                     } else {
@@ -478,8 +480,10 @@
                         $('tcComposerWrap').style.display = 'none';
                         $('tcHeaderActions').style.display = 'none';
                     }
-                } else if (cid === state.activeConvId && $('tcShell').classList.contains('details-open')) {
-                    loadConversationDetails(cid);
+                } else if (targetCid === state.activeConvId) {
+                    const active = getActiveConv();
+                    if (active) renderChatHeader(active);
+                    if ($('tcShell').classList.contains('details-open')) loadConversationDetails(targetCid);
                 }
             }
             return;
@@ -1350,6 +1354,12 @@
             if (canAdd) {
                 html += `<button type="button" class="tc-btn-primary" id="tcOpenAddMembersBtn" style="width:100%;margin-bottom:10px;font-size:12.5px;"><i class="fas fa-user-plus"></i> Add Team Members</button>`;
             }
+            const canRemoveMembers = conv.type !== 'dm' && !conv.is_default && (
+                state.me.is_superadmin
+                || ['owner', 'admin'].includes(conv.member_role)
+                || Number(conv.created_by) === Number(state.me.user_id)
+            );
+            const kindLabel = conv.type === 'group' ? 'group' : 'channel';
             html += (d.members || []).map((m) => `
                 <div class="tc-detail-member">
                     <div class="tc-detail-member-left">
@@ -1362,10 +1372,15 @@
                             <div class="tc-detail-member-sub">@${esc(m.username)} · ${esc(m.role_label)}</div>
                         </div>
                     </div>
-                    ${(conv.type !== 'dm' && !conv.is_default && m.user_id !== state.me.user_id && (state.me.is_superadmin || conv.member_role === 'owner'))
-                        ? `<button type="button" class="tc-mini-btn" data-remove-member="${m.user_id}" title="Remove"><i class="fas fa-times"></i></button>`
-                        : (m.user_id !== state.me.user_id ? `<button type="button" class="tc-mini-btn" data-quick-dm="${m.user_id}" title="Direct Message"><i class="fas fa-comment-dots"></i></button>` : '')
-                    }
+                    ${m.user_id !== state.me.user_id ? `
+                        <div class="tc-detail-member-actions">
+                            <button type="button" class="tc-mini-btn" data-quick-dm="${m.user_id}" title="Direct Message"><i class="fas fa-comment-dots"></i></button>
+                            ${canRemoveMembers
+                                ? `<button type="button" class="tc-remove-member-btn" data-remove-member="${m.user_id}" data-remove-name="${esc(m.name)}" title="Remove from ${kindLabel}"><i class="fas fa-user-minus"></i> Remove</button>`
+                                : ''
+                            }
+                        </div>
+                    ` : ''}
                 </div>
             `).join('');
 
@@ -1747,8 +1762,30 @@
             const remBtn = e.target.closest('[data-remove-member]');
             if (remBtn) {
                 const uid = Number(remBtn.dataset.removeMember);
+                const memberName = remBtn.dataset.removeName || 'this member';
+                const conv = getActiveConv();
+                const kind = conv && conv.type === 'group' ? 'group' : 'channel';
+                const ok = typeof window.showConfirmDialog === 'function'
+                    ? await window.showConfirmDialog({
+                        title: `Remove from ${kind === 'group' ? 'Group' : 'Channel'}`,
+                        message: `Remove <strong>${esc(memberName)}</strong> from <strong>${esc(conv ? conv.name : 'this ' + kind)}</strong>?`,
+                        confirmText: 'Remove',
+                        confirmClass: 'btn-danger',
+                        icon: 'fas fa-user-minus',
+                    })
+                    : confirm(`Remove ${memberName} from this ${kind}?`);
+                if (!ok) return;
                 const res = await apiPost('remove_member', { conversation_id: state.activeConvId, user_id: uid });
-                if (res.ok) loadConversationDetails(state.activeConvId);
+                if (res.ok) {
+                    if (conv && conv.member_count > 1) {
+                        conv.member_count -= 1;
+                        renderChatHeader(conv);
+                    }
+                    loadConversationDetails(state.activeConvId);
+                    showNotice(`Removed ${memberName} from the ${kind}.`);
+                } else {
+                    showNotice(res.message || 'Could not remove member.', true);
+                }
                 return;
             }
             const dmBtn = e.target.closest('[data-quick-dm]');

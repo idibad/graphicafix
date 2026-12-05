@@ -527,22 +527,58 @@ switch ($action) {
         }
         $convId   = (int)($input['conversation_id'] ?? 0);
         $targetId = (int)($input['user_id'] ?? 0);
+        if ($targetId <= 0 || $targetId === $userId) {
+            chatJson(['ok' => false, 'message' => 'Invalid member selected.'], 400);
+        }
         $membership = ChatService::getMembership($conn, $convId, $userId);
         if (!$membership || $membership['type'] === 'dm' || !empty($membership['is_default'])) {
             chatJson(['ok' => false, 'message' => 'Cannot remove members from this conversation.'], 403);
         }
-        $canManage = $isSuperAdmin || in_array($membership['member_role'], ['owner', 'admin'], true);
+        $isCreator = ((int)($membership['created_by'] ?? 0) === $userId);
+        $canManage = $isSuperAdmin || $isCreator || in_array($membership['member_role'], ['owner', 'admin'], true);
         if (!$canManage) {
-            chatJson(['ok' => false, 'message' => 'Only channel admins can remove members.'], 403);
+            chatJson(['ok' => false, 'message' => 'Only group/channel admins or owners can remove members.'], 403);
+        }
+
+        // Fetch target name for the centered system notice
+        $targetName = 'a member';
+        $tStmt = $conn->prepare("SELECT name, username FROM `users` WHERE user_id = ? LIMIT 1");
+        if ($tStmt) {
+            $tStmt->bind_param('i', $targetId);
+            $tStmt->execute();
+            if ($tRow = $tStmt->get_result()->fetch_assoc()) {
+                $targetName = trim((string)($tRow['name'] ?: $tRow['username'])) ?: 'a member';
+            }
+            $tStmt->close();
         }
 
         $del = $conn->prepare("DELETE FROM `chat_members` WHERE conversation_id = ? AND user_id = ?");
         $del->bind_param('ii', $convId, $targetId);
         $del->execute();
+        $affected = $del->affected_rows;
         $del->close();
 
-        ChatBroadcaster::publish($conn, $convId, 'members_updated', $userId, ['conversation_id' => $convId, 'removed_user_id' => $targetId]);
-        chatJson(['ok' => true]);
+        if ($affected > 0) {
+            $myName = trim((string)($_SESSION['name'] ?? $_SESSION['username'] ?? 'Someone'));
+            $kind = $membership['type'] === 'group' ? 'group' : 'channel';
+            $sysMsgId = ChatService::insertSystemMessage($conn, $convId, $userId, "{$myName} removed {$targetName} from the {$kind}.");
+            if ($sysMsgId > 0) {
+                $sysHydrated = ChatService::getMessageById($conn, $sysMsgId, $userId);
+                if ($sysHydrated) {
+                    ChatBroadcaster::publish($conn, $convId, 'message_new', $userId, ['message' => $sysHydrated]);
+                }
+            }
+            // Publish globally (conv 0) so the removed user's client also immediately drops the conversation
+            ChatBroadcaster::publish($conn, 0, 'members_updated', $userId, [
+                'conversation_id' => $convId,
+                'removed_user_id' => $targetId,
+            ]);
+            if (function_exists('logActivity')) {
+                logActivity($conn, 'chat_remove_member', "Removed {$targetName} from team chat {$kind} \"{$membership['name']}\"", 'chat_conversation', $convId);
+            }
+        }
+
+        chatJson(['ok' => true, 'removed' => $affected > 0]);
     }
 
     case 'toggle_pin_conv': {
