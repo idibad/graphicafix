@@ -66,84 +66,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_application'])
 
 // ── Fetch open positions ──────────────────────────────────────────────────────
 $keyword = trim($_GET['keyword'] ?? '');
-if ($keyword) {
-    $like = "%$keyword%";
-    $stmt = $conn->prepare("SELECT * FROM career_positions WHERE status='open' AND (position LIKE ? OR department LIKE ? OR location LIKE ?) ORDER BY created_at DESC");
-    $stmt->bind_param("sss", $like, $like, $like);
-    $stmt->execute();
-    $positions = $stmt->get_result();
-} else {
-    $positions = $conn->query("SELECT * FROM career_positions WHERE status='open' ORDER BY created_at DESC");
-}
+$positions = false;
+$total_open = 0;
+if (isset($conn) && $conn instanceof mysqli) {
+    if ($keyword) {
+        $like = "%$keyword%";
+        $stmt = @$conn->prepare("SELECT * FROM career_positions WHERE status='open' AND (position LIKE ? OR department LIKE ? OR location LIKE ?) ORDER BY created_at DESC");
+        if ($stmt) {
+            $stmt->bind_param("sss", $like, $like, $like);
+            $stmt->execute();
+            $positions = $stmt->get_result();
+        }
+    } else {
+        $positions = @$conn->query("SELECT * FROM career_positions WHERE status='open' ORDER BY created_at DESC");
+    }
 
-$total_open_query = $conn->query("SELECT COUNT(*) AS c FROM career_positions WHERE status='open'");
-$total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) : 0;
+    $total_open_query = @$conn->query("SELECT COUNT(*) AS c FROM career_positions WHERE status='open'");
+    $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) : 0;
+}
 ?>
 
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-
 <style>
-    :root {
-        --primary: #024442;
-        --primary-dark: #012d2b;
-        --accent: #b8f35a;
-        --bg-light: #f7f9f5;
-        --text-gray: #555555;
-    }
-
-    body { font-family: 'Poppins', sans-serif; background-color: #fcfcfc; }
-
-    /* ── Hero Section ── */
-    .career-hero {
-        background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-        padding: 120px 0 80px;
-        color: #fff;
-        text-align: center;
-        position: relative;
-        overflow: hidden;
-    }
-    .career-hero::after {
-        content: ''; position: absolute; width: 300px; height: 300px;
-        background: radial-gradient(circle, rgba(184,243,90,0.1) 0%, transparent 70%);
-        top: -50px; right: -50px; border-radius: 50%;
-    }
-    .career-hero h1 { font-size: clamp(2.5rem, 4vw, 3.5rem); font-weight: 800; margin-bottom: 16px; }
-    .career-hero p { font-size: 1.1rem; max-width: 600px; margin: 0 auto; color: rgba(255,255,255,0.8); line-height: 1.6; }
-
-    /* ── Search Bar ── */
+    /* ── Career Page Extensions (Universal Design System) ── */
     .search-wrapper {
-        background: #fff; padding: 12px; border-radius: 50px;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.05); display: flex; gap: 10px;
-        max-width: 500px; width: 100%; border: 1px solid #eee;
+        background: var(--gfx-surface); padding: 6px 6px 6px 14px; border-radius: 999px;
+        box-shadow: var(--gfx-shadow-xs); display: flex; gap: 8px;
+        max-width: 460px; width: 100%; border: 1.5px solid var(--gfx-border-subtle);
     }
     .search-wrapper input {
-        border: none; background: transparent; padding: 10px 20px;
-        width: 100%; outline: none; font-family: inherit; font-size: 0.95rem;
+        border: none; background: transparent; padding: 8px 12px;
+        width: 100%; outline: none; font-family: inherit; font-size: 0.92rem; color: var(--gfx-ink);
     }
     .search-wrapper button {
-        background: var(--primary); color: #fff; border: none; padding: 10px 25px;
-        border-radius: 50px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+        background: var(--gfx-primary); color: #fff; border: none; padding: 10px 24px;
+        border-radius: 999px; font-weight: 600; font-size: 0.86rem; cursor: pointer; transition: all 0.2s;
     }
-    .search-wrapper button:hover { background: var(--accent); color: var(--primary); }
+    .search-wrapper button:hover { background: var(--gfx-primary-hover); }
 
-    /* ── Job Cards ── */
     .job-card {
-        background: #fff; border: 1px solid #f0f0f0; border-radius: 16px;
-        padding: 24px 30px; margin-bottom: 16px; display: flex;
-        justify-content: space-between; align-items: center;
-        transition: all 0.3s ease; box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+        background: var(--gfx-surface); border: 1px solid var(--gfx-border-subtle); border-radius: var(--gfx-radius-lg);
+        padding: 24px 28px; margin-bottom: 16px; display: flex;
+        justify-content: space-between; align-items: center; gap: 18px;
+        transition: transform 0.25s var(--gfx-ease), border-color 0.25s ease, box-shadow 0.25s ease;
+        box-shadow: var(--gfx-shadow-xs);
     }
-    .job-card:hover {
-        border-color: var(--primary); transform: translateY(-3px);
-        box-shadow: 0 15px 35px rgba(2,68,66,0.08);
-    }
-    .job-title-group h3 { font-size: 1.25rem; font-weight: 700; color: var(--primary); margin: 0 0 6px 0; }
-    .job-meta { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
-    .job-meta span { font-size: 0.85rem; color: var(--text-gray); display: flex; align-items: center; gap: 6px; }
+    .job-card:hover { border-color: var(--gfx-primary); transform: translateY(-3px); box-shadow: var(--gfx-shadow-md); }
+    .job-title-group h3 { font-size: 1.2rem; font-weight: 700; color: var(--gfx-primary); margin: 0 0 8px 0; }
+    .job-meta { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+    .job-meta span { font-size: 0.84rem; color: var(--gfx-muted); display: inline-flex; align-items: center; gap: 6px; }
     
-    .job-badge {
-        padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;
-    }
+    .job-badge { padding: 4px 12px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
     .badge-full-time { background: #dcfce7; color: #16a34a; }
     .badge-part-time { background: #fef9c3; color: #a16207; }
     .badge-internship { background: #f3e8ff; color: #7e22ce; }
@@ -151,105 +123,67 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
     .badge-freelance { background: #ffedd5; color: #c2410c; }
     .badge-default { background: #f3f4f6; color: #4b5563; }
 
-    .job-actions { display: flex; gap: 12px; align-items: center; }
-    .btn-outline {
-        padding: 8px 20px; border: 1.5px solid #e5e7eb; border-radius: 50px;
-        background: #fff; color: var(--text-gray); font-weight: 600; font-size: 0.85rem;
-        cursor: pointer; transition: all 0.2s;
-    }
-    .btn-outline:hover { border-color: var(--primary); color: var(--primary); }
-    .btn-apply {
-        padding: 9px 24px; border-radius: 50px; background: var(--primary);
-        color: #fff; font-weight: 600; font-size: 0.85rem; text-decoration: none;
-        transition: all 0.2s; display: inline-block; border: none; cursor: pointer;
-    }
-    .btn-apply:hover { background: var(--accent); color: var(--primary); }
+    .job-actions { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
 
-    /* ── Why Work With Us ── */
-    .wcu-section { padding: 100px 0; background: var(--bg-light); border-top: 1px solid #eee; border-bottom: 1px solid #eee; }
-    .wcu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 30px; margin-top: 50px; }
-    .wcu-card {
-        background: #fff; padding: 40px 30px; border-radius: 20px;
-        text-align: center; border: 1px solid #f0f0f0; transition: all 0.3s ease;
-    }
-    .wcu-card:hover { transform: translateY(-10px); box-shadow: 0 20px 40px rgba(0,0,0,0.05); }
-    .wcu-card i { font-size: 2.5rem; color: var(--primary); margin-bottom: 20px; }
-    .wcu-card h3 { font-size: 1.2rem; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
-    .wcu-card p { font-size: 0.9rem; color: var(--text-gray); line-height: 1.6; margin: 0; }
+    .wcu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; margin-top: 40px; }
+    .wcu-card-career { text-align: center; }
+    .wcu-card-career h3 { font-size: 1.15rem; font-weight: 700; color: var(--gfx-primary); margin: 16px 0 10px; }
+    .wcu-card-career p { font-size: 0.88rem; color: var(--gfx-muted); line-height: 1.65; margin: 0; }
 
-    /* ── Application Form ── */
-    .career-form-section { padding: 100px 0; }
-    .form-wrapper {
-        background: #fff; border-radius: 24px; padding: 50px;
-        box-shadow: 0 20px 50px rgba(0,0,0,0.06); border: 1px solid #f0f0f0;
-        max-width: 900px; margin: 0 auto;
-    }
-    .form-label { font-size: 0.9rem; font-weight: 600; color: var(--primary); margin-bottom: 8px; }
-    .form-control, .form-select {
-        border: 1.5px solid #e5e7eb; border-radius: 12px; padding: 12px 16px;
-        font-size: 0.95rem; background: #f9fafb; transition: all 0.2s;
-    }
-    .form-control:focus, .form-select:focus {
-        border-color: var(--primary); box-shadow: 0 0 0 4px rgba(2,68,66,0.1); background: #fff;
-    }
-
-    /* ── Modal Styling (Right-Side Full-Height Slide-In) ── */
+    /* Modal Styling (Optimized Translucent Backdrop) */
     .job-modal-overlay {
-        display: none; position: fixed !important; inset: 0 !important; background: rgba(0,0,0,0.6) !important;
-        backdrop-filter: blur(5px); z-index: 10500 !important; align-items: stretch !important; justify-content: flex-end !important; padding: 0 !important;
+        display: none; position: fixed !important; inset: 0 !important;
+        background: var(--gfx-glass-backdrop, rgba(2, 34, 33, 0.52)) !important;
+        backdrop-filter: var(--gfx-blur-sm, blur(6px)); -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px));
+        z-index: 10500 !important; align-items: stretch !important; justify-content: flex-end !important; padding: 0 !important;
         overflow: hidden !important;
     }
     .job-modal-content {
         background: #fff !important; border-radius: 0 !important; width: 100% !important; max-width: 650px !important;
         height: 100vh !important; min-height: 100vh !important; max-height: 100vh !important; margin: 0 0 0 auto !important;
         overflow: hidden !important; display: flex !important; flex-direction: column !important;
-        box-shadow: -12px 0 45px rgba(0,0,0,0.25) !important; animation: slideInRightJob 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+        box-shadow: -12px 0 45px rgba(2, 46, 44, 0.25) !important; animation: slideInRightJob 0.35s var(--gfx-ease) forwards !important;
     }
     @keyframes slideInRightJob { from { transform: translateX(100%); } to { transform: translateX(0); } }
-    
     .job-modal-header {
-        background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+        background: linear-gradient(135deg, var(--gfx-primary), var(--gfx-primary-dark));
         padding: 24px 28px !important; position: relative; color: #fff; flex-shrink: 0 !important;
-        border-radius: 0 !important; border-top-right-radius: 0 !important;
     }
     .job-modal-close {
-        position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.1);
-        border: none; width: 36px; height: 36px; border-radius: 50%; color: #fff;
-        font-size: 1.2rem; cursor: pointer; transition: background 0.2s;
+        position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.12);
+        border: 1px solid rgba(255,255,255,0.2); width: 36px; height: 36px; border-radius: 50%; color: #fff;
+        font-size: 1.2rem; cursor: pointer; transition: background-color 0.2s;
     }
-    .job-modal-close:hover { background: rgba(255,255,255,0.2); }
-    .job-modal-body { padding: 28px !important; overflow-y: auto !important; flex: 1 1 auto !important; min-height: 0 !important; font-size: 0.95rem; color: var(--text-gray); line-height: 1.7; -webkit-overflow-scrolling: touch; }
+    .job-modal-close:hover { background: rgba(255,255,255,0.24); }
+    .job-modal-body { padding: 28px !important; overflow-y: auto !important; flex: 1 1 auto !important; min-height: 0 !important; font-size: 0.94rem; color: var(--gfx-ink-secondary); line-height: 1.72; }
     .job-modal-footer {
-        padding: 18px 28px !important; border-top: 1px solid #f0f0f0; background: #f9fafb;
+        padding: 18px 28px !important; border-top: 1px solid var(--gfx-border-subtle); background: var(--gfx-surface-alt);
         display: flex; gap: 12px; justify-content: flex-end; flex-shrink: 0 !important;
-        border-radius: 0 !important; border-bottom-right-radius: 0 !important;
     }
 
-    /* Responsive */
     @media (max-width: 768px) {
-        .job-modal-content { width: 100vw !important; max-width: 100vw !important; border-radius: 0 !important; }
-        .job-modal-header, .job-modal-footer { border-radius: 0 !important; }
-        .job-card { flex-direction: column; align-items: flex-start; gap: 20px; padding: 20px; }
-        .job-actions { width: 100%; justify-content: stretch; }
-        .job-actions button, .job-actions a { flex: 1; text-align: center; justify-content: center; }
-        .form-wrapper { padding: 30px 20px; }
+        .job-modal-content { width: 100vw !important; max-width: 100vw !important; }
+        .job-card { flex-direction: column; align-items: flex-start; padding: 20px; }
+        .job-actions { width: 100%; }
+        .job-actions .gfx-btn { flex: 1; }
     }
 </style>
 
-<section class="career-hero">
-    <div class="container">
-        <h1>Join Our Team</h1>
-        <p>We're looking for passionate, creative individuals to grow with us. Explore our open positions and find the role where you belong.</p>
+<section class="gfx-page-hero gfx-page-hero--centered">
+    <div class="container gfx-page-hero__inner">
+        <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Careers at Graphicafix</div>
+        <h1 class="gfx-page-hero__title">Join Our <span>Creative &amp; Tech Team</span></h1>
+        <p class="gfx-page-hero__sub">We're looking for passionate designers, engineers, and strategists to grow with us. Explore our open positions and find where you belong.</p>
     </div>
 </section>
 
-<section class="py-5" data-aos="fade-up" style="margin-top: -40px; position: relative; z-index: 10;">
+<section class="gfx-section" data-aos="fade-up">
     <div class="container">
         
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-5">
             <div>
-                <h2 class="fw-700 mb-1" style="font-size:1.8rem;color:var(--primary);">Open Positions</h2>
-                <span style="font-size:.9rem;color:var(--text-gray);"><?php echo $total_open; ?> position<?php echo $total_open != 1 ? 's' : ''; ?> available</span>
+                <h2 class="gfx-section-title mb-1" style="font-size: 1.9rem;">Open <span class="gfx-highlight">Positions</span></h2>
+                <span style="font-size:.9rem;color:var(--gfx-muted);"><?php echo $total_open; ?> position<?php echo $total_open != 1 ? 's' : ''; ?> available</span>
             </div>
             <form method="GET" action="" class="search-wrapper">
                 <input type="text" name="keyword" placeholder="Search roles, departments..." value="<?php echo htmlspecialchars($keyword); ?>">
@@ -289,50 +223,50 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
                         </div>
                     </div>
                     <div class="job-actions">
-                        <button class="btn-outline" onclick="openPositionModal(<?php echo $row['id']; ?>)">View Details</button>
-                        <a href="#apply-form" class="btn-apply" onclick="document.querySelector('[name=position]').value='<?php echo addslashes($row['position']); ?>'">Apply Now</a>
+                        <button type="button" class="gfx-btn gfx-btn--outline gfx-btn--sm" onclick="openPositionModal(<?php echo $row['id']; ?>)">View Details</button>
+                        <a href="#apply-form" class="gfx-btn gfx-btn--primary gfx-btn--sm" onclick="document.querySelector('[name=position]').value='<?php echo addslashes($row['position']); ?>'">Apply Now</a>
                     </div>
                 </div>
                 <?php endwhile; ?>
             </div>
         <?php else: ?>
-            <div style="text-align:center;padding:80px 24px;background:#fff;border-radius:24px;border:1px dashed #e5e7eb;">
-                <div style="font-size:3rem;margin-bottom:16px;">📭</div>
-                <div style="font-size:1.2rem;font-weight:700;color:var(--primary);margin-bottom:8px;">
+            <div class="gfx-card text-center py-5" style="border-style: dashed;">
+                <div class="gfx-icon-box gfx-icon-box--lg mb-3"><i class="fas fa-inbox"></i></div>
+                <div style="font-size:1.2rem;font-weight:700;color:var(--gfx-primary);margin-bottom:8px;">
                     <?php echo $keyword ? "No positions matching \"".htmlspecialchars($keyword)."\"" : "No open positions right now"; ?>
                 </div>
-                <div style="color:var(--text-gray);">Check back soon or submit a general application below.</div>
-                <a class="main-btn mt-2" href="#apply-form">Submit Application</a>
+                <p class="gfx-section-sub mb-3">Check back soon or submit a general application below.</p>
+                <a class="gfx-btn gfx-btn--primary" href="#apply-form"><span>Submit General Application</span> <i class="fas fa-arrow-right"></i></a>
             </div>
         <?php endif; ?>
 
     </div>
 </section>
 
-<section class="wcu-section">
+<section class="gfx-section gfx-section--alt">
     <div class="container">
-        <div class="text-center">
-            <span style="color:var(--primary);font-size:0.85rem;font-weight:700;letter-spacing:2px;text-transform:uppercase;">Benefits</span>
-            <h2 style="font-size:2.2rem;font-weight:800;color:var(--primary);margin-top:8px;">Why Work With Us</h2>
+        <div class="gfx-section-head gfx-section-head--center">
+            <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Benefits</div>
+            <h2 class="gfx-section-title">Why Work <span class="gfx-highlight">With Us</span></h2>
         </div>
         <div class="wcu-grid">
-            <div class="wcu-card" data-aos="fade-up">
-                <i class="fas fa-lightbulb"></i>
+            <div class="gfx-card gfx-card--interactive wcu-card-career" data-aos="fade-up">
+                <div class="gfx-icon-box gfx-icon-box--lg"><i class="fas fa-lightbulb"></i></div>
                 <h3>Creative Freedom</h3>
                 <p>We encourage ideas, experimentation, and original thinking. Your creativity is valued and trusted.</p>
             </div>
-            <div class="wcu-card" data-aos="fade-up" data-aos-delay="100">
-                <i class="fas fa-rocket"></i>
+            <div class="gfx-card gfx-card--interactive wcu-card-career" data-aos="fade-up" data-aos-delay="100">
+                <div class="gfx-icon-box gfx-icon-box--lg"><i class="fas fa-rocket"></i></div>
                 <h3>Growth Opportunities</h3>
                 <p>Learn, evolve, and build your career with real projects that push your skills forward.</p>
             </div>
-            <div class="wcu-card" data-aos="fade-up" data-aos-delay="200">
-                <i class="fas fa-users"></i>
+            <div class="gfx-card gfx-card--interactive wcu-card-career" data-aos="fade-up" data-aos-delay="200">
+                <div class="gfx-icon-box gfx-icon-box--lg"><i class="fas fa-users"></i></div>
                 <h3>Supportive Team</h3>
                 <p>Work alongside designers, developers, and strategists who respect collaboration and teamwork.</p>
             </div>
-            <div class="wcu-card" data-aos="fade-up" data-aos-delay="300">
-                <i class="fas fa-briefcase"></i>
+            <div class="gfx-card gfx-card--interactive wcu-card-career" data-aos="fade-up" data-aos-delay="300">
+                <div class="gfx-icon-box gfx-icon-box--lg"><i class="fas fa-briefcase"></i></div>
                 <h3>Meaningful Work</h3>
                 <p>Contribute to real brands and businesses, and see the impact of your work in the real world.</p>
             </div>
@@ -340,9 +274,9 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
     </div>
 </section>
 
-<section class="career-form-section" id="apply-form">
+<section class="gfx-section" id="apply-form">
     <div class="container">
-        <div class="form-wrapper" data-aos="zoom-in">
+        <div class="gfx-form-card mx-auto" style="max-width: 900px;" data-aos="zoom-in">
 
             <?php if (!empty($submitted)): ?>
             <div style="text-align:center;padding:40px 0;">
@@ -388,7 +322,7 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
                         <select name="position" class="form-select" required>
                             <option value="" disabled selected>Select Position</option>
                             <?php
-                            $pos_opts = $conn->query("SELECT position FROM career_positions WHERE status='open' ORDER BY position");
+                            $pos_opts = (isset($conn) && $conn instanceof mysqli) ? @$conn->query("SELECT position FROM career_positions WHERE status='open' ORDER BY position") : false;
                             if ($pos_opts && $pos_opts->num_rows > 0):
                                 while ($p = $pos_opts->fetch_assoc()):
                             ?>
@@ -435,7 +369,9 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
                     </div>
 
                     <div class="col-12 text-center mt-4">
-                        <button class="btn-apply" type="submit" style="padding: 14px 40px; font-size: 1rem;">Submit Application</button>
+                        <button class="gfx-btn gfx-btn--primary gfx-btn--lg" type="submit">
+                            <span>Submit Application</span> <i class="fas fa-arrow-right"></i>
+                        </button>
                     </div>
                 </div>
             </form>
@@ -457,8 +393,8 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
             <div id="pmRequirements" style="margin-top: 24px;"></div>
         </div>
         <div class="job-modal-footer">
-            <button onclick="closePosModal()" class="btn-outline">Close</button>
-            <a id="pmApplyBtn" href="#apply-form" onclick="closePosModal()" class="btn-apply">Apply for this Role →</a>
+            <button type="button" onclick="closePosModal()" class="gfx-btn gfx-btn--outline gfx-btn--sm">Close</button>
+            <a id="pmApplyBtn" href="#apply-form" onclick="closePosModal()" class="gfx-btn gfx-btn--primary gfx-btn--sm">Apply for this Role <i class="fas fa-arrow-right"></i></a>
         </div>
     </div>
 </div>
@@ -466,7 +402,7 @@ $total_open = $total_open_query ? ($total_open_query->fetch_assoc()['c'] ?? 0) :
 <?php
 // Encode position data for JS safely
 $pos_data = [];
-$all_pos = $conn->query("SELECT * FROM career_positions WHERE status='open'");
+$all_pos = (isset($conn) && $conn instanceof mysqli) ? @$conn->query("SELECT * FROM career_positions WHERE status='open'") : false;
 if ($all_pos) {
     while ($p = $all_pos->fetch_assoc()) {
         $pos_data[$p['id']] = $p;

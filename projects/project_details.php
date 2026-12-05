@@ -175,48 +175,46 @@ $extra_schema_json = json_encode([
 
 require_once __DIR__ . '/../templates/header.php';
 ?>
-<!-- Outfit and Serif fonts -->
-<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-
 <style>
     :root {
-        --bg-paper: #f8fafc;
-        --text-primary: #024442;
-        --text-secondary: #475569;
-        --font-head: 'DM Serif Display', serif;
-        --font-body: 'Outfit', sans-serif;
+        --bg-paper: var(--gfx-surface-alt, #f7f9f7);
+        --text-primary: var(--gfx-primary, #024442);
+        --text-secondary: var(--gfx-muted, #64748b);
+        --font-head: var(--gfx-font-sans, 'Poppins', sans-serif);
+        --font-body: var(--gfx-font-sans, 'Poppins', sans-serif);
     }
 
     body { background-color: var(--bg-paper); color: var(--text-primary); font-family: var(--font-body); }
 
-    /* === Hero Banner === */
+    /* === Hero Banner (Zero-blur ambient gradient, Universal Design System) === */
     .project-hero {
         position: relative;
-        background: #ffffff;
-        padding: 140px 0 80px;
-        border-bottom: 1px solid #e2e8f0;
+        background: var(--gfx-surface, #ffffff);
+        padding: 136px 0 76px;
+        border-bottom: 1px solid var(--gfx-border-subtle, #e2e8f0);
         overflow: hidden;
         z-index: 1;
     }
     .project-hero::before {
         content: '';
         position: absolute;
-        width: 350px;
-        height: 350px;
-        background: rgba(184, 243, 90, 0.1);
-        border-radius: 50%;
-        filter: blur(80px);
-        top: -100px;
-        left: -100px;
+        inset: 0;
+        background:
+            radial-gradient(circle at 12% 16%, rgba(182, 247, 99, 0.16) 0%, transparent 46%),
+            linear-gradient(to right, rgba(2, 68, 66, 0.025) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(2, 68, 66, 0.025) 1px, transparent 1px);
+        background-size: 100% 100%, 44px 44px, 44px 44px;
+        pointer-events: none;
         z-index: -1;
     }
     .project-hero h1 {
         font-family: var(--font-head);
-        font-size: clamp(32px, 8vw, 72px);
-        font-weight: 500;
-        line-height: 1.1;
-        margin-bottom: 24px;
-        color: #0f172a;
+        font-size: clamp(2.1rem, 5vw, 3.8rem);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.12;
+        margin-bottom: 20px;
+        color: var(--gfx-ink, #0f172a);
     }
 
     /* === Metadata Grid === */

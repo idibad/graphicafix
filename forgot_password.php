@@ -68,72 +68,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <title>Forgot Password | Graphicafix</title>
-<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/bootstrap.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-    body { background-color: #f4f6f9; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
-    .login-container { width: 100%; max-width: 420px; padding: 20px; }
-    .login-card { background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); }
-    .login-logo { text-align: center; margin-bottom: 30px; }
-    .login-logo img { max-height: 50px; }
-    .login-header { text-align: center; margin-bottom: 24px; }
-    .login-header h2 { font-size: 24px; font-weight: 700; color: #024442; margin-bottom: 8px; }
-    .login-header p { color: #64748b; font-size: 14px; margin: 0; }
-    .form-group { margin-bottom: 20px; }
-    .form-group label { display: block; margin-bottom: 8px; font-weight: 600; color: #334155; font-size: 14px; }
-    .form-control { width: 100%; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 15px; outline: none; transition: border-color 0.2s; }
-    .form-control:focus { border-color: #024442; box-shadow: 0 0 0 3px rgba(2,68,66,0.1); }
-    .btn-login { width: 100%; padding: 14px; background: #024442; color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
-    .btn-login:hover { background: #035e5b; }
-    .back-to-login { text-align: center; margin-top: 24px; font-size: 14px; }
-    .back-to-login a { color: #024442; text-decoration: none; font-weight: 600; }
-    .back-to-login a:hover { text-decoration: underline; }
-    .alert { padding: 14px; border-radius: 8px; margin-bottom: 20px; font-size: 14px; }
-    .alert-danger { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
-    .alert-success { background: #dcfce3; color: #166534; border: 1px solid #bbf7d0; }
-</style>
+<meta name="theme-color" content="#024442">
+<link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/design-system.css?v=<?= filemtime(__DIR__ . '/assets/css/design-system.css') ?>">
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/auth.css?v=<?= filemtime(__DIR__ . '/assets/css/auth.css') ?>">
 </head>
-<body>
-    <div class="login-container">
-        <div class="login-card">
-            <div class="login-logo">
-                <img src="<?= BASE_URL ?>assets/images/logo.png" alt="Graphicafix">
-            </div>
-            
-            <div class="login-header">
-                <h2>Forgot Password</h2>
-                <p>Enter your email to receive a reset link.</p>
+<body class="gfx-auth-body">
+
+<header class="gfx-auth-topbar">
+    <a href="<?= BASE_URL ?>" class="gfx-auth-brand" aria-label="Graphicafix Home">
+        <img src="<?= BASE_URL ?>assets/images/logo-secondary.png" alt="Graphicafix">
+    </a>
+    <a href="<?= BASE_URL ?>" class="gfx-auth-back">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Website</span>
+    </a>
+</header>
+
+<main class="gfx-auth-main">
+    <div class="gfx-auth-card">
+        <div class="gfx-auth-head">
+            <h1 class="gfx-auth-title">Forgot <span class="gfx-highlight">Password?</span></h1>
+            <p class="gfx-auth-sub">Enter your registered email address and we'll send you a secure reset link.</p>
+        </div>
+
+        <?php if ($error_message): ?>
+        <div class="gfx-auth-alert gfx-auth-alert--danger" role="alert">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><?= htmlspecialchars($error_message) ?></span>
+        </div>
+        <?php endif; ?>
+
+        <?php if ($success_message): ?>
+        <div class="gfx-auth-alert gfx-auth-alert--success" role="status">
+            <i class="fas fa-check-circle"></i>
+            <span><?= htmlspecialchars($success_message) ?></span>
+        </div>
+        <?php else: ?>
+        <form action="forgot_password.php" method="POST" id="forgotStandaloneForm">
+            <?= gfx_csrf_field() ?>
+            <div class="gfx-auth-field">
+                <label for="email" class="gfx-label">Email Address</label>
+                <input type="email"
+                       id="email"
+                       name="email"
+                       class="gfx-input <?= $error_message ? 'gfx-auth-input-error' : '' ?>"
+                       placeholder="you@graphicafix.com"
+                       autocomplete="email"
+                       required
+                       autofocus>
             </div>
 
-            <?php if ($error_message): ?>
-                <div class="alert alert-danger">
-                    <i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($error_message) ?>
-                </div>
-            <?php endif; ?>
+            <button type="submit" id="forgotSubmitBtn" class="gfx-btn gfx-btn--primary gfx-btn--block gfx-btn--lg">
+                <span>Send Reset Link</span>
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </form>
+        <?php endif; ?>
 
-            <?php if ($success_message): ?>
-                <div class="alert alert-success">
-                    <i class="fas fa-check-circle"></i> <?= htmlspecialchars($success_message) ?>
-                </div>
-            <?php else: ?>
-                <form action="forgot_password.php" method="POST">
-                    <?= gfx_csrf_field() ?>
-                    <div class="form-group">
-                        <label for="email">Email Address</label>
-                        <input type="email" id="email" name="email" class="form-control" placeholder="Enter your email" required>
-                    </div>
-                    
-                    <button type="submit" class="btn-login">Send Reset Link</button>
-                </form>
-            <?php endif; ?>
-            
-            <div class="back-to-login">
-                <a href="admin/login.php"><i class="fas fa-arrow-left"></i> Back to Login</a>
-            </div>
+        <div class="gfx-auth-card-foot">
+            <a href="<?= BASE_URL ?>admin/login.php" class="gfx-auth-link" style="display:inline-flex; align-items:center; gap:6px;">
+                <i class="fas fa-arrow-left"></i>
+                <span>Back to Sign In</span>
+            </a>
         </div>
     </div>
+</main>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('forgotStandaloneForm');
+    const btn  = document.getElementById('forgotSubmitBtn');
+    if (form && btn) {
+        form.addEventListener('submit', function() {
+            if (!form.checkValidity()) return;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending link...</span>';
+        });
+    }
+});
+</script>
 <script src="assets/js/form-validator.js"></script>
 </body>
 </html>

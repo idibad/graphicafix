@@ -44,24 +44,17 @@
 .gb-hero::after {
     content: '';
     position: absolute;
-    border-radius: 50%;
-    filter: blur(90px);
+    inset: 0;
     pointer-events: none;
     z-index: 0;
 }
 .gb-hero::before {
-    width: 380px;
-    height: 380px;
-    background: rgba(182, 247, 99, 0.18);
-    top: -120px;
-    right: -80px;
+    background:
+        radial-gradient(circle at 86% 18%, rgba(182, 247, 99, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 12% 85%, rgba(2, 68, 66, 0.06) 0%, transparent 42%);
 }
 .gb-hero::after {
-    width: 320px;
-    height: 320px;
-    background: rgba(2, 68, 66, 0.06);
-    bottom: -120px;
-    left: -60px;
+    display: none;
 }
 .gb-hero-inner {
     position: relative;
@@ -118,16 +111,17 @@
     max-width: 600px;
 }
 
-/* ── Sticky Filter & Search Toolbar ─────────────────────────────────────── */
+/* ── Sticky Filter & Search Toolbar (Optimized Glass Bar) ────────────────── */
 .gb-toolbar {
     position: sticky;
-    top: 70px;
+    top: var(--gfx-nav-height, 70px);
     z-index: 90;
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--gb-border);
+    background: var(--gfx-glass-light, rgba(255, 255, 255, 0.88));
+    backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
+    -webkit-backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
+    border-bottom: 1px solid var(--gfx-border-subtle, #e2e8f0);
     padding: 16px 0;
+    contain: layout style;
 }
 .gb-toolbar-row {
     display: flex;
@@ -469,8 +463,8 @@
     position: absolute;
     top: 14px;
     left: 14px;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(8px);
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(2, 68, 66, 0.1);
     color: var(--gb-primary);
     font-size: 11px;
     font-weight: 700;

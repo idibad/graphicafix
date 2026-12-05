@@ -307,9 +307,13 @@ if (isset($conn) && $conn instanceof mysqli) {
 
 
     <!-- Linked Files -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" referrerpolicy="no-referrer" />    
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/bootstrap.css">
-    <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css') ?>">
+    <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/design-system.css?v=<?= filemtime(__DIR__ . '/../assets/css/design-system.css') ?>">
     <link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/icon.png">
     <!-- iPhone / iPad home screen icon -->
     <link rel="apple-touch-icon" href="<?= BASE_URL ?>assets/images/icon2.png">
@@ -378,22 +382,24 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
         -webkit-font-smoothing: antialiased;
     }
 
-    /* ── TRANSLUCENT MODERN NAVBAR ── */
+    /* ── TRANSLUCENT MODERN NAVBAR (OPTIMIZED) ── */
     .modern-navbar {
         position: fixed;
         top: 0;
         left: 0;
         right: 0;
         z-index: 1030;
-        background: rgba(255, 255, 255, 0.85);
-        backdrop-filter: blur(20px) saturate(180%);
-        -webkit-backdrop-filter: blur(20px) saturate(180%);
-        border-bottom: 2px solid #024442;
-        transition: background 0.3s ease, box-shadow 0.3s ease;
+        background: var(--gfx-glass-light, rgba(255, 255, 255, 0.88));
+        backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
+        -webkit-backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
+        border-bottom: 1.5px solid rgba(2, 68, 66, 0.16);
+        contain: layout style;
+        transition: background-color 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
     }
     .modern-navbar.scrolled {
-        background: rgba(255, 255, 255, 0.96);
-        box-shadow: 0 4px 25px rgba(2, 68, 66, 0.09);
+        background: var(--gfx-glass-light-scrolled, rgba(255, 255, 255, 0.96));
+        border-bottom-color: rgba(2, 68, 66, 0.28);
+        box-shadow: 0 6px 24px rgba(2, 68, 66, 0.08);
     }
     .navbar-content {
         display: flex;
@@ -553,14 +559,14 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
         width: 100vw;
         height: 100vh;
         height: 100dvh;
-        background: rgba(2, 68, 66, 0.4);
-        backdrop-filter: blur(5px);
-        -webkit-backdrop-filter: blur(5px);
+        background: var(--gfx-glass-backdrop, rgba(2, 34, 33, 0.52));
+        backdrop-filter: var(--gfx-blur-sm, blur(6px));
+        -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px));
         z-index: 1028;
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transition: opacity 0.3s ease, visibility 0.3s ease;
+        transition: opacity 0.25s ease, visibility 0.25s ease;
     }
     .mobile-backdrop.active {
         opacity: 1;

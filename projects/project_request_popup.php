@@ -6,7 +6,7 @@ if (empty($_SESSION['_csrf_token'])) {
 ?>
 <style>
 /* Enhanced Project Request Modal */
-.modal { background: rgba(2,68,66,.5); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.modal { background: var(--gfx-glass-backdrop, rgba(2,34,33,.52)); backdrop-filter: var(--gfx-blur-sm, blur(6px)); -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px)); }
 .modal.show { animation: fadeIn .3s ease; }
 @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
 .modal-dialog {
@@ -30,10 +30,10 @@ if (empty($_SESSION['_csrf_token'])) {
 }
 .modal-header::before { content:''; position:absolute; top:0; right:0; width:200px; height:200px; background:radial-gradient(circle,rgba(182,247,99,.2) 0%,transparent 70%); border-radius:50%; }
 .modal-header-content { display:flex; align-items:center; gap:1.25rem; position:relative; z-index:1; }
-.modal-icon { width:56px; height:56px; background:rgba(182,247,99,.2); backdrop-filter:blur(10px); border-radius:16px; display:flex; align-items:center; justify-content:center; font-size:1.5rem; color:#B6F763; flex-shrink:0; }
+.modal-icon { width:56px; height:56px; background:rgba(182,247,99,.16); border:1px solid rgba(182,247,99,.28); border-radius:16px; display:flex; align-items:center; justify-content:center; font-size:1.5rem; color:#B6F763; flex-shrink:0; }
 .modal-title  { font-size:1.75rem; font-weight:700; margin:0; color:white; }
 .modal-subtitle { font-size:.9375rem; color:rgba(255,255,255,.8); margin:.25rem 0 0; transition: all .3s; }
-.modal-close { background:rgba(255,255,255,.1); backdrop-filter:blur(10px); border:none; width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-size:1.25rem; cursor:pointer; transition:all .3s; position:relative; z-index:1; }
+.modal-close { background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.18); width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-size:1.25rem; cursor:pointer; transition:background-color .25s ease, transform .25s ease; position:relative; z-index:1; }
 .modal-close:hover { background:rgba(255,255,255,.2); transform:rotate(90deg); }
 
 .modal-body { padding:2rem; overflow-y:auto !important; flex:1 1 auto !important; min-height:0 !important; max-height:none !important; -webkit-overflow-scrolling:touch; }

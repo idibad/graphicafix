@@ -1,0 +1,366 @@
+/* ============================================================================
+   GRAPHICAFIX UNIFIED AUTH PAGES — OPTION A (Centered Architectural Card)
+   Built on assets/css/design-system.css tokens and elements.
+   ============================================================================ */
+
+body.gfx-auth-body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--gfx-surface-alt, #f7f9f7);
+    background-image:
+        radial-gradient(circle at 50% 0%, rgba(182, 247, 99, 0.18) 0%, rgba(2, 68, 66, 0.03) 44%, transparent 70%),
+        linear-gradient(to right, rgba(2, 68, 66, 0.026) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(2, 68, 66, 0.026) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
+    color: var(--gfx-ink-secondary, #334155);
+    font-family: var(--gfx-font-sans, 'Poppins', sans-serif);
+}
+
+/* ── Minimal Top Utility Bar ── */
+.gfx-auth-topbar {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 22px 24px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.gfx-auth-brand {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.gfx-auth-brand img {
+    height: 34px;
+    width: auto;
+    display: block;
+    transition: opacity 0.2s ease;
+}
+
+.gfx-auth-brand:hover img {
+    opacity: 0.85;
+}
+
+.gfx-auth-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid var(--gfx-border-subtle, #e7eeec);
+    color: var(--gfx-ink-secondary, #334155);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none !important;
+    box-shadow: var(--gfx-shadow-xs);
+    transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.gfx-auth-back:hover {
+    border-color: var(--gfx-primary, #024442);
+    color: var(--gfx-primary, #024442);
+    transform: translateY(-1px);
+}
+
+/* ── Centered Main Container ── */
+.gfx-auth-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 20px 44px;
+    width: 100%;
+}
+
+/* ── Crisp Architectural Card ── */
+.gfx-auth-card {
+    width: 100%;
+    max-width: 446px;
+    background: #ffffff;
+    border: 1px solid var(--gfx-border-subtle, #e7eeec);
+    border-radius: var(--gfx-radius-xl, 24px);
+    padding: 38px 36px 34px;
+    box-shadow: 0 20px 50px rgba(2, 68, 66, 0.07), 0 2px 8px rgba(2, 68, 66, 0.03);
+    position: relative;
+}
+
+.gfx-auth-head {
+    text-align: center;
+    margin-bottom: 26px;
+}
+
+.gfx-auth-head .gfx-eyebrow {
+    margin-bottom: 14px;
+}
+
+.gfx-auth-title {
+    font-size: 1.75rem;
+    font-weight: 800;
+    color: #111111;
+    letter-spacing: -0.03em;
+    line-height: 1.18;
+    margin: 0 0 8px;
+}
+
+.gfx-auth-sub {
+    font-size: 0.88rem;
+    color: var(--gfx-muted, #64748b);
+    line-height: 1.6;
+    margin: 0;
+}
+
+/* ── Form Elements ── */
+.gfx-auth-field {
+    margin-bottom: 18px;
+}
+
+.gfx-auth-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 7px;
+}
+
+.gfx-auth-label-row .gfx-label {
+    margin-bottom: 0;
+}
+
+.gfx-auth-link {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--gfx-primary, #024442);
+    text-decoration: none;
+    transition: opacity 0.2s ease;
+}
+
+.gfx-auth-link:hover {
+    text-decoration: underline;
+    color: var(--gfx-primary-hover, #035a57);
+}
+
+.gfx-auth-pass-wrap {
+    position: relative;
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.gfx-auth-pass-wrap .gfx-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding-right: 46px;
+}
+
+.gfx-auth-eye {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--gfx-muted-light, #94a3b8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.gfx-auth-eye:hover {
+    color: var(--gfx-primary, #024442);
+    background: var(--gfx-surface-muted, #f1f5f3);
+}
+
+.gfx-auth-input-error {
+    border-color: #ef4444 !important;
+    background: #fffbfa !important;
+}
+
+.gfx-auth-input-error:focus {
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.1) !important;
+}
+
+/* Live Caps Lock Hint */
+.gfx-caps-hint {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--gfx-warning, #d97706);
+}
+
+.gfx-caps-hint.show {
+    display: flex;
+}
+
+/* Remember Me Row */
+.gfx-auth-remember {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 2px 0 22px;
+}
+
+.gfx-auth-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--gfx-ink-secondary, #334155);
+    cursor: pointer;
+    user-select: none;
+    margin: 0;
+}
+
+.gfx-auth-check input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--gfx-primary, #024442);
+    cursor: pointer;
+}
+
+/* Alerts */
+.gfx-auth-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 13px 15px;
+    border-radius: var(--gfx-radius-sm, 12px);
+    font-size: 0.84rem;
+    font-weight: 500;
+    line-height: 1.5;
+    margin-bottom: 20px;
+}
+
+.gfx-auth-alert i {
+    margin-top: 2px;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+}
+
+.gfx-auth-alert--danger {
+    background: var(--gfx-danger-bg, #fef2f2);
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
+
+.gfx-auth-alert--success {
+    background: var(--gfx-success-bg, #ecfdf5);
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+
+/* Card Footer & Subtle Portal Switcher */
+.gfx-auth-card-foot {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--gfx-border-subtle, #e7eeec);
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--gfx-muted-light, #94a3b8);
+}
+
+.gfx-auth-switcher {
+    margin-top: 22px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--gfx-muted, #64748b);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.gfx-auth-switcher a {
+    color: var(--gfx-primary, #024442);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.gfx-auth-switcher a:hover {
+    text-decoration: underline;
+}
+
+.gfx-auth-dot-sep {
+    color: #cbd5e1;
+}
+
+/* Language Switcher (Vendor Portal RTL Support) */
+.gfx-auth-lang-bar {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--gfx-surface-muted, #f1f5f3);
+    border: 1px solid var(--gfx-border-subtle, #e7eeec);
+    padding: 3px;
+    border-radius: 999px;
+}
+
+.gfx-auth-lang-btn {
+    background: transparent;
+    border: none;
+    color: var(--gfx-muted, #64748b);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.gfx-auth-lang-btn.active {
+    background: var(--gfx-primary, #024442);
+    color: #ffffff;
+}
+
+body.lang-ur {
+    font-family: 'Noto Nastaliq Urdu', var(--gfx-font-sans, 'Poppins', sans-serif);
+    direction: rtl;
+    text-align: right;
+}
+
+body.lang-ur .gfx-auth-pass-wrap .gfx-input {
+    padding-right: 16px;
+    padding-left: 46px;
+}
+
+body.lang-ur .gfx-auth-eye {
+    right: auto;
+    left: 12px;
+}
+
+@media (max-width: 575.98px) {
+    .gfx-auth-topbar {
+        padding: 16px 16px 6px;
+    }
+    .gfx-auth-brand img {
+        height: 30px;
+    }
+    .gfx-auth-main {
+        padding: 16px 14px 32px;
+    }
+    .gfx-auth-card {
+        padding: 28px 22px 26px;
+        border-radius: var(--gfx-radius-lg, 20px);
+    }
+    .gfx-auth-title {
+        font-size: 1.5rem;
+    }
+}

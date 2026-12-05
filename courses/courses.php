@@ -408,17 +408,9 @@ foreach ($courses as $c) {
     if ($c['id'] === $preselect_id) { $preselect = $c; break; }
 }
 ?>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" referrerpolicy="no-referrer" />
-
 <style>
-.creg *:not(i) { font-family: 'Poppins', Helvetica, Arial, sans-serif; }.creg-hero { background: var(--primary); padding: 140px 0 60px; position: relative; }
-.creg-hero::before { content:''; position:absolute; inset:0; background:url('../images/doodles-bg.png') center/cover; opacity:.05; }
-.creg-hero .container { position: relative; z-index: 1; }
-.creg-hero h1 { color: #fff; font-size: clamp(2rem,4vw,3rem); font-weight: 800; margin-bottom: 12px; }
-.creg-hero p  { color: rgba(255,255,255,.7); font-size: 1rem; max-width: 520px; line-height: 1.7; }
-
-.creg-body { padding: 60px 0; background: #f7f9f5; min-height: 60vh; }
+.creg *:not(i) { font-family: var(--gfx-font-sans, 'Poppins', Helvetica, Arial, sans-serif); }
+.creg-body { padding: 60px 0; background: var(--gfx-surface-alt); min-height: 60vh; }
 
 /* Wizard Steps */
 .creg-steps { display: flex; align-items: center; justify-content: center; margin-bottom: 40px; flex-wrap: wrap; gap:10px; }
@@ -593,10 +585,11 @@ foreach ($courses as $c) {
 </style>
 
 <div class="creg">
-    <section class="creg-hero">
-        <div class="container">
-            <h1>Course Enrollment</h1>
-            <p>Select a course, review the details, and complete your registration in seconds.</p>
+    <section class="gfx-page-hero gfx-page-hero--centered gfx-page-hero--compact">
+        <div class="container gfx-page-hero__inner">
+            <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Graphicafix Academy</div>
+            <h1 class="gfx-page-hero__title">Course <span>Enrollment</span></h1>
+            <p class="gfx-page-hero__sub">Select a course, review the details, and complete your registration in seconds.</p>
         </div>
     </section>
 

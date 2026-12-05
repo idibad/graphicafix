@@ -107,236 +107,134 @@ if (isset($_POST['login'])) {
 <head>
 <meta charset="UTF-8">
 <title>Education Portal Login | Graphicafix</title>
-<link rel="stylesheet" href="<?= MAIN_SITE_URL ?>assets/css/bootstrap.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" referrerpolicy="no-referrer">
-<link rel="stylesheet" href="<?= MAIN_SITE_URL ?>assets/css/style.css">
-<link rel="stylesheet" href="<?= MAIN_SITE_URL ?>assets/css/dashboard.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#024442">
 <link rel="icon" type="image/png" href="<?= MAIN_SITE_URL ?>assets/images/icon.png">
-<style>
-    /* Custom Alert Styles matching Graphicafix theme */
-    .custom-alert {
-        padding: 14px 18px;
-        border-radius: 12px;
-        margin-bottom: 24px;
-        font-size: 14px;
-        font-weight: 500;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        animation: slideDown 0.3s ease-out;
-        border: none;
-        box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);
-    }
-
-    .custom-alert-danger {
-        background: #fee2e2;
-        color: #991b1b;
-        border-left: 4px solid #ef4444;
-    }
-
-    .custom-alert-icon {
-        width: 20px;
-        height: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #ef4444;
-        color: white;
-        border-radius: 50%;
-        font-size: 12px;
-        font-weight: 700;
-        flex-shrink: 0;
-    }
-
-    .custom-alert-message {
-        flex: 1;
-        line-height: 1.5;
-    }
-
-    @keyframes slideDown {
-        from { opacity: 0; transform: translateY(-10px); }
-        to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Enhanced form styles */
-    .form-cont {
-        position: relative;
-        z-index: 2;
-    }
-
-    .form-cont input[type="text"],
-    .form-cont input[type="password"] {
-        transition: all 0.3s;
-    }
-
-    .form-cont input[type="text"]:focus,
-    .form-cont input[type="password"]:focus {
-        border-color: #024442;
-        box-shadow: 0 0 0 3px rgba(2, 68, 66, 0.1);
-    }
-
-    .form-cont input.error {
-        border-color: #ef4444;
-        background: #fef2f2;
-    }
-
-    .form-cont input.error:focus {
-        border-color: #ef4444;
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
-    }
-    
-    .password-wrapper {
-        position: relative;
-        display: block;
-    }
-
-    .password-wrapper input {
-        width: 100%;
-        padding-right: 60px; 
-        box-sizing: border-box;
-    }
-
-    .toggle-password-btn {
-        position: absolute;
-        right: 12px;
-        top: 50%;
-        transform: translateY(-50%);
-        background: none;
-        border: none;
-        color: #666;
-        font-size: 0.85rem;
-        font-weight: 600;
-        cursor: pointer;
-        padding: 0;
-        margin: auto;
-    }
-
-    .toggle-password-btn:hover { color: #111; }
-    .toggle-password-btn:focus { outline: none; }
-
-    /* Portal Specific Accent Badge */
-    .portal-badge {
-        background: #024442;
-        color: #b8f35a;
-        font-size: 11.5px;
-        font-weight: 800;
-        padding: 6px 16px;
-        border-radius: 50px;
-        text-transform: uppercase;
-        letter-spacing: 0.75px;
-        display: inline-block;
-        margin-bottom: 18px;
-        box-shadow: 0 4px 12px rgba(2, 68, 66, 0.2);
-    }
-
-    /* Responsive adjustments */
-    @media (max-width: 991px) {
-        .login-right {
-            min-height: 100vh;
-            padding: 20px;
-        }
-        .form-cont {
-            padding: 28px 22px;
-            max-width: 100%;
-        }
-    }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="<?= MAIN_SITE_URL ?>assets/css/design-system.css?v=<?= filemtime(__DIR__ . '/../assets/css/design-system.css') ?>">
+<link rel="stylesheet" href="<?= MAIN_SITE_URL ?>assets/css/auth.css?v=<?= filemtime(__DIR__ . '/../assets/css/auth.css') ?>">
 </head>
-<body>
-<div class="container-fluid login-wrapper p-0">
-    <div class="row g-0 min-vh-100">
-        <!-- LEFT SIDE WITH BACKGROUND VIDEO -->
-        <div class="col-lg-6 d-none d-lg-block login-left">
-            <video autoplay loop muted playsinline class="login-video">
-                <source src="<?= MAIN_SITE_URL ?>assets/images/bg-vid.mp4" type="video/mp4">
-            </video>
-            <div class="login-left-overlay"></div>
-            <div class="login-left-content">
-                <h2>Welcome to Graphicafix Education Portal</h2>
-                <p>Access your student portal, recorded lectures, quizzes, and course resources easily.</p>
+<body class="gfx-auth-body">
+
+<header class="gfx-auth-topbar">
+    <a href="<?= MAIN_SITE_URL ?>" class="gfx-auth-brand" aria-label="Graphicafix Home">
+        <img src="<?= MAIN_SITE_URL ?>assets/images/logo-secondary.png" alt="Graphicafix">
+    </a>
+    <a href="<?= MAIN_SITE_URL ?>" class="gfx-auth-back">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Website</span>
+    </a>
+</header>
+
+<main class="gfx-auth-main">
+    <div class="gfx-auth-card">
+        <div class="gfx-auth-head">
+            <div class="gfx-eyebrow">
+                <span class="gfx-eyebrow__dot"></span>
+                <span>Education Portal</span>
             </div>
+            <h1 class="gfx-auth-title">Student <span class="gfx-highlight">Sign In</span></h1>
+            <p class="gfx-auth-sub">Access your courses, recorded lectures, quizzes, and certificates.</p>
         </div>
-        <!-- RIGHT SIDE -->
-        <div class="col-lg-6 col-12 login-right">
-            <div class="login-overlay"></div>
-            <div class="form-cont d-card border shadow-lg">
-                <div class="text-center mb-3">
-                    <img src="<?= MAIN_SITE_URL ?>assets/images/logo.png" alt="Graphicafix" style="max-height: 60px;">
+
+        <?php if (!empty($error_message)): ?>
+        <div class="gfx-auth-alert gfx-auth-alert--danger" role="alert">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><?= htmlspecialchars($error_message) ?></span>
+        </div>
+        <?php endif; ?>
+
+        <form method="POST" id="eduLoginForm">
+            <div class="gfx-auth-field">
+                <label for="eduLoginInput" class="gfx-label">Username or Email</label>
+                <input type="text"
+                       id="eduLoginInput"
+                       name="login_input"
+                       placeholder="Enter username or registered email"
+                       value="<?= htmlspecialchars($login_input) ?>"
+                       class="gfx-input <?= !empty($error_message) ? 'gfx-auth-input-error' : '' ?>"
+                       autocomplete="username"
+                       required
+                       autofocus>
+            </div>
+
+            <div class="gfx-auth-field">
+                <div class="gfx-auth-label-row">
+                    <label for="passwordInput" class="gfx-label">Password</label>
+                    <a href="<?= MAIN_SITE_URL ?>forgot_password.php" class="gfx-auth-link">Forgot Password?</a>
                 </div>
-                
-                <div class="text-center">
-                    <span class="portal-badge"><i class="fas fa-graduation-cap me-1"></i> Education Portal</span>
+                <div class="gfx-auth-pass-wrap">
+                    <input type="password"
+                           id="passwordInput"
+                           name="password"
+                           placeholder="Enter password"
+                           class="gfx-input <?= !empty($error_message) ? 'gfx-auth-input-error' : '' ?>"
+                           autocomplete="current-password"
+                           required>
+                    <button type="button" id="togglePassword" class="gfx-auth-eye" aria-label="Toggle password visibility">
+                        <i class="fas fa-eye"></i>
+                    </button>
                 </div>
-
-                <h3 class="text-center fw-bold mb-4">Sign In</h3>
-
-                <?php if (!empty($error_message)): ?>
-                <div class="alert alert-danger mb-4">
-                    <?= htmlspecialchars($error_message) ?>
-                </div>
-                <?php endif; ?>
-
-                <form method="POST" class="d-flex flex-column gap-3">
-                    <div class="form-group">
-                        <label class="form-label">Username or Email</label>
-                        <input type="text" 
-                               name="login_input" 
-                               placeholder="Enter username or registered email" 
-                               value="<?= htmlspecialchars($login_input) ?>" 
-                               class="form-control <?= !empty($error_message) ? 'is-invalid' : '' ?>"
-                               required>
-                    </div>
-                
-                    <div class="form-group">
-                        <label class="form-label">Password</label>
-                        <div class="password-wrapper">
-                            <input type="password" 
-                                   id="passwordInput"
-                                   name="password" 
-                                   placeholder="Enter password" 
-                                   class="form-control <?= !empty($error_message) ? 'is-invalid' : '' ?>"
-                                   required>
-                            <button type="button" id="togglePassword" class="toggle-password-btn" aria-label="Toggle password visibility"><i class="fas fa-eye"></i></button>
-                        </div>
-                    </div>
-                
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <div class="form-check m-0">
-                            <input class="form-check-input" type="checkbox" name="remember_me" id="portal_remember_me" value="1" style="cursor: pointer; accent-color: #024442;">
-                            <label class="form-check-label" for="portal_remember_me" style="font-size: 13.5px; font-weight: 600; color: #475569; cursor: pointer; user-select: none;">
-                                Remember me
-                            </label>
-                        </div>
-                        <a href="<?= MAIN_SITE_URL ?>forgot_password.php" style="font-size: 13.5px; color: var(--primary-color); text-decoration: none; font-weight: 600;">Forgot Password?</a>
-                    </div>
-                
-                    <button type="submit" name="login" class="btn btn-primary-custom w-100 py-3 mt-2 justify-content-center"><i class="fas fa-sign-in-alt"></i> Sign In to Classroom</button>
-                </form>
-
-                <div class="text-center mt-4 pt-3 border-top" style="font-size: 12.5px; color: var(--text-muted);">
-                    <i class="fas fa-shield-alt text-success me-1"></i> Secure Graphicafix Academic Gateway
+                <div id="capsHint" class="gfx-caps-hint" aria-live="polite">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <span>Caps Lock is on</span>
                 </div>
             </div>
+
+            <div class="gfx-auth-remember">
+                <label class="gfx-auth-check" for="portal_remember_me">
+                    <input type="checkbox" name="remember_me" id="portal_remember_me" value="1">
+                    <span>Keep me signed in</span>
+                </label>
+            </div>
+
+            <button type="submit" name="login" value="1" id="eduSubmitBtn" class="gfx-btn gfx-btn--primary gfx-btn--block gfx-btn--lg">
+                <span>Sign In to Classroom</span>
+                <i class="fas fa-arrow-right"></i>
+            </button>
+        </form>
+
+        <div class="gfx-auth-card-foot">
+            <i class="fas fa-shield-alt" style="color: var(--gfx-primary); margin-right: 4px;"></i>
+            Secure Graphicafix Academic Gateway
         </div>
     </div>
-</div>
+</main>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const togglePassword = document.getElementById('togglePassword');
-    const passwordInput = document.getElementById('passwordInput');
+    const passwordInput  = document.getElementById('passwordInput');
+    const capsHint       = document.getElementById('capsHint');
+    const form           = document.getElementById('eduLoginForm');
+    const btn            = document.getElementById('eduSubmitBtn');
+
     if (togglePassword && passwordInput) {
         const icon = togglePassword.querySelector('i');
         togglePassword.addEventListener('click', function () {
             const isPassword = passwordInput.getAttribute('type') === 'password';
             passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
-            if (isPassword) {
-                icon.classList.remove('fa-eye');
-                icon.classList.add('fa-eye-slash');
-            } else {
-                icon.classList.remove('fa-eye-slash');
-                icon.classList.add('fa-eye');
+            icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
+        });
+    }
+    if (passwordInput && capsHint) {
+        const checkCaps = (e) => {
+            if (typeof e.getModifierState === 'function') {
+                capsHint.classList.toggle('show', e.getModifierState('CapsLock'));
             }
+        };
+        passwordInput.addEventListener('keydown', checkCaps);
+        passwordInput.addEventListener('keyup', checkCaps);
+        passwordInput.addEventListener('blur', () => capsHint.classList.remove('show'));
+    }
+    if (form && btn) {
+        form.addEventListener('submit', function () {
+            if (!form.checkValidity()) return;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Signing in...</span>';
         });
     }
 });

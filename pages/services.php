@@ -3,7 +3,7 @@ require_once __DIR__ . '/../core/config.php';
 
 // ── SEO & Structured Data Parameters ─────────────────────────────────────────
 $page_title = "Digital Services | Web, Software, Marketing & AI – Graphicafix";
-$meta_description = "Discover end-to-end digital services from Graphicafix, including branding, web development, software solutions, digital marketing, and AI automation.";
+$meta_description = "Discover end-to-end digital services and transparent packages from Graphicafix, including branding, web development, software solutions, digital marketing, and AI automation.";
 $meta_keywords = "Digital services, website development company, web design services, custom software development, digital marketing services, AI automation services, business automation, mobile app development, website maintenance services, branding agency, graphic design services";
 $canonical_url = "https://graphicafix.com/services";
 
@@ -73,66 +73,80 @@ $extra_schema_json = json_encode([
 
 include __DIR__ . '/../templates/header.php';
 
-// ── Fetch services with packages + features from database ─────────────────────
-$stmt = $conn->prepare("
-    SELECT 
-        s.id AS service_id, s.title AS service_title, s.description AS service_desc, s.icon AS service_icon,
-        p.id AS package_id, p.name AS package_name, p.price, p.is_featured,
-        f.feature AS feature_text
-    FROM services s
-    LEFT JOIN service_packages p ON p.service_id = s.id
-    LEFT JOIN service_package_features f ON f.package_id = p.id
-    ORDER BY s.id ASC, p.id ASC, f.id ASC
-");
-$stmt->execute();
-$result = $stmt->get_result();
-
+// ── Fetch all services with packages + features from database ─────────────────
 $data = [];
-while ($row = $result->fetch_assoc()) {
-    $sid = $row['service_id'];
-    $pid = $row['package_id'];
-    if (!isset($data[$sid])) {
-        $data[$sid] = [
-            'title'    => $row['service_title'],
-            'desc'     => $row['service_desc'] ?? '',
-            'icon'     => $row['service_icon'] ?? '',
-            'packages' => []
-        ];
-    }
-    if ($pid && !isset($data[$sid]['packages'][$pid])) {
-        $data[$sid]['packages'][$pid] = [
-            'id'          => $pid,
-            'name'        => $row['package_name'],
-            'price'       => $row['price'] ?? null,
-            'is_featured' => (bool)$row['is_featured'],
-            'features'    => []
-        ];
-    }
-    if ($pid && !empty($row['feature_text'])) {
-        $data[$sid]['packages'][$pid]['features'][] = $row['feature_text'];
+if (isset($conn) && $conn instanceof mysqli) {
+    $stmt = @$conn->prepare("
+        SELECT 
+            s.id AS service_id, s.title AS service_title, s.description AS service_desc, s.icon AS service_icon,
+            p.id AS package_id, p.name AS package_name, p.price, p.is_featured,
+            f.feature AS feature_text
+        FROM services s
+        LEFT JOIN service_packages p ON p.service_id = s.id
+        LEFT JOIN service_package_features f ON f.package_id = p.id
+        ORDER BY s.id ASC, p.id ASC, f.id ASC
+    ");
+    if ($stmt && $stmt->execute()) {
+        $result = $stmt->get_result();
+        while ($row = $result->fetch_assoc()) {
+            $sid = $row['service_id'];
+            $pid = $row['package_id'];
+            if (!isset($data[$sid])) {
+                $data[$sid] = [
+                    'title'    => $row['service_title'],
+                    'desc'     => $row['service_desc'] ?? '',
+                    'icon'     => $row['service_icon'] ?? '',
+                    'packages' => []
+                ];
+            }
+            if ($pid && !isset($data[$sid]['packages'][$pid])) {
+                $data[$sid]['packages'][$pid] = [
+                    'id'          => $pid,
+                    'name'        => $row['package_name'],
+                    'price'       => $row['price'] ?? null,
+                    'is_featured' => (bool)$row['is_featured'],
+                    'features'    => []
+                ];
+            }
+            if ($pid && !empty($row['feature_text'])) {
+                $data[$sid]['packages'][$pid]['features'][] = $row['feature_text'];
+            }
+        }
+        $stmt->close();
     }
 }
-$stmt->close();
 
 // ── Active discounts ─────────────────────────────────────────────────────────
 $discounts = [];
-$disc_result = @$conn->query("
-    SELECT * FROM discounts 
-    WHERE status = 'active' 
-      AND (
-          expires_date IS NULL 
-          OR expires_date = '' 
-          OR expires_date = '0000-00-00' 
-          OR expires_date = '0000-00-00 00:00:00' 
-          OR expires_date >= CURDATE()
-      )
-    ORDER BY id DESC
-");
-if ($disc_result) {
-    while ($d = $disc_result->fetch_assoc()) {
-        $discounts[] = $d;
+if (isset($conn) && $conn instanceof mysqli) {
+    $disc_result = @$conn->query("
+        SELECT * FROM discounts 
+        WHERE status = 'active' 
+          AND (
+              expires_date IS NULL 
+              OR expires_date = '' 
+              OR expires_date = '0000-00-00' 
+              OR expires_date = '0000-00-00 00:00:00' 
+              OR expires_date >= CURDATE()
+          )
+        ORDER BY id DESC
+    ");
+    if ($disc_result) {
+        while ($d = $disc_result->fetch_assoc()) {
+            $discounts[] = $d;
+        }
     }
 }
+
+$fallback_icons = ['fa-bullhorn','fa-pen-nib','fa-laptop-code','fa-feather-alt','fa-share-nodes','fa-bullseye','fa-star','fa-paint-brush'];
+$fallback_descs = [
+    'Branding'            => 'Complete identity systems that define your brand with clarity and long-term consistency.',
+    'Logo Design'         => 'Minimal, modern and timeless logos built for strong recognition.',
+    'Web Design'          => 'Clean responsive websites that convert visitors into customers.',
+    'Content Writing'     => 'Professional content crafted for clarity, SEO, engagement and brand tone.',
+    'Social Media'        => 'Consistent creative visuals and strategy for strong brand presence.',
+    'Marketing Campaigns' => 'Creative, targeted campaigns that grab attention and deliver results.',
+];
 
 // ── Define 7 Core Pillars (SEO-Driven Architecture) ──────────────────────────
 $core_pillars = [
@@ -154,8 +168,7 @@ $core_pillars = [
             '2. Visual Prototyping'       => 'Exploring diverse logo concepts, typeface pairings, and visual moodboards.',
             '3. Refinement & Calibration' => 'Refining the chosen concept through structured review cycles for optimal impact.',
             '4. Style Guide & Delivery'   => 'Exporting complete asset kits accompanied by a practical corporate brand guideline.'
-        ],
-        'db_match_ids' => [14, 15, 16, 17, 18, 20] // Matches existing DB services like Branding Bundles, Logo, Rebranding
+        ]
     ],
     'website-design-development' => [
         'num'      => '02',
@@ -165,18 +178,17 @@ $core_pillars = [
         'icon'     => 'fa-laptop-code',
         'desc'     => 'As a full-service website development company, Graphicafix engineers ultra-responsive, accessible, and conversion-focused web properties. We build with clean architectures, ensuring rapid loading speeds, top-tier Core Web Vitals, and an intuitive user experience on every device.',
         'benefits' => [
-            'Mobile-First Responsiveness' => 'Fluid layouts designed to convert seamlessly across smartphones, tablets, and desktops.',
-            'Core Web Vitals Optimized'  => 'Under-2-second page loads engineered with lightweight modern code and asset caching.',
+            'Mobile-First Responsiveness'       => 'Fluid layouts designed to convert seamlessly across smartphones, tablets, and desktops.',
+            'Core Web Vitals Optimized'         => 'Under-2-second page loads engineered with lightweight modern code and asset caching.',
             'Native Search Engine Optimization' => 'Semantic HTML5 structure, Open Graph tags, canonical links, and Schema.org markup.',
-            'Empowered Content Control'   => 'Intuitive content management interfaces allowing your team to update content effortlessly.'
+            'Empowered Content Control'         => 'Intuitive content management interfaces allowing your team to update content effortlessly.'
         ],
         'process'  => [
-            '1. Information Architecture' => 'Organizing page hierarchies, sitemaps, and user flow wireframes focused on conversions.',
-            '2. UI/UX Design Mockups'    => 'High-fidelity Figma prototypes highlighting brand personality and interaction states.',
-            '3. Clean Code Engineering'   => 'Building frontend layouts backed by performant, secure backend logic.',
+            '1. Information Architecture'  => 'Organizing page hierarchies, sitemaps, and user flow wireframes focused on conversions.',
+            '2. UI/UX Design Mockups'      => 'High-fidelity Figma prototypes highlighting brand personality and interaction states.',
+            '3. Clean Code Engineering'    => 'Building frontend layouts backed by performant, secure backend logic.',
             '4. Cross-Browser QA & Launch' => 'Comprehensive responsiveness, security, and speed testing followed by live deployment.'
-        ],
-        'db_match_ids' => []
+        ]
     ],
     'custom-software-saas' => [
         'num'      => '03',
@@ -186,18 +198,17 @@ $core_pillars = [
         'icon'     => 'fa-cubes',
         'desc'     => 'We engineer custom business software, client portals, internal CRM/ERP platforms, and enterprise SaaS solutions designed around your exact business model. Eliminate the limitations of generic SaaS with purpose-built systems that scale seamlessly with your growth.',
         'benefits' => [
-            'Tailored Business Logic'     => 'Software engineered to match your operational workflows without generic restrictions.',
-            'Scalable Cloud Architecture' => 'Multi-tenant database structures designed to handle expanding transaction volumes.',
-            'Secure API Integrations'     => 'Robust integrations with payment gateways, third-party APIs, and automation webhooks.',
-            'Role-Based Access & Security'=> 'Enterprise-grade encryption, JWT/session authentication, and granular user roles.'
+            'Tailored Business Logic'      => 'Software engineered to match your operational workflows without generic restrictions.',
+            'Scalable Cloud Architecture'  => 'Multi-tenant database structures designed to handle expanding transaction volumes.',
+            'Secure API Integrations'      => 'Robust integrations with payment gateways, third-party APIs, and automation webhooks.',
+            'Role-Based Access & Security' => 'Enterprise-grade encryption, JWT/session authentication, and granular user roles.'
         ],
         'process'  => [
             '1. Architecture & Blueprint' => 'System requirements analysis, ERD database design, and technical stack specification.',
             '2. Agile Sprint Milestones'  => 'Incremental feature delivery with interactive sprint reviews and clear milestones.',
             '3. Rigorous Security Audits' => 'Penetration testing, load profiling, and automated edge-case validation.',
             '4. Production Cloud Rollout' => 'Automated CI/CD deployment, server hardening, and disaster recovery setups.'
-        ],
-        'db_match_ids' => []
+        ]
     ],
     'digital-marketing-growth' => [
         'num'      => '04',
@@ -213,12 +224,11 @@ $core_pillars = [
             'Transparent Performance ROI' => 'Real-time performance analytics dashboards with honest attribution metrics.'
         ],
         'process'  => [
-            '1. Market & Keyword Audit'   => 'Deep research into competitor vulnerabilities, search intent, and paid bid opportunities.',
-            '2. Strategy & Funnel Setup'  => 'Configuring conversion tracking pixels, custom landing pages, and automated funnels.',
+            '1. Market & Keyword Audit'    => 'Deep research into competitor vulnerabilities, search intent, and paid bid opportunities.',
+            '2. Strategy & Funnel Setup'   => 'Configuring conversion tracking pixels, custom landing pages, and automated funnels.',
             '3. Campaign Launch & Testing' => 'Running multivariant A/B tests across creatives, hooks, and audience segments.',
-            '4. Scaling & Optimization'   => 'Doubling down on top-performing ad sets and search queries for compounding returns.'
-        ],
-        'db_match_ids' => [19] // Matches Content Writing
+            '4. Scaling & Optimization'    => 'Doubling down on top-performing ad sets and search queries for compounding returns.'
+        ]
     ],
     'ai-business-automation' => [
         'num'      => '05',
@@ -228,18 +238,17 @@ $core_pillars = [
         'icon'     => 'fa-robot',
         'desc'     => 'Empower your organization with cutting-edge AI automation services. From bespoke generative AI assistants and intelligent customer service agents to automated operational workflows between CRMs, databases, and emails, we eradicate manual busywork and lower operating costs.',
         'benefits' => [
-            '24/7 AI Customer Concierge'  => 'Intelligent agents trained on your documentation resolving inquiries instantly.',
-            'Zero-Touch Workflow Pipelines' => 'Automated data handoffs across CRMs, invoicing software, spreadsheets, and emails.',
+            '24/7 AI Customer Concierge'   => 'Intelligent agents trained on your documentation resolving inquiries instantly.',
+            'Zero-Touch Workflow Pipelines'=> 'Automated data handoffs across CRMs, invoicing software, spreadsheets, and emails.',
             'Document Processing at Scale' => 'Instant AI extraction, classification, and summarization of forms and contracts.',
-            'Massive Productivity Gains'  => 'Reclaim hundreds of team hours per month while eliminating human error.'
+            'Massive Productivity Gains'   => 'Reclaim hundreds of team hours per month while eliminating human error.'
         ],
         'process'  => [
-            '1. Workflow Audit'           => 'Identifying high-friction manual operational bottlenecks across your business.',
+            '1. Workflow Audit'             => 'Identifying high-friction manual operational bottlenecks across your business.',
             '2. Architecture & Model Match' => 'Selecting optimal LLMs (Gemini, Claude, OpenAI) and secure webhook architectures.',
-            '3. Security & Sandboxing'    => 'Strict data privacy controls, hallucination guards, and rigorous testing.',
+            '3. Security & Sandboxing'      => 'Strict data privacy controls, hallucination guards, and rigorous testing.',
             '4. Live Integration & Training'=> 'Deploying into live production systems with comprehensive staff enablement.'
-        ],
-        'db_match_ids' => []
+        ]
     ],
     'mobile-app-development' => [
         'num'      => '06',
@@ -250,17 +259,16 @@ $core_pillars = [
         'desc'     => 'We engineer high-performance mobile applications that deliver smooth gesture navigation, rapid responsiveness, and elegant UI design. Whether creating a customer-facing app or a secure field-operations tool, our cross-platform and native builds maximize user retention.',
         'benefits' => [
             'Cost-Effective Cross-Platform' => 'Unified codebase efficiency across iOS and Android with native performance.',
-            'Native Hardware Integrations' => 'Seamless camera, GPS location, push notifications, and biometrics utilization.',
-            'Offline-First Capability'    => 'Local data caching allowing users to work seamlessly even without network connectivity.',
-            'App Store Publishing'        => 'Comprehensive management of Apple App Store and Google Play compliance and release.'
+            'Native Hardware Integrations'  => 'Seamless camera, GPS location, push notifications, and biometrics utilization.',
+            'Offline-First Capability'      => 'Local data caching allowing users to work seamlessly even without network connectivity.',
+            'App Store Publishing'          => 'Comprehensive management of Apple App Store and Google Play compliance and release.'
         ],
         'process'  => [
-            '1. User Journey Mapping'     => 'Wireframing intuitive tap flows, navigation states, and screen transitions.',
-            '2. Interactive Figma Preview' => 'Full-screen mobile prototypes simulating actual device behavior.',
-            '3. Agile Mobile Engineering'  => 'Modular frontend coding integrated with resilient cloud REST/GraphQL APIs.',
+            '1. User Journey Mapping'       => 'Wireframing intuitive tap flows, navigation states, and screen transitions.',
+            '2. Interactive Figma Preview'  => 'Full-screen mobile prototypes simulating actual device behavior.',
+            '3. Agile Mobile Engineering'   => 'Modular frontend coding integrated with resilient cloud REST/GraphQL APIs.',
             '4. Beta Testing & Store Launch'=> 'Internal TestFlight testing, security review, and public app store publishing.'
-        ],
-        'db_match_ids' => []
+        ]
     ],
     'website-management-support' => [
         'num'      => '07',
@@ -276,342 +284,259 @@ $core_pillars = [
             'Dedicated Priority Hours'    => 'Direct access to senior developers for emergency fixes, banners, and feature tweaks.'
         ],
         'process'  => [
-            '1. Comprehensive Baseline'   => 'Full security, performance, and code audit to identify latent vulnerabilities.',
-            '2. Hardening & Backup Setup' => 'Configuring enterprise firewalls, malware scanners, and automated daily backups.',
-            '3. Weekly Maintenance Cycles'=> 'Applying updates, verifying plugin compatibility, and auditing server metrics.',
-            '4. Monthly Executive Reports'=> 'Clear summaries of site health, uptime percentages, and security interventions.'
-        ],
-        'db_match_ids' => []
+            '1. Comprehensive Baseline'    => 'Full security, performance, and code audit to identify latent vulnerabilities.',
+            '2. Hardening & Backup Setup'  => 'Configuring enterprise firewalls, malware scanners, and automated daily backups.',
+            '3. Weekly Maintenance Cycles' => 'Applying updates, verifying plugin compatibility, and auditing server metrics.',
+            '4. Monthly Executive Reports' => 'Clear summaries of site health, uptime percentages, and security interventions.'
+        ]
     ]
 ];
 ?>
 
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-.srv-page * { font-family: 'Poppins', Helvetica, Arial, sans-serif; }
+/* ── Services Page Extensions on Universal Design System ── */
 
-/* ── Hero ── */
-.srv-hero {
-    background: var(--primary);
-    padding: 135px 0 65px;
-    position: relative; overflow: hidden;
+/* Discount Ticker */
+.discount-strip {
+    background: var(--gfx-accent);
+    overflow: hidden;
+    border-bottom: 1px solid rgba(2, 68, 66, 0.08);
 }
-.srv-hero::before {
-    content: ''; position: absolute; inset: 0;
-    background: url('../images/doodles-bg.png') center/cover no-repeat;
-    opacity: .06; z-index: 0;
-}
-.srv-hero-inner { position: relative; z-index: 1; }
-.srv-eyebrow {
-    display: inline-flex; align-items: center; gap: 8px;
-    background: rgba(184,243,90,.1); border: 1px solid rgba(184,243,90,.25);
-    color: var(--accent); font-size: .68rem; font-weight: 700;
-    letter-spacing: 2px; text-transform: uppercase;
-    padding: 6px 16px; border-radius: 30px; margin-bottom: 18px;
-}
-.srv-hero-title {
-    font-size: clamp(2rem, 4vw, 3.2rem);
-    font-weight: 800; color: #fff; line-height: 1.15; margin-bottom: 16px;
-    letter-spacing: -0.02em;
-}
-.srv-hero-title span { color: var(--accent); }
-.srv-hero-sub {
-    font-size: 1.05rem; font-weight: 300;
-    color: rgba(255,255,255,.8); max-width: 650px;
-    line-height: 1.7; margin-bottom: 24px;
-}
-.srv-hero-actions { display: flex; gap: 14px; flex-wrap: wrap; }
-.srv-hero-btn-primary {
-    background: var(--accent); color: var(--primary); font-weight: 700;
-    padding: 12px 28px; border-radius: 50px; text-decoration: none;
-    display: inline-flex; align-items: center; gap: 8px; font-size: .88rem;
-    transition: transform .2s ease, box-shadow .2s ease;
-}
-.srv-hero-btn-primary:hover {
-    transform: translateY(-2px); box-shadow: 0 8px 24px rgba(184,243,90,.3); color: var(--primary);
-}
-.srv-hero-btn-secondary {
-    background: transparent; color: #ffffff; border: 1.5px solid rgba(255,255,255,.3);
-    font-weight: 600; padding: 12px 26px; border-radius: 50px; text-decoration: none;
-    display: inline-flex; align-items: center; gap: 8px; font-size: .88rem;
-    transition: all .2s ease;
-}
-.srv-hero-btn-secondary:hover {
-    background: rgba(255,255,255,.1); border-color: #ffffff; color: #ffffff;
-}
-
-/* ── Discount ticker ── */
-.discount-strip { background: var(--accent); overflow: hidden; }
 .discount-track {
     display: flex;
     width: max-content;
     animation: scrollTrack 35s linear infinite;
 }
+.discount-strip:hover .discount-track { animation-play-state: paused; }
 @keyframes scrollTrack {
     0%   { transform: translateX(0); }
     100% { transform: translateX(-50%); }
 }
 .discount-chip {
     display: inline-flex; align-items: center; gap: 10px;
-    padding: 11px 28px; font-size: .78rem; font-weight: 700;
-    color: var(--primary); border-right: 1px solid rgba(2,68,66,.12);
+    padding: 11px 28px; font-size: .8rem; font-weight: 700;
+    color: var(--gfx-primary); border-right: 1px solid rgba(2, 68, 66, .12);
     flex-shrink: 0; white-space: nowrap;
 }
 .discount-chip .chip-pct {
-    background: var(--primary); color: var(--accent);
-    font-size: .62rem; font-weight: 800; padding: 2px 8px; border-radius: 20px;
+    background: var(--gfx-primary); color: var(--gfx-accent);
+    font-size: .64rem; font-weight: 800; padding: 2px 9px; border-radius: 999px;
 }
 
-/* ── Overview Section & Quick Anchor Nav ── */
-.srv-overview {
-    padding: 75px 0 65px; background: #f7f9f5;
-    border-bottom: 1px solid #e8e8e8;
+/* Show Limit Controls */
+.srv-show-row { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.srv-show-label { font-size: .7rem; font-weight: 700; color: var(--gfx-muted-light); text-transform: uppercase; letter-spacing: .1em; }
+.srv-show-btns { display: flex; gap: 5px; }
+.srv-show-btn {
+    min-width: 36px; height: 34px; padding: 0 10px; border-radius: 10px; font-size: .76rem; font-weight: 600;
+    border: 1.5px solid var(--gfx-border-subtle); background: var(--gfx-surface); color: var(--gfx-muted);
+    cursor: pointer; transition: all .2s; font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center;
 }
-.srv-eyebrow-sm {
-    font-size: .65rem; font-weight: 700; letter-spacing: 2px;
-    text-transform: uppercase; color: var(--primary); display: block; margin-bottom: 8px;
-}
-.srv-section-h {
-    font-size: clamp(1.6rem, 3vw, 2.3rem);
-    font-weight: 800; color: var(--primary); line-height: 1.2;
-}
+.srv-show-btn:hover { border-color: var(--gfx-primary); color: var(--gfx-primary); }
+.srv-show-btn.active { background: var(--gfx-accent); border-color: var(--gfx-accent); color: var(--gfx-primary); font-weight: 700; }
 
-/* Filter / Pillar jump bar */
-.srv-filter-bar {
-    display: flex; align-items: center; justify-content: flex-start;
-    flex-wrap: wrap; gap: 10px; margin-bottom: 35px; padding-bottom: 22px;
-    border-bottom: 1px solid #ebebeb;
-}
-.srv-filter-btn {
-    padding: 8px 18px; border-radius: 30px; font-size: .78rem; font-weight: 600;
-    border: 1.5px solid #e0e0e0; background: #fff; color: #555; text-decoration: none;
-    transition: all .2s; font-family: 'Poppins', Helvetica, sans-serif; white-space: nowrap;
+/* Overview Card Extras */
+.ov-title { font-size: 1.05rem; font-weight: 700; color: var(--gfx-primary); margin: 16px 0 8px; }
+.ov-desc  { font-size: .85rem; color: var(--gfx-muted); line-height: 1.65; flex-grow: 1; margin-bottom: 18px; }
+.ov-link {
     display: inline-flex; align-items: center; gap: 7px;
+    font-size: .8rem; font-weight: 700; color: var(--gfx-primary);
+    text-decoration: none; transition: gap .2s ease;
 }
-.srv-filter-btn:hover, .srv-filter-btn.active {
-    background: var(--primary); border-color: var(--primary); color: #fff;
-    box-shadow: 0 4px 14px rgba(2,68,66,.15);
-}
-.srv-filter-btn i { font-size: .75rem; color: var(--accent); }
+.ov-link:hover { gap: 11px; color: var(--gfx-primary-hover); }
+.ov-pkg-count { font-size: .72rem; font-weight: 600; color: var(--gfx-muted-light); margin-top: 10px; }
 
-/* Overview Cards */
-.overview-card {
-    background: #fff; border: 1.5px solid #ebebeb;
-    border-radius: 18px; padding: 28px 24px;
-    height: 100%; display: flex; flex-direction: column;
-    transition: all .28s ease;
+/* Discount Cards */
+.disc-card {
+    background: linear-gradient(155deg, var(--gfx-primary) 0%, var(--gfx-primary-dark) 100%);
+    border-radius: var(--gfx-radius-lg);
+    padding: 28px 24px; height: 100%; display: flex; flex-direction: column;
+    position: relative; overflow: hidden;
+    box-shadow: var(--gfx-shadow-md);
+    transition: transform .28s var(--gfx-ease), box-shadow .28s ease;
 }
-.overview-card:hover {
-    border-color: var(--primary); transform: translateY(-5px);
-    box-shadow: 0 16px 36px rgba(2,68,66,.09);
+.disc-card::before {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(circle at 95% 5%, rgba(182, 247, 99, 0.14) 0%, transparent 50%);
+    pointer-events: none;
 }
-.ov-icon {
-    width: 48px; height: 48px; border-radius: 14px; background: rgba(184,243,90,.16);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 1.2rem; color: var(--primary); margin-bottom: 18px;
+.disc-card:hover { transform: translateY(-5px); box-shadow: var(--gfx-shadow-lg); }
+.disc-pct  { font-size: 3rem; font-weight: 800; color: var(--gfx-accent); line-height: 1; margin-bottom: 4px; position: relative; }
+.disc-off  { font-size: .65rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 12px; position: relative; }
+.disc-title { font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 7px; position: relative; }
+.disc-desc  { font-size: .84rem; color: rgba(255,255,255,.72); line-height: 1.6; flex-grow: 1; margin-bottom: 16px; position: relative; }
+.disc-code-wrap {
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(182, 247, 99, .26);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; position: relative;
 }
-.ov-title { font-size: 1.05rem; font-weight: 700; color: var(--primary); margin-bottom: 8px; }
-.ov-desc  { font-size: .83rem; font-weight: 300; color: #666; line-height: 1.6; flex-grow: 1; margin-bottom: 18px; }
-.ov-btn {
+.disc-code-label { font-size: .62rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 6px; }
+.disc-code-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.disc-code-val { font-size: .96rem; font-weight: 800; color: var(--gfx-accent); letter-spacing: .12em; font-family: var(--gfx-font-mono); }
+.disc-copy-btn {
     display: inline-flex; align-items: center; gap: 6px;
-    font-size: .78rem; font-weight: 600; color: var(--primary);
-    text-decoration: none; cursor: pointer; transition: gap .2s;
+    background: rgba(182, 247, 99, .18); border: 1px solid rgba(182, 247, 99, .35);
+    color: var(--gfx-accent); padding: 5px 12px; border-radius: 8px;
+    font-size: .72rem; font-weight: 700; cursor: pointer; transition: background-color .2s;
+    font-family: inherit;
 }
-.ov-btn:hover { gap: 10px; color: var(--primary); }
+.disc-copy-btn:hover { background: rgba(182, 247, 99, .32); }
+.disc-use-hint { font-size: .74rem; color: rgba(255,255,255,.6); line-height: 1.5; position: relative; }
+.disc-use-hint i { color: var(--gfx-accent); margin-right: 4px; }
+.disc-expiry { font-size: .7rem; color: rgba(255,255,255,.45); margin-top: 8px; position: relative; }
 
-/* ── Service Pillar Deep-Dive Sections ── */
+/* Package Sections */
+.pkg-section {
+    padding: 76px 0;
+    border-bottom: 1px solid var(--gfx-border-subtle);
+}
+.pkg-section:nth-of-type(even) { background: var(--gfx-surface-alt); }
+.pkg-section:nth-of-type(odd)  { background: var(--gfx-surface); }
+
+.pkg-section-num {
+    font-family: var(--gfx-font-mono);
+    font-size: .82rem; font-weight: 700; letter-spacing: .1em;
+    color: var(--gfx-primary); background: var(--gfx-accent-soft);
+    display: inline-block; padding: 3px 11px; border-radius: 999px;
+    margin-bottom: 12px;
+}
+.pkg-section-title { font-size: clamp(1.5rem, 2.8vw, 2.05rem); font-weight: 800; color: var(--gfx-primary); margin-bottom: 8px; }
+.pkg-section-desc  { font-size: .9rem; color: var(--gfx-muted); line-height: 1.7; max-width: 480px; margin-bottom: 0; }
+
+/* Mobile Package Tab Switcher */
+.pkg-mobile-wrap { display: none; }
+.pkg-tab-ribbon {
+    display: flex; background: var(--gfx-surface-muted);
+    border: 1px solid var(--gfx-border-subtle);
+    border-radius: 14px; padding: 4px; margin-bottom: 16px; gap: 4px;
+}
+.pkg-tab-btn {
+    flex: 1; padding: 10px 6px; border: none; background: transparent; border-radius: 10px;
+    font-family: inherit; font-size: .74rem; font-weight: 600;
+    color: var(--gfx-muted); cursor: pointer; transition: all .2s; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pkg-tab-btn.active { background: var(--gfx-primary); color: #fff; box-shadow: 0 3px 10px rgba(2, 68, 66, .2); }
+.pkg-tab-btn.is-featured.active { color: var(--gfx-accent); }
+.pkg-mobile-item { display: none; }
+.pkg-mobile-item.active { display: block; }
+
+/* Pillar Deep-Dive Sections */
 .pillar-section {
-    padding: 95px 0;
-    border-bottom: 1px solid rgba(0,0,0,.06);
+    padding: 78px 0;
+    border-bottom: 1px solid var(--gfx-border-subtle);
     position: relative;
 }
-.pillar-section:nth-child(even) { background: #ffffff; }
-.pillar-section:nth-child(odd)  { background: #f9fbf8; }
+.pillar-section:nth-child(even) { background: var(--gfx-surface); }
+.pillar-section:nth-child(odd)  { background: var(--gfx-surface-alt); }
 
-.pillar-header { margin-bottom: 35px; }
-.pillar-num {
-    font-size: 3.5rem; font-weight: 850; color: rgba(2,68,66,.08);
-    line-height: 1; margin-bottom: -15px; display: block;
-}
-.pillar-icon-box {
-    width: 52px; height: 52px; border-radius: 14px;
-    background: rgba(184,243,90,.2); color: var(--primary);
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 1.25rem; margin-bottom: 14px;
-}
+.pillar-header { margin-bottom: 30px; }
 .pillar-h2 {
-    font-size: clamp(1.8rem, 3.2vw, 2.4rem);
-    font-weight: 800; color: var(--primary); margin-bottom: 10px;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    font-weight: 800; color: var(--gfx-primary); margin-bottom: 8px;
 }
 .pillar-tagline {
-    font-size: .95rem; font-weight: 600; color: #024442; opacity: .85;
-    margin-bottom: 12px; display: block;
+    font-size: .92rem; font-weight: 600; color: var(--gfx-ink-secondary);
+    margin-bottom: 10px; display: block;
 }
 .pillar-desc {
-    font-size: .95rem; font-weight: 300; color: #555;
-    line-height: 1.75; max-width: 820px; margin-bottom: 25px;
+    font-size: .94rem; color: var(--gfx-muted);
+    line-height: 1.75; max-width: 820px; margin-bottom: 18px;
 }
 .pillar-keywords {
     display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    background: #ffffff; border: 1px solid rgba(2,68,66,.1);
-    padding: 6px 14px; border-radius: 20px; font-size: .75rem; color: #475569;
-    margin-bottom: 32px;
+    background: var(--gfx-surface); border: 1px solid var(--gfx-border-subtle);
+    padding: 6px 14px; border-radius: 999px; font-size: .76rem; color: var(--gfx-muted);
 }
-.pillar-keywords strong { color: var(--primary); }
+.pillar-keywords strong { color: var(--gfx-primary); }
 
-/* Benefits Grid */
 .benefits-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 20px; margin-bottom: 45px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 18px; margin-bottom: 28px;
 }
 .benefit-card {
-    background: #ffffff; border: 1.5px solid #ebebeb; border-radius: 16px;
-    padding: 22px 20px; transition: all .25s ease;
+    background: var(--gfx-surface); border: 1px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-md); padding: 22px 20px;
+    transition: transform .24s var(--gfx-ease), border-color .24s ease, box-shadow .24s ease;
 }
 .benefit-card:hover {
-    border-color: var(--primary); box-shadow: 0 10px 25px rgba(2,68,66,.06);
+    border-color: var(--gfx-primary); box-shadow: var(--gfx-shadow-sm);
     transform: translateY(-3px);
 }
 .benefit-card h4 {
-    font-size: .92rem; font-weight: 700; color: var(--primary);
+    font-size: .92rem; font-weight: 700; color: var(--gfx-primary);
     display: flex; align-items: center; gap: 9px; margin-bottom: 8px;
 }
-.benefit-card h4 i { color: #10b981; font-size: .85rem; }
-.benefit-card p {
-    font-size: .82rem; font-weight: 300; color: #666; line-height: 1.6; margin: 0;
-}
+.benefit-card h4 i { color: var(--gfx-success); font-size: .85rem; }
+.benefit-card p { font-size: .83rem; color: var(--gfx-muted); line-height: 1.6; margin: 0; }
 
-/* Process Timeline Row */
 .process-box {
-    background: #ffffff; border: 1px solid #e5e9e2; border-radius: 18px;
-    padding: 30px; margin-bottom: 40px; box-shadow: 0 4px 18px rgba(2,68,66,.03);
+    background: var(--gfx-surface); border: 1px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-lg); padding: 28px; margin-bottom: 28px;
+    box-shadow: var(--gfx-shadow-xs);
 }
 .process-box-title {
-    font-size: 1.1rem; font-weight: 750; color: var(--primary); margin-bottom: 20px;
+    font-size: 1rem; font-weight: 700; color: var(--gfx-primary); margin-bottom: 18px;
     display: flex; align-items: center; gap: 10px;
 }
-.process-box-title i { color: var(--primary); }
 .process-steps-row {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 20px;
+    gap: 18px;
 }
-.process-step-item {
-    border-left: 2.5px solid var(--accent); padding-left: 14px;
-}
-.process-step-name {
-    font-size: .86rem; font-weight: 700; color: var(--primary); margin-bottom: 4px;
-}
-.process-step-desc {
-    font-size: .78rem; font-weight: 300; color: #666; line-height: 1.55; margin: 0;
-}
+.process-step-item { border-left: 3px solid var(--gfx-accent); padding-left: 14px; }
+.process-step-name { font-size: .86rem; font-weight: 700; color: var(--gfx-primary); margin-bottom: 4px; }
+.process-step-desc { font-size: .8rem; color: var(--gfx-muted); line-height: 1.55; margin: 0; }
 
-/* Pillar Action Footer */
 .pillar-action-bar {
     display: flex; align-items: center; justify-content: space-between;
-    flex-wrap: wrap; gap: 16px; padding-top: 25px;
-    border-top: 1px solid rgba(0,0,0,.06);
+    flex-wrap: wrap; gap: 14px; padding-top: 22px;
+    border-top: 1px solid var(--gfx-border-subtle);
 }
-.pillar-cta-btn {
-    background: var(--primary); color: #fff; font-weight: 600; font-size: .84rem;
-    padding: 12px 28px; border-radius: 50px; text-decoration: none;
-    display: inline-flex; align-items: center; gap: 8px; transition: all .22s;
-    border: none; cursor: pointer;
-}
-.pillar-cta-btn:hover {
-    background: #035a57; color: var(--accent); transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(2,68,66,.2);
-}
-.pillar-custom-link {
-    font-size: .82rem; font-weight: 600; color: var(--primary); text-decoration: none;
-    display: inline-flex; align-items: center; gap: 6px; opacity: .75; transition: opacity .2s;
-}
-.pillar-custom-link:hover { opacity: 1; color: var(--primary); }
 
-/* Embedded Package Cards within Pillar (e.g. Branding) */
-.pkg-card {
-    background: #fff; border: 1.5px solid #e8e8e8; border-radius: 16px; padding: 30px 24px;
-    height: 100%; display: flex; flex-direction: column; position: relative; transition: all .28s ease;
-}
-.pkg-card:hover { border-color: var(--primary); transform: translateY(-4px); box-shadow: 0 16px 40px rgba(2,68,66,.09); }
-.pkg-card.featured {
-    background: var(--primary); border-color: var(--primary);
-    box-shadow: 0 18px 44px rgba(2,68,66,.18); transform: scale(1.02); z-index: 2;
-}
-.pkg-featured-badge {
-    position: absolute; top: -11px; left: 50%; transform: translateX(-50%);
-    background: var(--accent); color: var(--primary);
-    font-size: .58rem; font-weight: 800; letter-spacing: 1.5px;
-    text-transform: uppercase; padding: 4px 12px; border-radius: 20px; white-space: nowrap;
-}
-.pkg-name  { font-size: 1rem; font-weight: 600; color: var(--primary); margin-bottom: 4px; }
-.pkg-card.featured .pkg-name { color: #fff; }
-.pkg-price { font-size: 1.7rem; font-weight: 800; color: var(--primary); margin-bottom: 16px; line-height: 1; }
-.pkg-price span { font-size: .75rem; font-weight: 400; color: #bbb; }
-.pkg-card.featured .pkg-price { color: var(--accent); }
-.pkg-card.featured .pkg-price span { color: rgba(255,255,255,.3); }
-.pkg-divider { height: 1px; background: #f0f0f0; margin-bottom: 16px; }
-.pkg-card.featured .pkg-divider { background: rgba(255,255,255,.1); }
-.pkg-features { list-style: none; padding: 0; margin: 0 0 22px; flex-grow: 1; }
-.pkg-features li { display: flex; align-items: flex-start; gap: 9px; font-size: .82rem; font-weight: 300; color: #666; line-height: 1.5; margin-bottom: 9px; }
-.pkg-features li i { color: var(--primary); font-size: .76rem; margin-top: 3px; flex-shrink: 0; }
-.pkg-card.featured .pkg-features li { color: rgba(255,255,255,.8); }
-.pkg-card.featured .pkg-features li i { color: var(--accent); }
-.pkg-btn {
-    display: block; width: 100%; padding: 11px; border-radius: 50px; text-align: center;
-    text-decoration: none; font-weight: 600; font-size: .82rem;
-    border: 1.5px solid var(--primary); color: var(--primary);
-    background: transparent; cursor: pointer; transition: all .22s;
-    font-family: 'Poppins', Helvetica, sans-serif;
-}
-.pkg-btn:hover { background: var(--primary); color: #fff; box-shadow: 0 6px 18px rgba(2,68,66,.18); }
-.pkg-card.featured .pkg-btn { background: var(--accent); border-color: var(--accent); color: var(--primary); }
-.pkg-card.featured .pkg-btn:hover { background: #fff; border-color: #fff; }
+.cta-price-block { text-align: right; }
+.cta-price-label { font-size: .68rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-bottom: 4px; }
+.cta-price-amount { font-size: 2.3rem; font-weight: 800; color: var(--gfx-accent); line-height: 1; margin-bottom: 14px; }
 
-/* ── CTA banner ── */
-.cta-banner {
-    background: var(--primary); border-radius: 20px;
-    padding: 45px 50px; margin-bottom: 0;
-    position: relative; overflow: hidden;
-}
-.cta-banner::after {
-    content: ''; position: absolute; right: -60px; bottom: -60px;
-    width: 260px; height: 260px;
-    background: radial-gradient(circle, rgba(184,243,90,.12) 0%, transparent 70%);
-    border-radius: 50%;
-}
-.cta-title    { font-size: clamp(1.5rem, 2.8vw, 2.2rem); font-weight: 800; color: #fff; line-height: 1.25; margin-bottom: 8px; }
-.cta-subtitle { font-size: .95rem; font-weight: 300; color: rgba(255,255,255,.7); margin-bottom: 0; }
-.price-section { text-align: right; position: relative; z-index: 1; }
+@media (max-width: 767.98px) {
+    .gfx-filter-bar { flex-direction: column; align-items: stretch; gap: 12px; }
+    .gfx-filter-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .gfx-filter-pills::-webkit-scrollbar { display: none; }
+    .srv-show-row { background: var(--gfx-surface-muted); border-radius: 10px; padding: 8px 12px; width: 100%; }
+    .srv-show-btns { flex: 1; }
+    .srv-show-btn { flex: 1; }
 
-@media (max-width: 767px) {
-    .srv-hero { padding: 110px 0 45px; }
-    .pillar-section { padding: 60px 0; }
+    .pkg-desktop-row { display: none !important; }
+    .pkg-mobile-wrap { display: block; }
+    .pkg-mobile-item .gfx-pkg-card { transform: none !important; height: auto; }
+
+    .pkg-section, .pillar-section { padding: 54px 0; }
     .pillar-action-bar { flex-direction: column; align-items: stretch; text-align: center; }
-    .pillar-cta-btn { justify-content: center; width: 100%; }
-    .price-section { text-align: left; margin-top: 24px; }
-    .cta-banner { padding: 32px 24px; }
+    .pillar-action-bar .gfx-btn { width: 100%; }
+    .cta-price-block { text-align: left; margin-top: 20px; }
 }
 </style>
 
 <div class="srv-page">
 
-<!-- ════════ HERO SECTION (H1 & Supporting Copy) ════════ -->
-<section class="srv-hero">
-    <div class="container srv-hero-inner">
-        <div class="row align-items-center">
-            <div class="col-lg-8" data-aos="fade-up">
-                <div class="srv-eyebrow"><i class="fas fa-layer-group"></i> What We Offer</div>
-                <h1 class="srv-hero-title">Complete Digital Solutions for<br><span>Modern Businesses</span></h1>
-                <p class="srv-hero-sub">Discover end-to-end digital services from Graphicafix, including branding, web development, custom software solutions, digital marketing, and AI automation.</p>
-                <div class="srv-hero-actions">
-                    <a href="#projectRequestModal" data-bs-toggle="modal" data-bs-target="#projectRequestModal" onclick="setModalService('General Project Inquiry', '', '')" class="srv-hero-btn-primary">
-                        <span>Start a Project</span> <i class="fas fa-arrow-right"></i>
-                    </a>
-                    <a href="<?= BASE_URL ?>portfolio" class="srv-hero-btn-secondary">
-                        <span>View Our Portfolio</span>
-                    </a>
-                </div>
+<!-- ════════ HERO SECTION (Unified Clean Editorial Header) ════════ -->
+<section class="gfx-page-hero gfx-page-hero--centered">
+    <div class="container gfx-page-hero__inner">
+        <div data-aos="fade-up">
+            <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> What We Offer</div>
+            <h1 class="gfx-page-hero__title">Complete Digital Solutions &amp;<br><span>Transparent Packages</span></h1>
+            <p class="gfx-page-hero__sub">Explore our ready-to-order service packages and full-stack digital disciplines — from branding and websites to custom software, marketing, and AI automation.</p>
+            <div class="gfx-page-hero__actions">
+                <a href="#projectRequestModal" data-bs-toggle="modal" data-bs-target="#projectRequestModal" onclick="setModalService('General Project Inquiry', '', '')" class="gfx-btn gfx-btn--primary">
+                    <span>Start a Project</span> <i class="fas fa-arrow-right"></i>
+                </a>
+                <?php if (!empty($data)): ?>
+                <a href="#packages" class="gfx-btn gfx-btn--outline srv-smooth">
+                    <i class="fas fa-tags"></i> <span>Explore Packages</span>
+                </a>
+                <?php endif; ?>
+                <a href="<?= BASE_URL ?>portfolio" class="gfx-btn gfx-btn--outline">
+                    <span>View Portfolio</span>
+                </a>
             </div>
         </div>
     </div>
@@ -625,14 +550,12 @@ $core_pillars = [
         for ($r = 0; $r < 4; $r++):
             foreach ($discounts as $d):
                 $disc_pct = isset($d['discount_percent']) ? floatval($d['discount_percent']) : 0;
-                $disc_title = 'Special Offer';
-                if (!empty($d['title'])) $disc_title = $d['title'];
-                elseif (!empty($d['name'])) $disc_title = $d['name'];
+                $disc_title = !empty($d['title']) ? $d['title'] : (!empty($d['name']) ? $d['name'] : 'Special Offer');
         ?>
         <div class="discount-chip">
-            <span class="chip-pct"><?php echo $disc_pct; ?>% OFF</span>
-            <?php echo htmlspecialchars($disc_title); ?>
-            <?php if (!empty($d['code'])): ?>&mdash; Code: <strong><?php echo htmlspecialchars($d['code']); ?></strong><?php endif; ?>
+            <span class="chip-pct"><?= $disc_pct ?>% OFF</span>
+            <?= htmlspecialchars($disc_title) ?>
+            <?php if (!empty($d['code'])): ?>&mdash; Code: <strong><?= htmlspecialchars($d['code']) ?></strong><?php endif; ?>
         </div>
         <?php endforeach; endfor; ?>
     </div>
@@ -640,92 +563,316 @@ $core_pillars = [
 <?php endif; ?>
 
 <!-- ════════ STARTUP & BRAND LAUNCH PACKAGE BANNER ════════ -->
-<section style="background:#f7f9f5; padding:42px 0 0;">
+<section style="background: var(--gfx-surface-alt); padding: 40px 0 0;">
     <div class="container">
-        <div class="cta-banner" style="padding:32px 38px;" data-aos="fade-up">
-            <div class="row align-items-center g-3">
-                <div class="col-lg-8" style="position:relative; z-index:1;">
-                    <div class="srv-eyebrow" style="margin-bottom:12px;">
-                        <i class="fas fa-gift"></i> New Package &bull; Valid Dec 01 – Dec 20
+        <div class="gfx-cta-banner" style="padding: 32px 38px;" data-aos="fade-up">
+            <div class="row align-items-center g-3 gfx-cta-banner__inner">
+                <div class="col-lg-8">
+                    <div class="gfx-eyebrow gfx-eyebrow--dark" style="margin-bottom: 12px;">
+                        <i class="fas fa-gift"></i> Featured Bundle &bull; Startup Launch
                     </div>
-                    <h3 class="cta-title" style="font-size:clamp(1.35rem, 2.4vw, 1.85rem); margin-bottom:6px;">
-                        Startup &amp; Brand Launch Package &mdash; <span style="color:var(--accent);">Grow Faster With Us</span>
-                    </h3>
-                    <p class="cta-subtitle" style="font-size:0.9rem;">
+                    <h2 class="gfx-cta-banner__title" style="font-size: clamp(1.35rem, 2.4vw, 1.85rem);">
+                        Startup &amp; Brand Launch Package &mdash; <span>Grow Faster With Us</span>
+                    </h2>
+                    <p class="gfx-cta-banner__sub" style="font-size: .9rem;">
                         All-in-one bundle: Branding / Rebranding, General Business Website, Social Media Launch Kit &amp; SEO + 30-Day Support.
                     </p>
                 </div>
-                <div class="col-lg-4">
-                    <div class="price-section">
-                        <a href="<?= BASE_URL ?>onboard" class="srv-hero-btn-primary">
-                            <span>View Package &amp; Onboard</span> <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
+                <div class="col-lg-4 text-lg-end">
+                    <a href="<?= BASE_URL ?>onboard" class="gfx-btn gfx-btn--accent">
+                        <span>View Package &amp; Onboard</span> <i class="fas fa-arrow-right"></i>
+                    </a>
                 </div>
             </div>
         </div>
     </div>
 </section>
 
-<!-- ════════ OVERVIEW & PILLAR NAVIGATION ════════ -->
-<section class="srv-overview">
+<!-- ════════ RECOVERED SERVICE PACKAGES OVERVIEW & FILTER ════════ -->
+<?php if (!empty($data)): ?>
+<section class="gfx-section gfx-section--alt" id="packages" style="border-top: none;">
     <div class="container">
-        <div class="row mb-4">
+        <div class="row mb-4 align-items-end">
             <div class="col-lg-6">
-                <span class="srv-eyebrow-sm">Core Capabilities</span>
-                <h2 class="srv-section-h">Integrated Services for<br>Sustainable Growth</h2>
+                <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Ready-To-Order Packages</div>
+                <h2 class="gfx-section-title">Everything Your <span class="gfx-highlight">Brand Needs</span></h2>
             </div>
-            <div class="col-lg-6 d-flex align-items-end">
-                <p style="color:#64748b;font-size:.9rem;font-weight:300;line-height:1.7;margin-bottom:0;">
-                    From bold visual identities to high-converting software and automation pipelines, explore our core capabilities below and jump directly to any discipline.
+            <div class="col-lg-6">
+                <p class="gfx-section-sub">
+                    Filter by service below and jump straight to transparent pricing packages tailored to your project scope.
                 </p>
             </div>
         </div>
 
-        <!-- Pillar Jump Navigation -->
-        <div class="srv-filter-bar">
-            <?php foreach ($core_pillars as $p_id => $pillar): ?>
-            <a href="#<?= $p_id ?>" class="srv-filter-btn">
-                <i class="fas <?= $pillar['icon'] ?>"></i>
-                <span><?= htmlspecialchars($pillar['title']) ?></span>
-            </a>
-            <?php endforeach; ?>
+        <div class="gfx-filter-bar">
+            <div class="gfx-filter-pills">
+                <button type="button" class="gfx-pill-btn srv-pkg-filter active" data-filter="all">All Services</button>
+                <?php foreach ($data as $sid => $s): ?>
+                <button type="button" class="gfx-pill-btn srv-pkg-filter" data-filter="srv-<?= $sid ?>"><?= htmlspecialchars($s['title']) ?></button>
+                <?php endforeach; ?>
+            </div>
+            <div class="srv-show-row">
+                <span class="srv-show-label">Show:</span>
+                <div class="srv-show-btns">
+                    <button type="button" class="srv-show-btn active" data-show="4">4</button>
+                    <button type="button" class="srv-show-btn" data-show="8">8</button>
+                    <button type="button" class="srv-show-btn" data-show="12">12</button>
+                    <button type="button" class="srv-show-btn" data-show="all">All</button>
+                </div>
+            </div>
         </div>
 
-        <!-- Overview Cards Grid -->
+        <div class="row g-4" id="overviewGrid">
+            <?php $oi = 0; foreach ($data as $sid => $service):
+                $icon      = !empty($service['icon']) ? $service['icon'] : $fallback_icons[$oi % count($fallback_icons)];
+                $desc      = !empty($service['desc']) ? $service['desc'] : ($fallback_descs[$service['title']] ?? 'Professional service tailored to your business needs.');
+                $pkg_count = count($service['packages']);
+            ?>
+            <div class="col-lg-3 col-md-6 srv-ov-col" data-aos="fade-up" data-service="srv-<?= $sid ?>" data-index="<?= $oi ?>">
+                <div class="gfx-card gfx-card--interactive d-flex flex-column">
+                    <div class="gfx-icon-box"><i class="fas <?= htmlspecialchars($icon) ?>"></i></div>
+                    <div class="ov-title"><?= htmlspecialchars($service['title']) ?></div>
+                    <div class="ov-desc"><?= htmlspecialchars($desc) ?></div>
+                    <a href="#service-<?= $sid ?>" class="ov-link srv-smooth">Explore Packages <i class="fas fa-arrow-right"></i></a>
+                    <div class="ov-pkg-count"><?= $pkg_count ?> package<?= $pkg_count !== 1 ? 's' : '' ?> available</div>
+                </div>
+            </div>
+            <?php $oi++; endforeach; ?>
+        </div>
+    </div>
+</section>
+<?php endif; ?>
+
+<!-- ════════ ACTIVE DISCOUNT CARDS ════════ -->
+<?php if (!empty($discounts)): ?>
+<section class="gfx-section" data-aos="fade-up">
+    <div class="container">
+        <div class="row mb-4 align-items-end">
+            <div class="col-lg-5">
+                <div class="gfx-eyebrow gfx-eyebrow--soft"><i class="fas fa-bookmark"></i> Limited Time Offers</div>
+                <h2 class="gfx-section-title">Save More on <span class="gfx-highlight">Every Service</span></h2>
+            </div>
+            <div class="col-lg-7">
+                <p class="gfx-section-sub">
+                    Copy any active code below and paste it into the <strong>Discount Code</strong> field when submitting your project request.
+                </p>
+            </div>
+        </div>
         <div class="row g-4">
-            <?php foreach ($core_pillars as $p_id => $pillar): ?>
+            <?php foreach ($discounts as $d):
+                $disc_pct   = isset($d['discount_percent']) ? floatval($d['discount_percent']) : 0;
+                $disc_title = !empty($d['title']) ? $d['title'] : (!empty($d['name']) ? $d['name'] : 'Special Offer');
+                $disc_desc  = !empty($d['description']) ? $d['description'] : 'Apply this discount to any eligible service package.';
+            ?>
             <div class="col-lg-4 col-md-6" data-aos="fade-up">
-                <div class="overview-card">
-                    <div class="ov-icon"><i class="fas <?= $pillar['icon'] ?>"></i></div>
-                    <div class="ov-title"><?= htmlspecialchars($pillar['title']) ?></div>
-                    <div class="ov-desc"><?= htmlspecialchars($pillar['desc']) ?></div>
-                    <a href="#<?= $p_id ?>" class="ov-btn">Explore Discipline &amp; Process <i class="fas fa-arrow-right"></i></a>
+                <div class="disc-card">
+                    <div class="disc-pct"><?= $disc_pct ?>%</div>
+                    <div class="disc-off">OFF Your Project</div>
+                    <div class="disc-title"><?= htmlspecialchars($disc_title) ?></div>
+                    <div class="disc-desc"><?= htmlspecialchars($disc_desc) ?></div>
+                    <?php if (!empty($d['code'])): ?>
+                    <div class="disc-code-wrap">
+                        <div class="disc-code-label">Your Discount Code</div>
+                        <div class="disc-code-row">
+                            <span class="disc-code-val"><?= htmlspecialchars($d['code']) ?></span>
+                            <button type="button" class="disc-copy-btn" onclick="copyCode('<?= htmlspecialchars(addslashes($d['code'])) ?>', this)">
+                                <i class="fas fa-copy"></i> Copy
+                            </button>
+                        </div>
+                    </div>
+                    <div class="disc-use-hint">
+                        <i class="fas fa-info-circle"></i>
+                        Paste this code in the <em>Discount Code</em> field when submitting your request.
+                    </div>
+                    <?php endif; ?>
+                    <?php if (!empty($d['expires_date']) && $d['expires_date'] !== '0000-00-00' && $d['expires_date'] !== '0000-00-00 00:00:00'): ?>
+                    <div class="disc-expiry"><i class="far fa-clock me-1"></i> Expires <?= date('M d, Y', strtotime($d['expires_date'])) ?></div>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php endforeach; ?>
         </div>
     </div>
 </section>
+<?php endif; ?>
 
-<!-- ════════ 7 CORE SERVICE SECTIONS (H2 & KEYWORDS) ════════ -->
+<!-- ════════ RECOVERED PACKAGE CARDS BY SERVICE (DATABASE-DRIVEN) ════════ -->
+<?php if (!empty($data)): ?>
+<?php $idx = 0; foreach ($data as $sid => $service):
+    $idx++;
+    $icon     = !empty($service['icon']) ? $service['icon'] : $fallback_icons[($idx - 1) % count($fallback_icons)];
+    $desc     = !empty($service['desc']) ? $service['desc'] : ($fallback_descs[$service['title']] ?? '');
+    $pkg_list = array_values($service['packages']);
+?>
+<section class="pkg-section" data-aos="fade-up" id="service-<?= $sid ?>">
+    <div class="container">
+        <div class="row mb-4 align-items-end g-3">
+            <div class="col-lg-7">
+                <div class="d-flex align-items-center gap-3 mb-2">
+                    <div class="gfx-icon-box"><i class="fas <?= htmlspecialchars($icon) ?>"></i></div>
+                    <span class="pkg-section-num mb-0">Package <?= str_pad($idx, 2, '0', STR_PAD_LEFT) ?></span>
+                </div>
+                <h2 class="pkg-section-title"><?= htmlspecialchars($service['title']) ?></h2>
+                <?php if ($desc): ?><p class="pkg-section-desc"><?= htmlspecialchars($desc) ?></p><?php endif; ?>
+            </div>
+            <div class="col-lg-5 text-lg-end">
+                <a href="#projectRequestModal"
+                   data-bs-toggle="modal" data-bs-target="#projectRequestModal"
+                   data-service="<?= htmlspecialchars($service['title']) ?>"
+                   onclick="setModalService('<?= addslashes($service['title']) ?>', 'Custom Scope', '')"
+                   class="gfx-btn gfx-btn--outline gfx-btn--sm">
+                    <i class="fas fa-paper-plane"></i> <span>Need a custom scope?</span>
+                </a>
+            </div>
+        </div>
+
+        <?php if (!empty($pkg_list)): ?>
+        <!-- Desktop Grid -->
+        <div class="row align-items-stretch justify-content-center g-4 pkg-desktop-row">
+            <?php foreach ($pkg_list as $pkg):
+                $is_feat = !empty($pkg['is_featured']);
+            ?>
+            <div class="col-lg-4 col-md-6" data-aos="fade-up">
+                <div class="gfx-pkg-card <?= $is_feat ? 'featured' : '' ?>">
+                    <?php if ($is_feat): ?>
+                    <div class="gfx-pkg-badge"><i class="fas fa-star me-1"></i> Most Popular</div>
+                    <?php endif; ?>
+                    <div class="gfx-pkg-name"><?= htmlspecialchars($pkg['name']) ?></div>
+                    <?php if (!empty($pkg['price']) && $pkg['price'] > 0): ?>
+                    <div class="gfx-pkg-price">
+                        $<?= number_format($pkg['price']) ?><span> / project</span>
+                    </div>
+                    <?php else: ?>
+                    <div class="gfx-pkg-price">
+                        Custom<span> / quote</span>
+                    </div>
+                    <?php endif; ?>
+                    <div class="gfx-pkg-divider"></div>
+                    <ul class="gfx-pkg-features">
+                        <?php foreach ($pkg['features'] as $ft): ?>
+                        <li><i class="fas fa-check"></i><span><?= htmlspecialchars($ft) ?></span></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <div class="mt-auto">
+                        <a href="#projectRequestModal"
+                           data-bs-toggle="modal" data-bs-target="#projectRequestModal"
+                           class="gfx-btn gfx-btn--block <?= $is_feat ? 'gfx-btn--accent' : 'gfx-btn--outline' ?>"
+                           onclick="setModalService('<?= addslashes($service['title']) ?>', '<?= addslashes($pkg['name']) ?>', '<?= !empty($pkg['price']) && $pkg['price'] > 0 ? '$' . number_format($pkg['price']) : '' ?>')">
+                            <span>Get Started</span> <i class="fas fa-arrow-right"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+
+        <!-- Mobile Tab Switcher -->
+        <div class="pkg-mobile-wrap">
+            <div class="pkg-tab-ribbon" role="tablist">
+                <?php foreach ($pkg_list as $pi => $pkg):
+                    $is_feat = !empty($pkg['is_featured']);
+                ?>
+                <button type="button"
+                        class="pkg-tab-btn <?= $is_feat ? 'is-featured' : '' ?> <?= $pi === 0 ? 'active' : '' ?>"
+                        onclick="switchPkg('<?= $sid ?>', <?= $pi ?>)">
+                    <?= htmlspecialchars($pkg['name']) ?>
+                </button>
+                <?php endforeach; ?>
+            </div>
+            <?php foreach ($pkg_list as $pi => $pkg):
+                $is_feat = !empty($pkg['is_featured']);
+            ?>
+            <div class="pkg-mobile-item <?= $pi === 0 ? 'active' : '' ?>" id="pkgitem-<?= $sid ?>-<?= $pi ?>">
+                <div class="gfx-pkg-card <?= $is_feat ? 'featured' : '' ?>">
+                    <?php if ($is_feat): ?>
+                    <div class="gfx-pkg-badge"><i class="fas fa-star me-1"></i> Most Popular</div>
+                    <?php endif; ?>
+                    <div class="gfx-pkg-name"><?= htmlspecialchars($pkg['name']) ?></div>
+                    <?php if (!empty($pkg['price']) && $pkg['price'] > 0): ?>
+                    <div class="gfx-pkg-price">$<?= number_format($pkg['price']) ?><span> / project</span></div>
+                    <?php else: ?>
+                    <div class="gfx-pkg-price">Custom<span> / quote</span></div>
+                    <?php endif; ?>
+                    <div class="gfx-pkg-divider"></div>
+                    <ul class="gfx-pkg-features">
+                        <?php foreach ($pkg['features'] as $ft): ?>
+                        <li><i class="fas fa-check"></i><span><?= htmlspecialchars($ft) ?></span></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <div class="mt-auto">
+                        <a href="#projectRequestModal"
+                           data-bs-toggle="modal" data-bs-target="#projectRequestModal"
+                           class="gfx-btn gfx-btn--block <?= $is_feat ? 'gfx-btn--accent' : 'gfx-btn--outline' ?>"
+                           onclick="setModalService('<?= addslashes($service['title']) ?>', '<?= addslashes($pkg['name']) ?>', '<?= !empty($pkg['price']) && $pkg['price'] > 0 ? '$' . number_format($pkg['price']) : '' ?>')">
+                            <span>Get Started</span> <i class="fas fa-arrow-right"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+        <?php else: ?>
+        <div class="gfx-card text-center py-5">
+            <p class="gfx-section-sub mb-3">Custom scopes and enterprise retainers are available on request for <?= htmlspecialchars($service['title']) ?>.</p>
+            <a href="#projectRequestModal" data-bs-toggle="modal" data-bs-target="#projectRequestModal"
+               class="gfx-btn gfx-btn--primary"
+               onclick="setModalService('<?= addslashes($service['title']) ?>', 'Custom Scope', '')">
+                <span>Request Custom Quote</span> <i class="fas fa-arrow-right"></i>
+            </a>
+        </div>
+        <?php endif; ?>
+    </div>
+</section>
+<?php endforeach; ?>
+<?php endif; ?>
+
+<!-- ════════ CORE DISCIPLINES JUMP BAR & OVERVIEW ════════ -->
+<section class="gfx-section gfx-section--alt" id="disciplines">
+    <div class="container">
+        <div class="row mb-4 align-items-end">
+            <div class="col-lg-6">
+                <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Core Disciplines</div>
+                <h2 class="gfx-section-title">7 Integrated <span class="gfx-highlight">Capabilities</span></h2>
+            </div>
+            <div class="col-lg-6">
+                <p class="gfx-section-sub">
+                    Explore our full methodology, deliverables, and step-by-step execution across all seven core digital disciplines.
+                </p>
+            </div>
+        </div>
+
+        <div class="gfx-filter-bar" style="margin-bottom: 0; padding-bottom: 0; border-bottom: none;">
+            <div class="gfx-filter-pills">
+                <?php foreach ($core_pillars as $p_id => $pillar): ?>
+                <a href="#<?= $p_id ?>" class="gfx-pill-btn srv-smooth">
+                    <i class="fas <?= $pillar['icon'] ?>"></i>
+                    <span><?= htmlspecialchars($pillar['title']) ?></span>
+                </a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ════════ 7 CORE SERVICE PILLAR DEEP-DIVES ════════ -->
+<div>
 <?php foreach ($core_pillars as $p_id => $pillar): ?>
 <section class="pillar-section" id="<?= $p_id ?>" data-aos="fade-up">
     <div class="container">
-        <!-- Pillar Header -->
         <div class="pillar-header">
-            <span class="pillar-num"><?= $pillar['num'] ?></span>
-            <div class="pillar-icon-box"><i class="fas <?= $pillar['icon'] ?>"></i></div>
+            <div class="d-flex align-items-center gap-3 mb-3">
+                <div class="gfx-icon-box"><i class="fas <?= $pillar['icon'] ?>"></i></div>
+                <span class="pkg-section-num mb-0">Discipline <?= $pillar['num'] ?></span>
+            </div>
             <span class="pillar-tagline"><?= htmlspecialchars($pillar['tagline']) ?></span>
             <h2 class="pillar-h2"><?= htmlspecialchars($pillar['title']) ?></h2>
             <p class="pillar-desc"><?= htmlspecialchars($pillar['desc']) ?></p>
             <div class="pillar-keywords">
-                <i class="fas fa-search" style="color: var(--primary);"></i>
+                <i class="fas fa-search" style="color: var(--gfx-primary);"></i>
                 <strong>Target Expertise:</strong> <?= htmlspecialchars($pillar['keywords']) ?>
             </div>
         </div>
 
-        <!-- Key Benefits Grid -->
         <div class="benefits-grid">
             <?php foreach ($pillar['benefits'] as $b_title => $b_desc): ?>
             <div class="benefit-card">
@@ -735,7 +882,6 @@ $core_pillars = [
             <?php endforeach; ?>
         </div>
 
-        <!-- Delivery Process Timeline -->
         <div class="process-box">
             <div class="process-box-title">
                 <i class="fas fa-stream"></i>
@@ -751,99 +897,51 @@ $core_pillars = [
             </div>
         </div>
 
-        <!-- If this pillar matches existing DB packages, render interactive cards -->
-        <?php 
-        $has_matched_packages = false;
-        foreach ($pillar['db_match_ids'] as $matched_sid) {
-            if (isset($data[$matched_sid]) && !empty($data[$matched_sid]['packages'])) {
-                $has_matched_packages = true;
-                break;
-            }
-        }
-        if ($has_matched_packages):
-        ?>
-        <div class="mb-4">
-            <h4 style="font-size: 1.15rem; font-weight: 700; color: var(--primary); margin-bottom: 16px;">
-                <i class="fas fa-tags" style="color: var(--primary);"></i> Ready-to-Order <?= htmlspecialchars($pillar['title']) ?> Packages
-            </h4>
-            <div class="row g-4">
-                <?php 
-                foreach ($pillar['db_match_ids'] as $matched_sid):
-                    if (!isset($data[$matched_sid])) continue;
-                    $srv_item = $data[$matched_sid];
-                    foreach ($srv_item['packages'] as $pkg):
-                        $is_feat = !empty($pkg['is_featured']);
-                ?>
-                <div class="col-lg-4 col-md-6">
-                    <div class="pkg-card <?= $is_feat ? 'featured' : '' ?>">
-                        <?php if ($is_feat): ?><div class="pkg-featured-badge"><i class="fas fa-star" style="color: var(--primary);"></i> Most Popular</div><?php endif; ?>
-                        <div class="pkg-name"><?= htmlspecialchars($srv_item['title']) ?> — <?= htmlspecialchars($pkg['name']) ?></div>
-                        <?php if (!empty($pkg['price']) && $pkg['price'] > 0): ?>
-                        <div class="pkg-price">$<?= number_format($pkg['price']) ?><span> / package</span></div>
-                        <?php endif; ?>
-                        <div class="pkg-divider"></div>
-                        <ul class="pkg-features">
-                            <?php foreach ($pkg['features'] as $ft): ?>
-                            <li><i class="fas fa-check"></i><span><?= htmlspecialchars($ft) ?></span></li>
-                            <?php endforeach; ?>
-                        </ul>
-                        <div class="mt-auto">
-                            <a href="#projectRequestModal"
-                               data-bs-toggle="modal" data-bs-target="#projectRequestModal"
-                               class="pkg-btn"
-                               onclick="setModalService('<?= addslashes($pillar['title']) ?>', '<?= addslashes($pkg['name']) ?>', '<?= !empty($pkg['price']) ? '$'.number_format($pkg['price']) : '' ?>')">
-                                Select Package →
-                            </a>
-                        </div>
-                    </div>
-                </div>
-                <?php endforeach; endforeach; ?>
-            </div>
-        </div>
-        <?php endif; ?>
-
-        <!-- Pillar Action Bar -->
         <div class="pillar-action-bar">
-            <div>
+            <div class="d-flex flex-wrap gap-3">
                 <a href="#projectRequestModal"
                    data-bs-toggle="modal" data-bs-target="#projectRequestModal"
-                   class="pillar-cta-btn"
+                   class="gfx-btn gfx-btn--primary"
                    onclick="setModalService('<?= addslashes($pillar['title']) ?>', 'Custom Scope', '')">
                     <span>Enquire About <?= htmlspecialchars($pillar['title']) ?></span>
                     <i class="fas fa-arrow-right"></i>
                 </a>
+                <?php if (!empty($data)): ?>
+                <a href="#packages" class="gfx-btn gfx-btn--outline srv-smooth">
+                    <i class="fas fa-tags"></i> <span>View Packages</span>
+                </a>
+                <?php endif; ?>
             </div>
             <div>
-                <a href="<?= BASE_URL ?>contact" class="pillar-custom-link">
-                    <i class="fas fa-comments"></i> Need a custom enterprise consultation? Contact us
+                <a href="<?= BASE_URL ?>contact" class="ov-link">
+                    <i class="fas fa-comments"></i> Need an enterprise consultation? Contact us
                 </a>
             </div>
         </div>
     </div>
 </section>
 <?php endforeach; ?>
+</div>
 
 <!-- ════════ BOTTOM CTA BANNER ════════ -->
 <div class="container my-5">
-    <div class="row">
-        <div class="col-12">
-            <div class="cta-banner" data-aos="zoom-in">
-                <div class="row align-items-center">
-                    <div class="col-lg-8">
-                        <h2 class="cta-title">Ready to fix, enhance, and scale your digital presence?</h2>
-                        <p class="cta-subtitle">Graphicafix brings branding, custom software, digital marketing, and AI automation together under one agile roof.</p>
-                    </div>
-                    <div class="col-lg-4">
-                        <div class="price-section">
-                            <a href="#projectRequestModal"
-                               data-bs-toggle="modal"
-                               data-bs-target="#projectRequestModal"
-                               class="srv-hero-btn-primary"
-                               onclick="setModalService('General Project Inquiry', '', '')">
-                                <span>Start Your Project</span> <i class="fas fa-arrow-right"></i>
-                            </a>
-                        </div>
-                    </div>
+    <div class="gfx-cta-banner" data-aos="zoom-in">
+        <div class="row align-items-center gfx-cta-banner__inner">
+            <div class="col-lg-8">
+                <h2 class="gfx-cta-banner__title">Ready to fix, enhance, and scale your <span>digital presence?</span></h2>
+                <p class="gfx-cta-banner__sub">Graphicafix brings branding, websites, custom software, digital marketing, and AI automation together under one agile roof.</p>
+            </div>
+            <div class="col-lg-4">
+                <div class="cta-price-block">
+                    <div class="cta-price-label">Packages Starting From</div>
+                    <div class="cta-price-amount">$250</div>
+                    <a href="#projectRequestModal"
+                       data-bs-toggle="modal"
+                       data-bs-target="#projectRequestModal"
+                       class="gfx-btn gfx-btn--accent"
+                       onclick="setModalService('General Project Inquiry', '', '')">
+                        <span>Start Your Project</span> <i class="fas fa-arrow-right"></i>
+                    </a>
                 </div>
             </div>
         </div>
@@ -874,7 +972,7 @@ function setModalService(service, pkg, price) {
     const subtitle = document.querySelector('#projectRequestModal .modal-subtitle');
     if (subtitle) {
         if (pkg) {
-            subtitle.textContent = `${service} — ${pkg}${price ? ' ('+price+')' : ''}`;
+            subtitle.textContent = `${service} — ${pkg}${price ? ' (' + price + ')' : ''}`;
         } else if (service) {
             subtitle.textContent = `${service}`;
         } else {
@@ -883,8 +981,18 @@ function setModalService(service, pkg, price) {
     }
 }
 
-// ── Smooth scroll for anchor jump links ───────────────────────────────────────
-document.querySelectorAll('.srv-filter-btn, .ov-btn').forEach(a => {
+// ── Mobile package tab switcher ───────────────────────────────────────────────
+function switchPkg(sid, idx) {
+    document.querySelectorAll('[id^="pkgitem-' + sid + '-"]').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('#service-' + sid + ' .pkg-tab-btn').forEach(el => el.classList.remove('active'));
+    const item = document.getElementById('pkgitem-' + sid + '-' + idx);
+    const tabs = document.querySelectorAll('#service-' + sid + ' .pkg-tab-btn');
+    if (item) item.classList.add('active');
+    if (tabs[idx]) tabs[idx].classList.add('active');
+}
+
+// ── Smooth scroll for anchor links ────────────────────────────────────────────
+document.querySelectorAll('.srv-smooth').forEach(a => {
     a.addEventListener('click', e => {
         const href = a.getAttribute('href');
         if (!href || !href.startsWith('#') || href === '#projectRequestModal') return;
@@ -895,6 +1003,52 @@ document.querySelectorAll('.srv-filter-btn, .ov-btn').forEach(a => {
         }
     });
 });
+
+// ── Filter + show limit for Packages Overview Grid ────────────────────────────
+const ovCols = document.querySelectorAll('.srv-ov-col');
+let currentFilter = 'all';
+let currentShow   = 4;
+
+function applyGrid() {
+    if (!ovCols.length) return;
+    let visible = 0;
+    ovCols.forEach(col => {
+        const match = currentFilter === 'all' || col.dataset.service === currentFilter;
+        const fits  = currentShow === 'all' || visible < currentShow;
+        if (match && fits) { col.style.display = ''; visible++; }
+        else               { col.style.display = 'none'; }
+    });
+}
+
+document.querySelectorAll('.srv-pkg-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.srv-pkg-filter').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        applyGrid();
+    });
+});
+
+document.querySelectorAll('.srv-show-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.srv-show-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentShow = btn.dataset.show === 'all' ? 'all' : parseInt(btn.dataset.show, 10);
+        applyGrid();
+    });
+});
+
+applyGrid();
+
+// ── Copy discount code ────────────────────────────────────────────────────────
+function copyCode(code, el) {
+    navigator.clipboard.writeText(code).then(() => {
+        const orig = el.innerHTML;
+        el.innerHTML = '<i class="fas fa-check"></i> Copied!';
+        el.style.background = 'rgba(182, 247, 99, 0.38)';
+        setTimeout(() => { el.innerHTML = orig; el.style.background = ''; }, 2200);
+    });
+}
 </script>
 
 <?php include __DIR__ . '/../templates/footer.php'; ?>

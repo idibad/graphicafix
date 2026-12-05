@@ -1,0 +1,959 @@
+/* ============================================================================
+   GRAPHICAFIX UNIVERSAL PUBLIC DESIGN SYSTEM (v2.0)
+   Canonical tokens, typography, defined reusable elements (.gfx-*),
+   and performance-optimized translucent/glass primitives.
+   ============================================================================ */
+
+:root {
+    /* ── Brand Palette ── */
+    --gfx-primary: #024442;
+    --gfx-primary-hover: #035a57;
+    --gfx-primary-dark: #012e2c;
+    --gfx-primary-soft: #eef6f5;
+    --gfx-primary-rgb: 2, 68, 66;
+
+    --gfx-accent: #B6F763;
+    --gfx-accent-hover: #c5fb7d;
+    --gfx-accent-soft: rgba(182, 247, 99, 0.2);
+    --gfx-accent-rgb: 182, 247, 99;
+
+    /* Sync legacy CSS variables used across older sheets */
+    --primary: #024442;
+    --primary-dark: #012e2c;
+    --accent: #B6F763;
+    --accent-lime: #B6F763;
+    --bg-light: #f7f9f7;
+
+    /* ── Neutrals & Surfaces ── */
+    --gfx-surface: #ffffff;
+    --gfx-surface-alt: #f7f9f7;
+    --gfx-surface-muted: #f1f5f3;
+    --gfx-ink: #0f172a;
+    --gfx-ink-secondary: #334155;
+    --gfx-muted: #64748b;
+    --gfx-muted-light: #94a3b8;
+    --gfx-border: rgba(2, 68, 66, 0.1);
+    --gfx-border-subtle: #e7eeec;
+    --gfx-border-strong: rgba(2, 68, 66, 0.24);
+
+    /* ── Semantic Status ── */
+    --gfx-success: #10b981;
+    --gfx-success-bg: #ecfdf5;
+    --gfx-danger: #dc2626;
+    --gfx-danger-bg: #fef2f2;
+    --gfx-warning: #d97706;
+
+    /* ── Typography ── */
+    --gfx-font-sans: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --gfx-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* ── Radii ── */
+    --gfx-radius-xs: 8px;
+    --gfx-radius-sm: 12px;
+    --gfx-radius-md: 16px;
+    --gfx-radius-lg: 20px;
+    --gfx-radius-xl: 24px;
+    --gfx-radius-pill: 999px;
+
+    /* ── Elevation ── */
+    --gfx-shadow-xs: 0 2px 8px rgba(2, 68, 66, 0.04);
+    --gfx-shadow-sm: 0 6px 20px rgba(2, 68, 66, 0.06);
+    --gfx-shadow-md: 0 14px 36px rgba(2, 68, 66, 0.1);
+    --gfx-shadow-lg: 0 22px 50px rgba(2, 68, 66, 0.16);
+    --gfx-shadow-accent: 0 8px 24px rgba(182, 247, 99, 0.32);
+
+    /* ── Optimized Translucent / Glass Tokens ── */
+    --gfx-glass-light: rgba(255, 255, 255, 0.88);
+    --gfx-glass-light-scrolled: rgba(255, 255, 255, 0.96);
+    --gfx-glass-light-border: rgba(2, 68, 66, 0.12);
+    --gfx-glass-dark: rgba(2, 68, 66, 0.78);
+    --gfx-glass-dark-border: rgba(255, 255, 255, 0.14);
+    --gfx-glass-backdrop: rgba(2, 34, 33, 0.52);
+    --gfx-blur-sm: blur(6px);
+    --gfx-blur-md: blur(12px) saturate(135%);
+
+    /* ── Layout & Motion ── */
+    --gfx-nav-height: 70px;
+    --gfx-section-py: 88px;
+    --gfx-section-py-sm: 56px;
+    --gfx-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Global Base Typography & Focus ── */
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+    font-family: var(--gfx-font-sans);
+    color: var(--gfx-ink-secondary);
+    background-color: var(--gfx-surface);
+    line-height: 1.65;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--gfx-font-sans);
+    color: var(--gfx-ink);
+    letter-spacing: -0.02em;
+}
+
+a:focus-visible,
+button:focus-visible {
+    outline: 2px solid var(--gfx-primary);
+    outline-offset: 2px;
+}
+
+/* ============================================================================
+   1. OPTIMIZED GLASS & TRANSLUCENT PRIMITIVES
+   ============================================================================ */
+.gfx-glass-bar {
+    background: var(--gfx-glass-light);
+    backdrop-filter: var(--gfx-blur-md);
+    -webkit-backdrop-filter: var(--gfx-blur-md);
+    border-bottom: 1px solid var(--gfx-glass-light-border);
+    contain: layout style;
+}
+
+.gfx-glass-backdrop {
+    background: var(--gfx-glass-backdrop);
+    backdrop-filter: var(--gfx-blur-sm);
+    -webkit-backdrop-filter: var(--gfx-blur-sm);
+}
+
+.gfx-glass-chip {
+    background: rgba(2, 68, 66, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #ffffff;
+}
+
+/* On dark/solid surfaces, prefer crisp translucent tint + specular border without costly blur */
+.gfx-glass-panel-dark {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.03) 100%);
+    border: 1px solid var(--gfx-glass-dark-border);
+    border-radius: var(--gfx-radius-lg);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .gfx-glass-bar {
+        background: rgba(255, 255, 255, 0.97);
+    }
+    .gfx-glass-backdrop {
+        background: rgba(2, 34, 33, 0.72);
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .gfx-glass-bar,
+    .modern-navbar,
+    .filter-section,
+    .gb-toolbar {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: #ffffff !important;
+    }
+    .gfx-glass-backdrop,
+    .modal,
+    .promo-overlay,
+    .gfx-popup-overlay,
+    .job-modal-overlay,
+    .mobile-backdrop {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(2, 34, 33, 0.78) !important;
+    }
+}
+
+/* ============================================================================
+   2. UNIVERSAL PAGE HERO SYSTEM (.gfx-page-hero)
+   Unified clean light architectural editorial header matching the Homepage.
+   ============================================================================ */
+.gfx-page-hero {
+    position: relative;
+    padding: 132px 0 68px;
+    overflow: hidden;
+    background: var(--gfx-surface-alt);
+    color: var(--gfx-ink);
+    border-bottom: 1px solid var(--gfx-border-subtle);
+}
+
+/* Subtle architectural drafting grid + soft top lime ambient glow (zero blur cost) */
+.gfx-page-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+        radial-gradient(circle at 50% 8%, rgba(182, 247, 99, 0.17) 0%, rgba(2, 68, 66, 0.03) 45%, transparent 72%),
+        linear-gradient(to right, rgba(2, 68, 66, 0.026) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(2, 68, 66, 0.026) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.gfx-page-hero--dark {
+    background: var(--gfx-primary);
+    color: #ffffff;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.gfx-page-hero--dark::before {
+    background-image:
+        radial-gradient(circle at 82% 24%, rgba(182, 247, 99, 0.14) 0%, transparent 48%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.gfx-page-hero--centered {
+    text-align: center;
+}
+
+.gfx-page-hero--compact {
+    padding: 124px 0 56px;
+}
+
+.gfx-page-hero__inner {
+    position: relative;
+    z-index: 1;
+}
+
+.gfx-page-hero__title {
+    font-size: clamp(2.15rem, 4.5vw, 3.55rem);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    color: #111111;
+    margin: 0 0 16px;
+}
+
+/* Signature Homepage electric-lime highlighter underline on inner hero accent words */
+.gfx-page-hero__title span {
+    position: relative;
+    display: inline-block;
+    color: var(--gfx-primary);
+    z-index: 1;
+}
+
+.gfx-page-hero__title span::after {
+    content: '';
+    position: absolute;
+    left: -3%;
+    bottom: 0.08em;
+    width: 106%;
+    height: 0.3em;
+    background: var(--gfx-accent);
+    border-radius: 4px;
+    z-index: -1;
+}
+
+.gfx-page-hero--dark .gfx-page-hero__title {
+    color: #ffffff;
+}
+
+.gfx-page-hero--dark .gfx-page-hero__title span {
+    color: var(--gfx-accent);
+}
+
+.gfx-page-hero--dark .gfx-page-hero__title span::after {
+    display: none;
+}
+
+.gfx-page-hero__sub {
+    font-size: clamp(0.98rem, 1.3vw, 1.12rem);
+    font-weight: 400;
+    color: var(--gfx-muted);
+    line-height: 1.7;
+    max-width: 650px;
+    margin: 0 0 26px;
+}
+
+.gfx-page-hero__sub:last-child {
+    margin-bottom: 0;
+}
+
+.gfx-page-hero--centered .gfx-page-hero__sub {
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.gfx-page-hero--dark .gfx-page-hero__sub {
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.gfx-page-hero__actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.gfx-page-hero--centered .gfx-page-hero__actions {
+    justify-content: center;
+}
+
+/* ============================================================================
+   3. EYEBROWS, PILL BADGES & SECTION HEADERS
+   ============================================================================ */
+.gfx-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-radius: var(--gfx-radius-pill);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    background: var(--gfx-surface);
+    color: var(--gfx-primary);
+    border: 1px solid var(--gfx-border);
+    box-shadow: var(--gfx-shadow-xs);
+}
+
+.gfx-eyebrow--dark {
+    background: rgba(182, 247, 99, 0.12);
+    border: 1px solid rgba(182, 247, 99, 0.3);
+    color: var(--gfx-accent);
+    box-shadow: none;
+}
+
+.gfx-eyebrow--soft {
+    background: rgba(182, 247, 99, 0.25);
+    border: 1px solid rgba(2, 68, 66, 0.12);
+    color: var(--gfx-primary);
+    box-shadow: none;
+}
+
+.gfx-eyebrow__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--gfx-accent);
+    box-shadow: 0 0 0 3px rgba(182, 247, 99, 0.28);
+    flex-shrink: 0;
+}
+
+.gfx-section {
+    padding: var(--gfx-section-py) 0;
+    background: var(--gfx-surface);
+    position: relative;
+}
+
+.gfx-section--alt {
+    background: var(--gfx-surface-alt);
+    border-top: 1px solid var(--gfx-border-subtle);
+    border-bottom: 1px solid var(--gfx-border-subtle);
+}
+
+.gfx-section--dark {
+    background: var(--gfx-primary);
+    color: #ffffff;
+}
+
+.gfx-section-head {
+    margin-bottom: 44px;
+}
+
+.gfx-section-head--center {
+    text-align: center;
+    max-width: 680px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.gfx-section-title {
+    font-size: clamp(1.75rem, 3.4vw, 2.65rem);
+    font-weight: 800;
+    color: var(--gfx-ink);
+    line-height: 1.16;
+    letter-spacing: -0.03em;
+    margin: 0 0 12px;
+}
+
+.gfx-section--dark .gfx-section-title {
+    color: #ffffff;
+}
+
+.gfx-section-sub {
+    font-size: clamp(0.94rem, 1.25vw, 1.04rem);
+    color: var(--gfx-muted);
+    line-height: 1.7;
+    margin: 0;
+}
+
+.gfx-section--dark .gfx-section-sub {
+    color: rgba(255, 255, 255, 0.78);
+}
+
+/* Signature Electric Lime Highlight Underline */
+.gfx-highlight {
+    position: relative;
+    display: inline-block;
+    color: var(--gfx-primary);
+    z-index: 1;
+}
+
+.gfx-highlight::after {
+    content: '';
+    position: absolute;
+    left: -3%;
+    bottom: 0.08em;
+    width: 106%;
+    height: 0.3em;
+    background: var(--gfx-accent);
+    border-radius: 4px;
+    z-index: -1;
+}
+
+/* ============================================================================
+   4. UNIFIED BUTTON SYSTEM (.gfx-btn)
+   ============================================================================ */
+.gfx-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 13px 28px;
+    border-radius: var(--gfx-radius-pill);
+    font-family: var(--gfx-font-sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none !important;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    white-space: nowrap;
+    transition: transform 0.22s var(--gfx-ease),
+                background-color 0.22s ease,
+                border-color 0.22s ease,
+                color 0.22s ease,
+                box-shadow 0.22s ease;
+}
+
+.gfx-btn i {
+    font-size: 0.84em;
+    transition: transform 0.22s var(--gfx-ease);
+}
+
+.gfx-btn:hover i.fa-arrow-right {
+    transform: translateX(3px);
+}
+
+.gfx-btn--primary {
+    background: var(--gfx-primary);
+    border-color: var(--gfx-primary);
+    color: #ffffff !important;
+    box-shadow: 0 6px 18px rgba(2, 68, 66, 0.18);
+}
+
+.gfx-btn--primary:hover {
+    background: var(--gfx-primary-hover);
+    border-color: var(--gfx-primary-hover);
+    color: #ffffff !important;
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px rgba(2, 68, 66, 0.26);
+}
+
+.gfx-btn--primary i {
+    color: var(--gfx-accent);
+}
+
+.gfx-btn--accent {
+    background: var(--gfx-accent);
+    border-color: var(--gfx-accent);
+    color: var(--gfx-primary) !important;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(182, 247, 99, 0.22);
+}
+
+.gfx-btn--accent:hover {
+    background: var(--gfx-accent-hover);
+    border-color: var(--gfx-accent-hover);
+    color: var(--gfx-primary) !important;
+    transform: translateY(-2px);
+    box-shadow: var(--gfx-shadow-accent);
+}
+
+.gfx-btn--outline {
+    background: var(--gfx-surface);
+    border-color: var(--gfx-border-strong);
+    color: var(--gfx-primary) !important;
+    box-shadow: var(--gfx-shadow-xs);
+}
+
+.gfx-btn--outline:hover {
+    background: var(--gfx-primary-soft);
+    border-color: var(--gfx-primary);
+    color: var(--gfx-primary) !important;
+    transform: translateY(-2px);
+}
+
+.gfx-btn--ghost-light {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #ffffff !important;
+}
+
+.gfx-btn--ghost-light:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: #ffffff;
+    color: #ffffff !important;
+    transform: translateY(-2px);
+}
+
+.gfx-btn--sm {
+    padding: 9px 20px;
+    font-size: 0.82rem;
+}
+
+.gfx-btn--lg {
+    padding: 15px 34px;
+    font-size: 0.96rem;
+}
+
+.gfx-btn--block {
+    width: 100%;
+}
+
+/* ============================================================================
+   5. DEFINED CARDS, ICON BOXES & FILTER PILLS
+   ============================================================================ */
+.gfx-card {
+    background: var(--gfx-surface);
+    border: 1px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-lg);
+    padding: 28px 26px;
+    height: 100%;
+    box-shadow: var(--gfx-shadow-xs);
+    transition: transform 0.28s var(--gfx-ease),
+                border-color 0.28s ease,
+                box-shadow 0.28s ease;
+}
+
+.gfx-card--interactive:hover {
+    transform: translateY(-5px);
+    border-color: var(--gfx-primary);
+    box-shadow: var(--gfx-shadow-md);
+}
+
+.gfx-card--dark {
+    background: var(--gfx-primary);
+    border-color: var(--gfx-primary);
+    color: #ffffff;
+    box-shadow: var(--gfx-shadow-md);
+}
+
+.gfx-icon-box {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    background: var(--gfx-accent-soft);
+    color: var(--gfx-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    flex-shrink: 0;
+    transition: background-color 0.25s ease, transform 0.25s var(--gfx-ease);
+}
+
+.gfx-card--interactive:hover .gfx-icon-box {
+    background: var(--gfx-accent);
+    transform: scale(1.06);
+}
+
+.gfx-icon-box--lg {
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    font-size: 1.5rem;
+}
+
+.gfx-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 32px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--gfx-border-subtle);
+}
+
+.gfx-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.gfx-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 18px;
+    border-radius: var(--gfx-radius-pill);
+    border: 1.5px solid var(--gfx-border-subtle);
+    background: var(--gfx-surface);
+    color: var(--gfx-ink-secondary);
+    font-family: var(--gfx-font-sans);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none !important;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.gfx-pill-btn:hover {
+    border-color: var(--gfx-primary);
+    color: var(--gfx-primary);
+    background: var(--gfx-primary-soft);
+}
+
+.gfx-pill-btn.active {
+    background: var(--gfx-primary);
+    border-color: var(--gfx-primary);
+    color: #ffffff !important;
+    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.16);
+}
+
+.gfx-pill-btn.active i {
+    color: var(--gfx-accent);
+}
+
+/* ============================================================================
+   6. UNIFIED PACKAGE & PRICING CARDS (.gfx-pkg-card)
+   ============================================================================ */
+.gfx-pkg-card {
+    background: var(--gfx-surface);
+    border: 1.5px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-lg);
+    padding: 32px 26px 28px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: var(--gfx-shadow-xs);
+    transition: transform 0.28s var(--gfx-ease),
+                border-color 0.28s ease,
+                box-shadow 0.28s ease;
+}
+
+.gfx-pkg-card:hover {
+    border-color: var(--gfx-primary);
+    transform: translateY(-5px);
+    box-shadow: var(--gfx-shadow-md);
+}
+
+.gfx-pkg-card.featured {
+    background: linear-gradient(160deg, var(--gfx-primary) 0%, var(--gfx-primary-dark) 100%);
+    border-color: var(--gfx-primary);
+    box-shadow: var(--gfx-shadow-lg);
+    transform: translateY(-4px);
+    z-index: 2;
+}
+
+.gfx-pkg-card.featured:hover {
+    transform: translateY(-9px);
+}
+
+.gfx-pkg-badge {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--gfx-accent);
+    color: var(--gfx-primary);
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 4px 14px;
+    border-radius: var(--gfx-radius-pill);
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(2, 68, 66, 0.2);
+}
+
+.gfx-pkg-name {
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--gfx-primary);
+    margin-bottom: 6px;
+}
+
+.gfx-pkg-card.featured .gfx-pkg-name {
+    color: #ffffff;
+}
+
+.gfx-pkg-price {
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--gfx-ink);
+    line-height: 1.1;
+    margin-bottom: 18px;
+    letter-spacing: -0.03em;
+}
+
+.gfx-pkg-price span {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--gfx-muted-light);
+}
+
+.gfx-pkg-card.featured .gfx-pkg-price {
+    color: var(--gfx-accent);
+}
+
+.gfx-pkg-card.featured .gfx-pkg-price span {
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.gfx-pkg-divider {
+    height: 1px;
+    background: var(--gfx-border-subtle);
+    margin-bottom: 18px;
+}
+
+.gfx-pkg-card.featured .gfx-pkg-divider {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.gfx-pkg-features {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 24px;
+    flex-grow: 1;
+}
+
+.gfx-pkg-features li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--gfx-ink-secondary);
+    line-height: 1.55;
+    margin-bottom: 10px;
+}
+
+.gfx-pkg-features li i {
+    color: var(--gfx-primary);
+    font-size: 0.78rem;
+    margin-top: 4px;
+    flex-shrink: 0;
+}
+
+.gfx-pkg-card.featured .gfx-pkg-features li {
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.gfx-pkg-card.featured .gfx-pkg-features li i {
+    color: var(--gfx-accent);
+}
+
+/* ============================================================================
+   7. UNIFIED CTA BANNER (.gfx-cta-banner)
+   ============================================================================ */
+.gfx-cta-banner {
+    background: linear-gradient(135deg, var(--gfx-primary) 0%, var(--gfx-primary-dark) 100%);
+    border-radius: var(--gfx-radius-xl);
+    padding: 46px 48px;
+    position: relative;
+    overflow: hidden;
+    color: #ffffff;
+    box-shadow: var(--gfx-shadow-lg);
+}
+
+.gfx-cta-banner::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 92% 90%, rgba(182, 247, 99, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 8% 10%, rgba(182, 247, 99, 0.08) 0%, transparent 40%);
+    pointer-events: none;
+}
+
+.gfx-cta-banner__inner {
+    position: relative;
+    z-index: 1;
+}
+
+.gfx-cta-banner__title {
+    font-size: clamp(1.5rem, 2.8vw, 2.2rem);
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.22;
+    margin: 0 0 8px;
+}
+
+.gfx-cta-banner__title span {
+    color: var(--gfx-accent);
+}
+
+.gfx-cta-banner__sub {
+    font-size: 0.95rem;
+    color: rgba(255, 255, 255, 0.78);
+    line-height: 1.65;
+    margin: 0;
+}
+
+/* ============================================================================
+   8. UNIFIED FORMS & INPUTS (.gfx-form-card, .gfx-input)
+   ============================================================================ */
+.gfx-form-card {
+    background: var(--gfx-surface);
+    border: 1px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-xl);
+    padding: 40px;
+    box-shadow: var(--gfx-shadow-md);
+}
+
+.gfx-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--gfx-primary);
+    margin-bottom: 7px;
+}
+
+.gfx-input,
+.gfx-select,
+.gfx-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1.5px solid #d5e0dd;
+    border-radius: var(--gfx-radius-sm);
+    padding: 13px 16px;
+    font-family: var(--gfx-font-sans);
+    font-size: 0.92rem;
+    color: var(--gfx-ink);
+    background: #f8faf9;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    outline: none;
+}
+
+.gfx-input:focus,
+.gfx-select:focus,
+.gfx-textarea:focus {
+    border-color: var(--gfx-primary);
+    background: var(--gfx-surface);
+    box-shadow: 0 0 0 4px rgba(2, 68, 66, 0.09);
+}
+
+.gfx-input::placeholder,
+.gfx-textarea::placeholder {
+    color: var(--gfx-muted-light);
+}
+
+/* ============================================================================
+   9. UNIFIED LEGAL / PROSE CONTAINER (.gfx-prose-card)
+   ============================================================================ */
+.gfx-prose-card {
+    max-width: 880px;
+    margin: 0 auto;
+    background: var(--gfx-surface);
+    border: 1px solid var(--gfx-border-subtle);
+    border-radius: var(--gfx-radius-xl);
+    padding: 48px 44px;
+    box-shadow: var(--gfx-shadow-sm);
+}
+
+.gfx-prose-section {
+    margin-bottom: 34px;
+    padding-bottom: 26px;
+    border-bottom: 1px solid var(--gfx-border-subtle);
+}
+
+.gfx-prose-section:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.gfx-prose-section h2 {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--gfx-primary);
+    margin: 0 0 12px;
+}
+
+.gfx-prose-section p,
+.gfx-prose-section li {
+    font-size: 0.96rem;
+    color: var(--gfx-ink-secondary);
+    line-height: 1.78;
+}
+
+.gfx-prose-section ul {
+    padding-left: 20px;
+    margin: 10px 0 0;
+}
+
+.gfx-prose-section ul li {
+    margin-bottom: 8px;
+}
+
+/* ============================================================================
+   10. RESPONSIVE & REDUCED MOTION
+   ============================================================================ */
+@media (max-width: 991.98px) {
+    :root {
+        --gfx-section-py: 68px;
+    }
+    .gfx-page-hero {
+        padding: 112px 0 56px;
+    }
+    .gfx-cta-banner {
+        padding: 36px 28px;
+    }
+    .gfx-form-card {
+        padding: 30px 24px;
+    }
+}
+
+@media (max-width: 575.98px) {
+    :root {
+        --gfx-section-py: 54px;
+    }
+    .gfx-page-hero {
+        padding: 100px 0 46px;
+    }
+    .gfx-prose-card {
+        padding: 28px 20px;
+        border-radius: var(--gfx-radius-lg);
+    }
+    .gfx-cta-banner {
+        padding: 28px 22px;
+        border-radius: var(--gfx-radius-lg);
+    }
+    .gfx-pkg-card {
+        padding: 26px 20px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gfx-btn,
+    .gfx-card,
+    .gfx-pkg-card,
+    .gfx-icon-box,
+    .gfx-pill-btn {
+        transition: none !important;
+    }
+    .gfx-btn:hover,
+    .gfx-card--interactive:hover,
+    .gfx-pkg-card:hover,
+    .gfx-pkg-card.featured:hover {
+        transform: none !important;
+    }
+}

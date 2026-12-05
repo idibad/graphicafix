@@ -124,68 +124,79 @@ if ($employee) {
         color: var(--gf-text-dark);
     }
 
-    /* ── Hero / Top Header ── */
+    /* ── Hero / Top Header (Unified Clean Light Architectural Header) ── */
     .verify-hero {
-        background: linear-gradient(145deg, var(--gf-primary-dark) 0%, var(--gf-primary) 100%);
-        padding: 120px 0 70px;
+        background: var(--gfx-surface-alt, #f7f9f7);
+        padding: 132px 0 68px;
         position: relative;
         overflow: hidden;
-        color: #ffffff;
+        color: var(--gfx-ink, #111111);
         text-align: center;
+        border-bottom: 1px solid var(--gfx-border-subtle, #e7eeec);
     }
     .verify-hero::before {
         content: '';
         position: absolute;
         inset: 0;
-        background-image: radial-gradient(rgba(182, 247, 99, 0.12) 1.5px, transparent 1.5px);
-        background-size: 28px 28px;
-        opacity: 0.6;
+        background-image:
+            radial-gradient(circle at 50% 8%, rgba(182, 247, 99, 0.17) 0%, rgba(2, 68, 66, 0.03) 45%, transparent 72%),
+            linear-gradient(to right, rgba(2, 68, 66, 0.026) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(2, 68, 66, 0.026) 1px, transparent 1px);
+        background-size: 100% 100%, 48px 48px, 48px 48px;
+        pointer-events: none;
     }
     .verify-hero::after {
-        content: '';
-        position: absolute;
-        width: 400px;
-        height: 400px;
-        background: radial-gradient(circle, rgba(182, 247, 99, 0.15) 0%, transparent 70%);
-        top: -100px;
-        right: -100px;
-        pointer-events: none;
+        display: none;
     }
     .verify-badge-top {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        background: rgba(182, 247, 99, 0.15);
-        border: 1px solid rgba(182, 247, 99, 0.35);
-        color: var(--gf-accent);
-        padding: 6px 18px;
-        border-radius: 50px;
-        font-size: 0.82rem;
+        background: #ffffff;
+        border: 1px solid var(--gfx-border, rgba(2, 68, 66, 0.12));
+        color: var(--gfx-primary, #024442);
+        padding: 6px 16px;
+        border-radius: 999px;
+        font-size: 0.72rem;
         font-weight: 700;
-        letter-spacing: 1px;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
         margin-bottom: 18px;
         position: relative;
-        backdrop-filter: blur(8px);
+        box-shadow: var(--gfx-shadow-xs);
     }
     .verify-hero h1 {
-        font-size: clamp(2.1rem, 4vw, 3.2rem);
+        font-size: clamp(2.15rem, 4.5vw, 3.45rem);
         font-weight: 800;
         margin-bottom: 14px;
         position: relative;
-        color: #ffffff;
-        letter-spacing: -0.5px;
+        color: #111111;
+        letter-spacing: -0.035em;
     }
     .verify-hero h1 span {
-        color: var(--gf-accent);
+        position: relative;
+        display: inline-block;
+        color: var(--gfx-primary, #024442);
+        z-index: 1;
+    }
+    .verify-hero h1 span::after {
+        content: '';
+        position: absolute;
+        left: -3%;
+        bottom: 0.08em;
+        width: 106%;
+        height: 0.3em;
+        background: var(--gfx-accent, #B6F763);
+        border-radius: 4px;
+        z-index: -1;
     }
     .verify-hero p {
-        font-size: 1.05rem;
-        color: rgba(255, 255, 255, 0.82);
+        font-size: 1.04rem;
+        color: var(--gfx-muted, #64748b);
         max-width: 600px;
         margin: 0 auto;
         position: relative;
-        font-weight: 300;
+        font-weight: 400;
     }
 
     /* ── Search Bar Floating ── */
@@ -198,15 +209,15 @@ if ($employee) {
         display: flex;
         align-items: center;
         background: #ffffff;
-        border-radius: 50px;
+        border-radius: 999px;
         padding: 6px 8px 6px 20px;
-        box-shadow: 0 16px 40px rgba(1, 43, 42, 0.25);
-        border: 2px solid transparent;
-        transition: all 0.3s;
+        box-shadow: var(--gfx-shadow-md);
+        border: 1.5px solid var(--gfx-border-subtle);
+        transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
     .verify-search-form:focus-within {
-        border-color: var(--gf-accent);
-        box-shadow: 0 16px 40px rgba(182, 247, 99, 0.2);
+        border-color: var(--gfx-primary);
+        box-shadow: 0 0 0 4px rgba(2, 68, 66, 0.08);
     }
     .verify-search-input {
         flex: 1;

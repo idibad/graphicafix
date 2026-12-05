@@ -150,14 +150,12 @@ include __DIR__ . '/../templates/header.php';
 
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/blogs.css?v=<?= time() ?>">
 
-<!-- ── Clean Light Editorial Hero ────────────────────────────────────────── -->
-<section class="gb-hero">
-    <div class="container">
-        <div class="gb-hero-inner">
-            <span class="gb-eyebrow"><i class="fas fa-pen-nib"></i> Graphicafix Journal</span>
-            <h1>Insights, Guides &amp; <span class="gb-highlight">Creative Craft</span></h1>
-            <p>Practical perspectives on branding, web engineering, UI/UX, software architecture, digital growth, and AI automation.</p>
-        </div>
+<!-- ── Universal Design System Hero ──────────────────────────────────────── -->
+<section class="gfx-page-hero gfx-page-hero--centered gfx-page-hero--compact">
+    <div class="container gfx-page-hero__inner">
+        <div class="gfx-eyebrow"><span class="gfx-eyebrow__dot"></span> Graphicafix Journal</div>
+        <h1 class="gfx-page-hero__title">Insights, Guides &amp; <span>Creative Craft</span></h1>
+        <p class="gfx-page-hero__sub">Practical perspectives on branding, web engineering, UI/UX, software architecture, digital growth, and AI automation.</p>
     </div>
 </section>
 

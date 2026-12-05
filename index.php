@@ -53,16 +53,16 @@
 
 
     $projectQuery = "SELECT id, project_name, thumbnail FROM projects  WHERE visibility = 'public' AND show_home = '1' ORDER BY created_at DESC";
-    $result = $conn->query($projectQuery);
+    $result = ($conn instanceof mysqli) ? @$conn->query($projectQuery) : false;
     $counter = 0;
 
 // ── 1. DYNAMIC FETCH: Get the top featured/active course ──
-$promo_query = $conn->query("
+$promo_query = ($conn instanceof mysqli) ? @$conn->query("
     SELECT * FROM courses 
     WHERE is_published = 1 
     ORDER BY is_featured DESC, created_at DESC 
     LIMIT 1
-");
+") : false;
 
 if ($promo_query && $promo_query->num_rows > 0):
     $promoCourse = $promo_query->fetch_assoc();
@@ -94,14 +94,14 @@ if ($promo_query && $promo_query->num_rows > 0):
 .promo-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(2, 68, 66, 0.85);
+    background: var(--gfx-glass-backdrop, rgba(2, 34, 33, 0.56));
     z-index: 99999;
     display: none; /* Hidden by default, revealed by JS */
     align-items: center;
     justify-content: center;
     padding: 20px;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: var(--gfx-blur-sm, blur(6px));
+    -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px));
 }
 
 .promo-overlay.active {
@@ -138,8 +138,8 @@ if ($promo_query && $promo_query->num_rows > 0):
     position: absolute;
     top: 12px;
     right: 12px;
-    background: rgba(0,0,0,0.4);
-    border: none;
+    background: rgba(2, 34, 33, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.2);
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -148,11 +148,10 @@ if ($promo_query && $promo_query->num_rows > 0):
     color: #fff;
     cursor: pointer;
     z-index: 10;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, transform 0.2s ease;
     display: flex;
     align-items: center;
     justify-content: center;
-    backdrop-filter: blur(4px);
 }
 
 .promo-close:hover {
@@ -572,12 +571,12 @@ function closePromo() {
     transform: translateY(-2px);
 }
 
-/* ── STATIC DIAGONAL STRIPES WITH SCROLL-DRIVEN TEXT ── */
+/* ── STATIC DIAGONAL STRIPES WITH SCROLL-DRIVEN TEXT (CRISP, CLUTTER-FREE) ── */
 .hero-stripes-container {
     position: relative;
     width: 100%;
-    margin-top: 45px;
-    padding: 38px 0 28px;
+    margin-top: 48px;
+    padding: 40px 0 32px;
     overflow: hidden;
     user-select: none;
     -webkit-user-select: none;
@@ -585,9 +584,9 @@ function closePromo() {
 
 /* The stripe containers remain 100% static at all times */
 .hero-stripe {
-    width: 130vw;
-    margin-left: -15vw;
-    padding: 15px 0;
+    width: 124vw;
+    margin-left: -12vw;
+    padding: 14px 0;
     white-space: nowrap;
     overflow: hidden;
     display: flex;
@@ -597,22 +596,22 @@ function closePromo() {
     pointer-events: auto;
 }
 
-/* Stripe 1: Deep Teal (Static fixed rotation) */
+/* Stripe 1: Deep Teal (Clean subtle tilt) */
 .stripe-teal {
-    background: #024442;
+    background: var(--gfx-primary, #024442);
     color: #ffffff;
-    transform: rotate(-2.6deg) !important;
-    box-shadow: 0 10px 30px rgba(2, 68, 66, 0.22);
+    transform: rotate(-1.7deg) !important;
+    box-shadow: 0 10px 26px rgba(2, 68, 66, 0.18);
     z-index: 2;
-    margin-bottom: -18px; /* Overlap with second stripe */
+    margin-bottom: -6px;
 }
 
-/* Stripe 2: Vibrant Electric Lime (Static fixed rotation) */
+/* Stripe 2: Vibrant Electric Lime (Clean counter tilt) */
 .stripe-lime {
-    background: #B6F763;
-    color: #024442;
-    transform: rotate(2.2deg) !important;
-    box-shadow: 0 12px 35px rgba(0, 0, 0, 0.12);
+    background: var(--gfx-accent, #B6F763);
+    color: var(--gfx-primary, #024442);
+    transform: rotate(1.5deg) !important;
+    box-shadow: 0 10px 28px rgba(2, 68, 66, 0.1);
     z-index: 3;
 }
 
@@ -621,58 +620,54 @@ function closePromo() {
     display: flex;
     width: max-content;
     will-change: transform;
-    animation: none !important; /* No continuous auto-marquee */
+    animation: none !important;
 }
 
 .stripe-unit {
     display: flex;
     align-items: center;
-    gap: 34px;
-    padding-right: 34px;
-    font-size: clamp(1.1rem, 1.8vw, 1.45rem);
-    font-weight: 850;
-    letter-spacing: 0.04em;
+    gap: 28px;
+    padding-right: 28px;
+    font-size: clamp(0.9rem, 1.3vw, 1.15rem);
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
 }
 
 /* 4-point Sparkle Star Divider */
 .stripe-star {
-    width: 20px;
-    height: 20px;
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
     fill: currentColor;
-    transition: transform 0.3s ease;
+    opacity: 0.85;
 }
 .stripe-teal .stripe-star {
-    fill: #B6F763;
+    fill: var(--gfx-accent, #B6F763);
 }
 .stripe-lime .stripe-star {
-    fill: #024442;
+    fill: var(--gfx-primary, #024442);
 }
 
-/* Outlined typography matching reference */
-.text-outline-light {
-    color: transparent !important;
-    -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.85);
-    transition: all 0.25s ease;
+/* Crisp solid alternating accents (replaces hollow outline-only text) */
+.stripe-accent {
+    color: var(--gfx-accent, #B6F763);
+    font-weight: 700;
 }
-.text-outline-dark {
-    color: transparent !important;
-    -webkit-text-stroke: 1.5px #024442;
-    transition: all 0.25s ease;
+.stripe-muted {
+    color: rgba(2, 68, 66, 0.72);
+    font-weight: 600;
 }
 
 .stripe-unit span {
-    transition: all 0.25s ease;
+    transition: opacity 0.2s ease, color 0.2s ease;
     cursor: default;
 }
-.stripe-unit span:hover {
-    color: #ffffff !important;
-    -webkit-text-stroke: 0 !important;
-    text-shadow: 0 0 14px rgba(255, 255, 255, 0.7);
+.stripe-teal .stripe-unit span:hover {
+    color: var(--gfx-accent, #B6F763);
 }
 .stripe-lime .stripe-unit span:hover {
-    color: #024442 !important;
+    color: #012e2c;
 }
 
 /* ── UPGRADED CLIENT LOGOS SECTION ── */
@@ -835,14 +830,21 @@ function closePromo() {
         width: 30px;
         height: 30px;
     }
+    .stripe-teal {
+        transform: rotate(-1.1deg) !important;
+        margin-bottom: 4px;
+    }
+    .stripe-lime {
+        transform: rotate(1deg) !important;
+    }
     .stripe-unit {
-        gap: 26px;
-        padding-right: 26px;
-        font-size: 1.15rem;
+        gap: 22px;
+        padding-right: 22px;
+        font-size: 0.94rem;
     }
     .stripe-star {
-        width: 17px;
-        height: 17px;
+        width: 13px;
+        height: 13px;
     }
     .trusted-by {
         padding: 40px 0 35px;
@@ -897,23 +899,33 @@ function closePromo() {
         display: none;
     }
     .hero-stripes-container {
-        margin-top: 30px;
-        padding: 25px 0 20px;
-    }
-    .stripe-unit {
-        gap: 20px;
-        padding-right: 20px;
-        font-size: 0.98rem;
-    }
-    .stripe-star {
-        width: 15px;
-        height: 15px;
+        margin-top: 28px;
+        padding: 12px 0 16px;
     }
     .hero-stripe {
-        padding: 11px 0;
+        width: 100%;
+        margin-left: 0;
+        padding: 10px 0;
+        transform: none !important;
     }
     .stripe-teal {
-        margin-bottom: -12px;
+        transform: none !important;
+        margin-bottom: 6px;
+        box-shadow: none;
+    }
+    .stripe-lime {
+        transform: none !important;
+        box-shadow: none;
+    }
+    .stripe-unit {
+        gap: 18px;
+        padding-right: 18px;
+        font-size: 0.82rem;
+        letter-spacing: 0.06em;
+    }
+    .stripe-star {
+        width: 12px;
+        height: 12px;
     }
     .trusted-label {
         font-size: 11px;
@@ -951,19 +963,19 @@ function closePromo() {
             </p>
             
             <div class="hero-actions">
-                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="hero-btn-primary">
+                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="gfx-btn gfx-btn--primary gfx-btn--lg">
                     <span>Start a Project</span>
                     <i class="fas fa-arrow-right"></i>
                 </a>
                 
-                <a href="<?= BASE_URL ?>portfolio" class="hero-btn-secondary">
+                <a href="<?= BASE_URL ?>portfolio" class="gfx-btn gfx-btn--outline gfx-btn--lg">
                     <span>Explore Work</span>
                 </a>
             </div>
         </div>
     </div>
 
-    <!-- Diagonal Ribbon Stripes (Static Stripes, Text Scrolls Directly With Page Scroll) -->
+    <!-- Diagonal Ribbon Stripes (Static Stripes, Crisp Solid Typography, Scrolls With Page Scroll) -->
     <div class="hero-stripes-container" id="heroStripesContainer">
         <!-- Stripe 1: Deep Forest Teal Ribbon (Static Container) -->
         <div class="hero-stripe stripe-teal" id="stripeTeal">
@@ -972,15 +984,15 @@ function closePromo() {
                 <div class="stripe-unit" <?= ($s > 0) ? 'aria-hidden="true"' : ''; ?>>
                     <span>BRAND IDENTITY</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-light">VISUAL STORYTELLING</span>
+                    <span class="stripe-accent">VISUAL STORYTELLING</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
                     <span>UI/UX DESIGN</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-light">WEB DEVELOPMENT</span>
+                    <span class="stripe-accent">WEB DEVELOPMENT</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span>WEBSITE MANAGEMENT</span>
+                    <span>CUSTOM SOFTWARE</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-light">PACKAGING &amp; PRINT</span>
+                    <span class="stripe-accent">AI AUTOMATION</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
                     <span>CREATIVE DIRECTION</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
@@ -996,15 +1008,15 @@ function closePromo() {
                 <div class="stripe-unit" <?= ($s > 0) ? 'aria-hidden="true"' : ''; ?>>
                     <span>WE WILL FIX IT</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-dark">GRAPHICAFIX</span>
+                    <span class="stripe-muted">GRAPHICAFIX</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
                     <span>PIXEL PERFECT</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-dark">DIGITAL CRAFT</span>
+                    <span class="stripe-muted">DIGITAL CRAFT</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
                     <span>BESPOKE DESIGN STUDIO</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
-                    <span class="text-outline-dark">MOVE BUSINESS FORWARD</span>
+                    <span class="stripe-muted">MOVE BUSINESS FORWARD</span>
                     <svg class="stripe-star" viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
                 </div>
                 <?php endfor; ?>
@@ -1452,7 +1464,7 @@ function closePromo() {
 
             <!-- Action Button -->
             <div class="col-12 text-center mt-5">
-                <a href="<?= BASE_URL ?>services" class="services-btn-explore">
+                <a href="<?= BASE_URL ?>services" class="gfx-btn gfx-btn--primary gfx-btn--lg">
                     <span>Explore All Services &amp; Packages</span>
                     <i class="fas fa-arrow-right"></i>
                 </a>
@@ -1481,6 +1493,7 @@ function closePromo() {
                             </div>
                         </div>
                         <?php
+                        if ($result && $result->num_rows > 0):
                         while ($project = $result->fetch_assoc()): 
                             $p_name = htmlspecialchars($project['project_name']);
                             $p_alt = $p_name . " by Graphicafix digital solutions agency";
@@ -1521,7 +1534,7 @@ function closePromo() {
                         <?php $counter++; 
                         
                         if ($counter >= 7) break; 
-                    endwhile; ?>
+                    endwhile; endif; ?>
                         
                     </div>
                 </div>
@@ -1685,12 +1698,13 @@ function closePromo() {
 <?php
 // Fetch the 4 projects you want to show (latest 4 for example)
 $projectQuery = "SELECT id, project_name, public_description, thumbnail FROM projects WHERE visibility = 'public' ORDER BY created_at LIMIT 4";
-$result = $conn->query($projectQuery);
+$result = ($conn instanceof mysqli) ? @$conn->query($projectQuery) : false;
 
 // Predefined layout classes in order
 $layoutClasses = ['project-large', 'project-card', 'project-card', 'project-wide'];
 
 $index = 0;
+if ($result && $result->num_rows > 0):
 while ($project = $result->fetch_assoc()):
     $projectName = htmlspecialchars($project['project_name']);
     $projectDesc = htmlspecialchars($project['public_description']);
@@ -1728,40 +1742,48 @@ while ($project = $result->fetch_assoc()):
 <?php
     $index++;
 endwhile;
+endif;
 ?>
 </section>
 
-<section id="contact" class="py-5" style="background-color: #f8f9fa;">
+<section id="contact" class="gfx-section gfx-section--alt">
   <div class="container d-flex justify-content-center align-items-center">
-    <div class="col-md-8 col-lg-6">
+    <div class="col-12 col-md-9 col-lg-7">
       
-      <div class="text-center mb-4">
-        <h2 class="fw-bold" style="color: #212529;">Get a Free Quote</h2>
-        <p class="text-muted" style="font-size: 1rem;">
-          Fill out the form below and we’ll provide a personalized quote for your project.
+      <div class="gfx-section-head gfx-section-head--center">
+        <div class="gfx-eyebrow">
+          <span class="gfx-eyebrow__dot"></span>
+          <span>Free Estimate</span>
+        </div>
+        <h2 class="gfx-section-title">Get a Free <span class="gfx-highlight">Quote</span></h2>
+        <p class="gfx-section-sub">
+          Tell us briefly about your goals and we'll prepare a tailored proposal for your project.
         </p>
       </div>
 
-      <form class="p-4 rounded shadow-sm" style="background-color: #fff;" action="" method="POST">
+      <form class="gfx-form-card" action="" method="POST">
         <?= gfx_render_anti_spam_fields('home_quote'); ?>
-        <div class="mb-3">
-        <label for="name" class="form-label fw-semibold">Name</label>
-        <input type="text" class="form-control" id="name" name="name" placeholder="Your Name" required>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label for="name" class="gfx-label">Name</label>
+            <input type="text" class="gfx-input" id="name" name="name" placeholder="Your full name" required>
+          </div>
+          <div class="col-md-6">
+            <label for="email" class="gfx-label">Email</label>
+            <input type="email" class="gfx-input" id="email" name="email" placeholder="you@example.com" required>
+          </div>
+          <div class="col-12">
+            <label for="message" class="gfx-label">Project Brief</label>
+            <textarea class="gfx-textarea" id="message" name="message" rows="5" placeholder="Tell us about your project, timeline, and goals..." required></textarea>
+          </div>
+          <div class="col-12 text-center mt-4">
+            <button type="submit" name="submit_contact" class="gfx-btn gfx-btn--primary gfx-btn--lg">
+              <span>Send Message</span>
+              <i class="fas fa-arrow-right"></i>
+            </button>
+          </div>
         </div>
-        <div class="mb-3">
-        <label for="email" class="form-label fw-semibold">Email</label>
-        <input type="email" class="form-control" id="email" name="email" placeholder="you@example.com" required>
-        </div>
-        <div class="mb-3">
-        <label for="message" class="form-label fw-semibold">Message</label>
-        <textarea class="form-control" id="message" name="message" rows="5" placeholder="Your Message" required></textarea>
-        </div>
-        <div class="text-center">
-        <button type="submit" name="submit_contact" class="main-btn px-4 py-2 fw-semibold">
-            Send Message
-        </button>
-        </div>
-    </form>
+      </form>
 
     </div>
   </div>
@@ -1774,7 +1796,7 @@ endwhile;
 
     <?php
     $reviewsQuery  = "SELECT client_name, company, rating, review FROM reviews WHERE visible = 1 ORDER BY created_at DESC";
-    $reviewsResult = $conn->query($reviewsQuery);
+    $reviewsResult = ($conn instanceof mysqli) ? @$conn->query($reviewsQuery) : false;
     $allReviews    = $reviewsResult ? $reviewsResult->fetch_all(MYSQLI_ASSOC) : [];
     $totalReviews  = count($allReviews);
     $initialShow   = 6;
@@ -1838,7 +1860,7 @@ endwhile;
             <?php
             // Fetch all FAQs
             $faqQuery = "SELECT id, question, answer FROM faqs ORDER BY created_at DESC";
-            $result = $conn->query($faqQuery);
+            $result = ($conn instanceof mysqli) ? @$conn->query($faqQuery) : false;
             if ($result && $result->num_rows > 0): 
             while ($faq = $result->fetch_assoc()):
                 $faqQuestion = htmlspecialchars($faq['question']);
@@ -1905,9 +1927,9 @@ endwhile;
         inset: 0 !important;
         width: 100vw !important;
         height: 100vh !important;
-        background: rgba(15, 23, 42, 0.6) !important;
-        backdrop-filter: blur(5px);
-        -webkit-backdrop-filter: blur(5px);
+        background: var(--gfx-glass-backdrop, rgba(2, 34, 33, 0.52)) !important;
+        backdrop-filter: var(--gfx-blur-sm, blur(6px));
+        -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px));
         z-index: 10500 !important;
         display: flex !important;
         align-items: stretch !important;
