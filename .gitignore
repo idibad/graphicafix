@@ -54,6 +54,7 @@ admin/images/uploads/*
 !admin/images/uploads/.gitkeep
 admin/uploads/*
 !admin/uploads/.gitkeep
+!admin/uploads/.htaccess
 
 
 # Local logs and planning

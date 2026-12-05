@@ -1,5 +1,5 @@
 # Defense-in-depth: prevent script execution in project asset uploads
-Options -Indexes -ExecCGI
+Options -Indexes
 <IfModule mod_php.c>
     php_flag engine off
 </IfModule>

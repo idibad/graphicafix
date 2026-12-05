@@ -1,5 +1,5 @@
 # Defense-in-depth: prevent script execution and active HTML/SVG payloads in uploads
-Options -Indexes -ExecCGI
+Options -Indexes
 <IfModule mod_php.c>
     php_flag engine off
 </IfModule>
