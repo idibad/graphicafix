@@ -136,12 +136,15 @@
             if (row) openQuickThread(Number(row.dataset.qconv));
         });
 
+        let quickSending = false;
         document.getElementById('tcQuickForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            if (!activeConvId) return;
+            if (!activeConvId || quickSending) return;
             const inp = document.getElementById('tcQuickInput');
             const body = inp.value.trim();
             if (!body) return;
+            quickSending = true;
+            inp.value = '';
             inp.disabled = true;
             try {
                 const res = await fetch(`${API_URL}?action=send_message`, {
@@ -154,12 +157,17 @@
                     body: JSON.stringify({ conversation_id: activeConvId, body }),
                 }).then((r) => r.json());
                 if (res.ok) {
-                    inp.value = '';
                     await loadQuickMessages(activeConvId);
+                } else {
+                    inp.value = body;
                 }
-            } catch (err) {}
-            inp.disabled = false;
-            inp.focus();
+            } catch (err) {
+                inp.value = body;
+            } finally {
+                quickSending = false;
+                inp.disabled = false;
+                inp.focus();
+            }
         });
     }
 

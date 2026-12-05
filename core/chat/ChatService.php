@@ -1171,6 +1171,27 @@ class ChatService {
             return ['ok' => false, 'message' => 'Message cannot be empty.', 'code' => 422];
         }
 
+        // Deduplicate accidental rapid double-submits (identical text within 2 seconds)
+        if ($body !== '' && empty($validatedFiles)) {
+            $dupStmt = $conn->prepare("
+                SELECT id FROM `chat_messages`
+                WHERE conversation_id = ? AND sender_id = ? AND is_deleted = 0 AND body = ?
+                  AND created_at >= (NOW() - INTERVAL 2 SECOND)
+                ORDER BY id DESC
+                LIMIT 1
+            ");
+            if ($dupStmt) {
+                $dupStmt->bind_param('iis', $conversationId, $senderId, $body);
+                $dupStmt->execute();
+                $dupRow = $dupStmt->get_result()->fetch_assoc();
+                $dupStmt->close();
+                if ($dupRow) {
+                    $existing = self::getMessageById($conn, (int)$dupRow['id'], $senderId);
+                    return ['ok' => true, 'message' => $existing, 'event_id' => ChatBroadcaster::getLatestEventId($conn), 'deduplicated' => true];
+                }
+            }
+        }
+
         // Verify reply_to_id belongs to this conversation
         $validReplyId = null;
         if ($replyToId && $replyToId > 0) {

@@ -51,6 +51,7 @@
         openMessageInfoMsgId: 0,
         activeActionsMsgId: 0,
         longPressOpenedAt: 0,
+        isSending: false,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1167,7 +1168,7 @@
 
     async function handleSendSubmit(e) {
         e.preventDefault();
-        if (!state.activeConvId) return;
+        if (!state.activeConvId || state.isSending) return;
 
         const input = $('tcMessageInput');
         const body = input.value.trim();
@@ -1175,57 +1176,72 @@
         // Edit mode
         if (state.editingMsg) {
             if (!body) return;
+            state.isSending = true;
+            const sendBtn = $('tcSendBtn');
+            sendBtn.disabled = true;
             const msgId = state.editingMsg.id;
             clearContextBanner();
             input.value = '';
             autoGrowTextarea(input);
-            const res = await apiPost('edit_message', { message_id: msgId, body });
-            if (res.ok) {
-                const m = state.messages.find((x) => x.id === msgId);
-                if (m) { m.body = body; m.is_edited = 1; renderMessages(); }
-            } else {
-                showNotice(res.message || 'Could not edit message.', true);
+            try {
+                const res = await apiPost('edit_message', { message_id: msgId, body });
+                if (res.ok) {
+                    const m = state.messages.find((x) => x.id === msgId);
+                    if (m) { m.body = body; m.is_edited = 1; renderMessages(); }
+                } else {
+                    showNotice(res.message || 'Could not edit message.', true);
+                }
+            } catch (err) {
+                showNotice('Network error while editing message.', true);
+            } finally {
+                state.isSending = false;
+                sendBtn.disabled = false;
             }
             return;
         }
 
         if (!body && !state.stagedFiles.length) return;
 
+        state.isSending = true;
         const sendBtn = $('tcSendBtn');
         sendBtn.disabled = true;
 
+        // Snapshot and clear composer immediately so held Enter / rapid clicks can NEVER duplicate-send
+        const convId = state.activeConvId;
+        const replySnap = state.replyTo;
+        const filesSnap = [...state.stagedFiles];
+        input.value = '';
+        autoGrowTextarea(input);
+        clearContextBanner();
+        clearStagedFiles();
+
         try {
             let res;
-            if (state.stagedFiles.length) {
+            if (filesSnap.length) {
                 const fd = new FormData();
-                fd.append('conversation_id', state.activeConvId);
+                fd.append('conversation_id', convId);
                 fd.append('body', body);
-                if (state.replyTo) fd.append('reply_to_id', state.replyTo.id);
-                state.stagedFiles.forEach((f) => fd.append('files[]', f));
+                if (replySnap) fd.append('reply_to_id', replySnap.id);
+                filesSnap.forEach((f) => fd.append('files[]', f));
                 res = await apiPostForm('send_message', fd);
             } else {
                 res = await apiPost('send_message', {
-                    conversation_id: state.activeConvId,
+                    conversation_id: convId,
                     body,
-                    reply_to_id: state.replyTo ? state.replyTo.id : null,
+                    reply_to_id: replySnap ? replySnap.id : null,
                 });
             }
 
             if (res.ok && res.message) {
-                input.value = '';
-                autoGrowTextarea(input);
-                clearContextBanner();
-                clearStagedFiles();
-
                 const msg = { ...res.message, is_mine: true };
-                if (!state.messages.some((m) => m.id === msg.id)) {
+                if (convId === state.activeConvId && !state.messages.some((m) => m.id === msg.id)) {
                     state.messages.push(msg);
                     renderMessages();
                 }
                 if (res.event_id && res.event_id > state.latestEventId) {
                     state.latestEventId = res.event_id;
                 }
-                const conv = getActiveConv();
+                const conv = state.conversations.find((c) => c.id === convId);
                 if (conv) {
                     conv.last_message_id = msg.id;
                     conv.last_message_at = msg.created_at;
@@ -1233,13 +1249,19 @@
                     sortConversations();
                     renderConversations();
                 }
-                scrollToBottom();
+                if (convId === state.activeConvId) scrollToBottom();
             } else {
+                // Restore unsent draft on error
+                if (!input.value) { input.value = body; autoGrowTextarea(input); }
+                if (filesSnap.length && !state.stagedFiles.length) { state.stagedFiles = filesSnap; renderStagedFiles(); }
                 showNotice(res.message || 'Failed to send message.', true);
             }
         } catch (err) {
+            if (!input.value) { input.value = body; autoGrowTextarea(input); }
+            if (filesSnap.length && !state.stagedFiles.length) { state.stagedFiles = filesSnap; renderStagedFiles(); }
             showNotice('Network error while sending message.', true);
         } finally {
+            state.isSending = false;
             sendBtn.disabled = false;
             input.focus();
         }
@@ -2048,6 +2070,7 @@
             }
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                if (e.repeat || e.isComposing || state.isSending) return;
                 $('tcComposerForm').requestSubmit();
             }
         });
