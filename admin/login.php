@@ -234,6 +234,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
 
             <form method="POST" id="adminLoginForm">
                 <?= gfx_csrf_field() ?>
+                <input type="hidden" name="login" value="1">
 
                 <div class="gfx-auth-field">
                     <label for="loginInput" class="gfx-label">Username or Email</label>
@@ -294,6 +295,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_reset'])) {
 
             <form method="POST" id="forgotForm">
                 <?= gfx_csrf_field() ?>
+                <input type="hidden" name="request_reset" value="1">
 
                 <div class="gfx-auth-field">
                     <label for="resetEmailInput" class="gfx-label">Email Address</label>
@@ -353,18 +355,24 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (loginForm && loginBtn) {
-        loginForm.addEventListener('submit', function () {
+        loginForm.addEventListener('submit', function (e) {
             if (!loginForm.checkValidity()) return;
-            loginBtn.disabled = true;
-            loginBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Signing in...</span>';
+            setTimeout(function () {
+                if (e.defaultPrevented) return;
+                loginBtn.disabled = true;
+                loginBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Signing in...</span>';
+            }, 0);
         });
     }
 
     if (forgotForm && resetBtn) {
-        forgotForm.addEventListener('submit', function () {
+        forgotForm.addEventListener('submit', function (e) {
             if (!forgotForm.checkValidity()) return;
-            resetBtn.disabled = true;
-            resetBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending link...</span>';
+            setTimeout(function () {
+                if (e.defaultPrevented) return;
+                resetBtn.disabled = true;
+                resetBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending link...</span>';
+            }, 0);
         });
     }
 });

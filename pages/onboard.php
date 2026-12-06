@@ -1160,6 +1160,7 @@ include __DIR__ . '/../templates/header.php';
                         </div>
 
                         <form method="POST" action="#onboard-form" enctype="multipart/form-data" id="startupOnboardForm" novalidate>
+                            <input type="hidden" name="submit_onboard" value="1">
                             <?= gfx_render_anti_spam_fields('startup_onboard') ?>
 
                             <!-- ── STEP 1: BRAND STAGE & SCOPE ── -->
@@ -1581,8 +1582,11 @@ include __DIR__ . '/../templates/header.php';
         if (!validateStep(2)) { e.preventDefault(); goToStep(2, true); return; }
         if (!validateStep(3)) { e.preventDefault(); return; }
         if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Submitting...</span>';
+            setTimeout(() => {
+                if (e.defaultPrevented) return;
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Submitting...</span>';
+            }, 0);
         }
     });
 

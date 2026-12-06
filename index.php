@@ -52,7 +52,7 @@
     $logos = glob($logoFolder . '*.png'); // get all logos
 
 
-    $projectQuery = "SELECT id, project_name, thumbnail FROM projects  WHERE visibility = 'public' AND show_home = '1' ORDER BY created_at DESC";
+    $projectQuery = "SELECT id, project_name, category, thumbnail FROM projects WHERE visibility = 'public' AND show_home = '1' ORDER BY created_at DESC";
     $result = ($conn instanceof mysqli) ? @$conn->query($projectQuery) : false;
     $counter = 0;
 
@@ -1472,77 +1472,102 @@ function closePromo() {
         </div>
     </div>
 </section>
-        <div class="work-cards" id="portfolio">
-            <div class="container">        
-                <div class="row g-4 align-items-stretch">
-                        <div class="col-lg-3 col-md-6">
-                            <div class="work-card-intro">
-                                <span class="work-intro-badge">
-                                    <i class="fas fa-star" style="color: #024442; font-size: 11px;"></i> Featured Work
-                                </span>
-                                <h3 class="work-intro-title">
-                                    Creative Portfolio
-                                </h3>
-                                <p class="work-intro-desc">
-                                    Explore some of the high-impact branding, custom websites, and digital solutions we have delivered for growing businesses and organizations.
-                                </p>
-                                <a href="#" class="work-intro-btn" data-bs-toggle="modal" data-bs-target="#projectRequestModal">
-                                    <span>Request Project</span>
-                                    <i class="fas fa-arrow-right"></i>
-                                </a>
-                            </div>
+        <section class="work-cards" id="portfolio">
+            <div class="container">
+                <div class="work-section-header" data-aos="fade-up">
+                    <div class="work-header-copy">
+                        <div class="gfx-eyebrow">
+                            <span class="gfx-eyebrow__dot"></span>
+                            <span>Featured Work</span>
                         </div>
-                        <?php
-                        if ($result && $result->num_rows > 0):
-                        while ($project = $result->fetch_assoc()): 
-                            $p_name = htmlspecialchars($project['project_name']);
-                            $p_alt = $p_name . " by Graphicafix digital solutions agency";
-                            if (stripos($p_name, 'Qaswa') !== false) {
-                                $p_alt = "Qaswa Elevators brand identity and logo design by Graphicafix";
-                            } elseif (stripos($p_name, 'Zarmall') !== false) {
-                                $p_alt = "Zarmall clothing brand identity designed by Graphicafix";
-                            } elseif (stripos($p_name, 'Emanon') !== false) {
-                                $p_alt = "Emanon Institute website and branding project by Graphicafix";
-                            } elseif (stripos($p_name, 'Islamabad Elevators') !== false) {
-                                $p_alt = "Islamabad Elevators visual identity project by Graphicafix";
-                            } elseif (stripos($p_name, 'Bab-ul-Ilm') !== false) {
-                                $p_alt = "Bab-ul-Ilm digital platform project by Graphicafix";
-                            } elseif (stripos($p_name, 'Glowing Star') !== false) {
-                                $p_alt = "Glowing Star Windows Design Project by Graphicafix";
-                            } elseif (stripos($p_name, 'KBRose') !== false) {
-                                $p_alt = "KBRose Foundation School branding project by Graphicafix";
-                            }
-                        ?>
-                            <div class="col-lg-3 col-md-6">
-                                <a href="project_details.php?id=<?= intval($project['id']) ?>" class="work-card-link" aria-label="<?= $p_name ?>">
-                                    <div class="work-card-single">
-                                        <img src="<?= !empty($project['thumbnail']) ? 'admin/' . htmlspecialchars($project['thumbnail']) : 'assets/images/placeholder.png' ?>" alt="<?= htmlspecialchars($p_alt) ?>" loading="lazy">
-                                        <div class="work-card-overlay">
-                                            <div class="work-card-overlay-inner">
-                                                <div class="work-card-meta">
-                                                    <span class="work-card-pill">Case Study</span>
-                                                    <span class="work-card-icon"><i class="fas fa-arrow-right"></i></span>
-                                                </div>
-                                                <h4 class="work-card-title"><?= $p_name ?></h4>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </a>
-                            </div>
+                        <h2 class="work-section-title">Creative <span class="gfx-highlight">Portfolio.</span></h2>
+                        <p class="work-section-sub">Selected branding, custom websites, and digital products we have delivered for growing businesses.</p>
+                    </div>
+                    <div class="work-header-actions">
+                        <a href="<?= BASE_URL ?>portfolio" class="gfx-btn gfx-btn--outline">
+                            <span>All Projects</span>
+                            <i class="fas fa-arrow-right"></i>
+                        </a>
+                        <a href="#" class="gfx-btn gfx-btn--primary" data-bs-toggle="modal" data-bs-target="#projectRequestModal">
+                            <span>Request Project</span>
+                            <i class="fas fa-arrow-right"></i>
+                        </a>
+                    </div>
+                </div>
 
-                            
-                        <?php $counter++; 
-                        
-                        if ($counter >= 7) break; 
-                    endwhile; endif; ?>
-                        
+                <div class="row g-4 align-items-stretch" data-aos="fade-up">
+                    <?php
+                    if ($result && $result->num_rows > 0):
+                    while ($project = $result->fetch_assoc()):
+                        $p_name = htmlspecialchars($project['project_name']);
+                        $raw_cat = trim((string)($project['category'] ?? ''));
+                        $p_cat = $raw_cat !== '' ? ucwords(str_replace(['-', '_'], ' ', $raw_cat)) : 'Featured Project';
+                        $p_alt = $p_name . " by Graphicafix digital solutions agency";
+                        if (stripos($p_name, 'Qaswa') !== false) {
+                            $p_alt = "Qaswa Elevators brand identity and logo design by Graphicafix";
+                        } elseif (stripos($p_name, 'Zarmall') !== false) {
+                            $p_alt = "Zarmall clothing brand identity designed by Graphicafix";
+                        } elseif (stripos($p_name, 'Emanon') !== false) {
+                            $p_alt = "Emanon Institute website and branding project by Graphicafix";
+                        } elseif (stripos($p_name, 'Islamabad Elevators') !== false) {
+                            $p_alt = "Islamabad Elevators visual identity project by Graphicafix";
+                        } elseif (stripos($p_name, 'Bab-ul-Ilm') !== false) {
+                            $p_alt = "Bab-ul-Ilm digital platform project by Graphicafix";
+                        } elseif (stripos($p_name, 'Glowing Star') !== false) {
+                            $p_alt = "Glowing Star Windows Design Project by Graphicafix";
+                        } elseif (stripos($p_name, 'KBRose') !== false) {
+                            $p_alt = "KBRose Foundation School branding project by Graphicafix";
+                        }
+                    ?>
+                        <div class="col-lg-3 col-md-6">
+                            <a href="project_details.php?id=<?= intval($project['id']) ?>" class="work-card-link" aria-label="<?= $p_name ?>">
+                                <article class="work-card-single">
+                                    <div class="work-card-media">
+                                        <img src="<?= !empty($project['thumbnail']) ? 'admin/' . htmlspecialchars($project['thumbnail']) : 'assets/images/placeholder.png' ?>" alt="<?= htmlspecialchars($p_alt) ?>" loading="lazy">
+                                    </div>
+                                    <div class="work-card-body">
+                                        <div class="work-card-info">
+                                            <span class="work-card-cat"><?= htmlspecialchars($p_cat) ?></span>
+                                            <h3 class="work-card-title"><?= $p_name ?></h3>
+                                        </div>
+                                        <span class="work-card-arrow" aria-hidden="true">
+                                            <i class="fas fa-arrow-right"></i>
+                                        </span>
+                                    </div>
+                                </article>
+                            </a>
+                        </div>
+                    <?php
+                        $counter++;
+                        if ($counter >= 7) break;
+                    endwhile;
+                    endif;
+                    ?>
+
+                    <div class="col-lg-3 col-md-6">
+                        <a href="<?= BASE_URL ?>portfolio" class="work-card-link" aria-label="Explore full Graphicafix portfolio">
+                            <div class="work-card-more">
+                                <span class="work-more-icon" aria-hidden="true">
+                                    <i class="fas fa-th-large"></i>
+                                </span>
+                                <div class="work-more-copy">
+                                    <h3 class="work-more-title">Explore Full Portfolio</h3>
+                                    <p class="work-more-desc">Browse all case studies and recent creative work.</p>
+                                </div>
+                                <span class="work-more-cta">
+                                    <span>View All Work</span>
+                                    <i class="fas fa-arrow-right"></i>
+                                </span>
+                            </div>
+                        </a>
                     </div>
                 </div>
             </div>
-            <!-- Infinite Marquee Text Section (Scroll-Linked Animation) -->
+        </section>
+            <!-- Infinite Marquee Text Section (Continuous Loop) -->
             <div class="scroll-text-wrapper" id="marqueeWrapper">
                 <div class="scroll-text" id="marqueeScrollTrack">
-                    <?php for ($m = 0; $m < 5; $m++): ?>
+                    <?php for ($m = 0; $m < 6; $m++): ?>
                     <span class="line" <?= ($m > 0) ? 'aria-hidden="true"' : ''; ?>>
                         <span class="w1">FIX</span>
                         <span class="w2">ENHANCE</span>
@@ -1555,61 +1580,6 @@ function closePromo() {
                     <?php endfor; ?>
                 </div>
             </div>
-
-            <!-- Scroll-Linked Script for Post-Portfolio Marquee -->
-            <script>
-            (function() {
-                const scrollTrack = document.getElementById('marqueeScrollTrack');
-                if (!scrollTrack) return;
-
-                let targetScrollY = window.pageYOffset || document.documentElement.scrollTop;
-                let currentScrollY = targetScrollY;
-                let isTicking = false;
-                let unitWidth = 1400;
-
-                function measureUnitWidth() {
-                    const firstLine = scrollTrack.querySelector('.line');
-                    if (firstLine && firstLine.offsetWidth > 100) {
-                        unitWidth = firstLine.offsetWidth;
-                    }
-                }
-                measureUnitWidth();
-                window.addEventListener('resize', measureUnitWidth, { passive: true });
-                window.addEventListener('load', measureUnitWidth, { passive: true });
-                if (document.fonts && document.fonts.ready) {
-                    document.fonts.ready.then(measureUnitWidth);
-                }
-
-                function renderMarquee() {
-                    const diff = targetScrollY - currentScrollY;
-                    currentScrollY += diff * 0.085;
-
-                    // Positive modulo logic ensures flawless forward & reverse looping
-                    const positiveOffset = ((currentScrollY * 0.95) % unitWidth + unitWidth) % unitWidth;
-                    const offset = -unitWidth - positiveOffset;
-
-                    scrollTrack.style.transform = `translate3d(${offset.toFixed(2)}px, 0, 0)`;
-
-                    if (Math.abs(diff) > 0.08) {
-                        requestAnimationFrame(renderMarquee);
-                    } else {
-                        currentScrollY = targetScrollY;
-                        isTicking = false;
-                    }
-                }
-
-                window.addEventListener('scroll', function() {
-                    targetScrollY = window.pageYOffset || document.documentElement.scrollTop;
-                    if (!isTicking) {
-                        isTicking = true;
-                        requestAnimationFrame(renderMarquee);
-                    }
-                }, { passive: true });
-
-                // Initial render
-                renderMarquee();
-            })();
-            </script>
 <section class="process-section">
         <div class="header">
             <div class="header-small">STEP BY STEP PROCESS</div>

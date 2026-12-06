@@ -141,6 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_password']) &&
         <?php if ($valid_token): ?>
             <form method="POST" id="resetPassForm">
                 <?= gfx_csrf_field() ?>
+                <input type="hidden" name="update_password" value="1">
 
                 <div class="gfx-auth-field">
                     <label for="newPass" class="gfx-label">New Password</label>
@@ -184,10 +185,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const form = document.getElementById('resetPassForm');
     const btn  = document.getElementById('updatePassBtn');
     if (form && btn) {
-        form.addEventListener('submit', function() {
+        form.addEventListener('submit', function(e) {
             if (!form.checkValidity()) return;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Updating...</span>';
+            setTimeout(function () {
+                if (e.defaultPrevented) return;
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Updating...</span>';
+            }, 0);
         });
     }
 });

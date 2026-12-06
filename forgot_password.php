@@ -145,10 +145,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const form = document.getElementById('forgotStandaloneForm');
     const btn  = document.getElementById('forgotSubmitBtn');
     if (form && btn) {
-        form.addEventListener('submit', function() {
+        form.addEventListener('submit', function(e) {
             if (!form.checkValidity()) return;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending link...</span>';
+            setTimeout(function () {
+                if (e.defaultPrevented) return;
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending link...</span>';
+            }, 0);
         });
     }
 });

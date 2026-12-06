@@ -148,6 +148,7 @@ if (isset($_POST['login'])) {
         <?php endif; ?>
 
         <form method="POST" id="eduLoginForm">
+            <input type="hidden" name="login" value="1">
             <div class="gfx-auth-field">
                 <label for="eduLoginInput" class="gfx-label">Username or Email</label>
                 <input type="text"
@@ -231,10 +232,13 @@ document.addEventListener('DOMContentLoaded', function() {
         passwordInput.addEventListener('blur', () => capsHint.classList.remove('show'));
     }
     if (form && btn) {
-        form.addEventListener('submit', function () {
+        form.addEventListener('submit', function (e) {
             if (!form.checkValidity()) return;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Signing in...</span>';
+            setTimeout(function () {
+                if (e.defaultPrevented) return;
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Signing in...</span>';
+            }, 0);
         });
     }
 });
