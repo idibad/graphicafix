@@ -6,45 +6,70 @@
 
     include 'templates/header.php';
 
-    if (isset($_POST['submit_contact'])) {
-        $name    = trim(htmlspecialchars($_POST['name'] ?? ''));
-        $email   = trim(htmlspecialchars($_POST['email'] ?? ''));
-        $message = trim(htmlspecialchars($_POST['message'] ?? ''));
+    $quote_success = '';
+    $quote_error   = '';
+    $quote_old     = [
+        'name'    => '',
+        'email'   => '',
+        'message' => '',
+    ];
+
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['submit_contact'])) {
+        $raw_name    = trim((string)($_POST['name'] ?? ''));
+        $raw_email   = trim((string)($_POST['email'] ?? ''));
+        $raw_message = trim((string)($_POST['message'] ?? ''));
+
+        $quote_old = [
+            'name'    => $raw_name,
+            'email'   => $raw_email,
+            'message' => $raw_message,
+        ];
+
+        $name    = htmlspecialchars($raw_name, ENT_QUOTES, 'UTF-8');
+        $email   = htmlspecialchars($raw_email, ENT_QUOTES, 'UTF-8');
+        $message = htmlspecialchars($raw_message, ENT_QUOTES, 'UTF-8');
 
         // Anti-Spam Security Shield Verification
-        $spam_check = gfx_verify_form_submission($conn, 'home_quote', [
-            'name'    => $name,
-            'email'   => $email,
-            'message' => $message
-        ], [
-            'require_csrf'   => true,
-            'require_time'   => true,
-            'max_attempts'   => 5,
-            'window_seconds' => 600
-        ]);
+        $spam_check = (isset($conn) && $conn instanceof mysqli)
+            ? gfx_verify_form_submission($conn, 'home_quote', [
+                'name'    => $name,
+                'email'   => $email,
+                'message' => $message
+            ], [
+                'require_csrf'   => true,
+                'require_time'   => true,
+                'max_attempts'   => 5,
+                'window_seconds' => 600
+            ])
+            : ['success' => false, 'is_bot' => false, 'error' => 'Service temporarily unavailable. Please try again shortly.'];
 
         if (!$spam_check['success']) {
-            if ($spam_check['is_bot']) {
-                // Silently fake success for bots
-                echo "<script>alert('Message sent successfully!');window.location='contact.php';</script>";
-                exit;
+            if (!empty($spam_check['is_bot'])) {
+                $quote_success = "Thanks! Your quote request has been received. We'll reply within 24 hours.";
+                $quote_old = ['name' => '', 'email' => '', 'message' => ''];
             } else {
-                $err_alert = addslashes($spam_check['error']);
-                echo "<script>alert('{$err_alert}');</script>";
+                $quote_error = $spam_check['error'] ?: 'Security check failed. Please refresh and try again.';
             }
-        } elseif (!empty($name) && !empty($email) && !empty($message)) {
+        } elseif ($raw_name === '' || $raw_email === '' || $raw_message === '') {
+            $quote_error = 'Please fill in all fields.';
+        } elseif (!filter_var($raw_email, FILTER_VALIDATE_EMAIL)) {
+            $quote_error = 'Please enter a valid email address.';
+        } elseif (isset($conn) && $conn instanceof mysqli) {
             $stmt = $conn->prepare("INSERT INTO contacts (name, email, message) VALUES (?, ?, ?)");
-            $stmt->bind_param("sss", $name, $email, $message);
-
-            if ($stmt->execute()) {
-                echo "<script>alert('Message sent successfully!');window.location='contact.php';</script>";
+            if ($stmt) {
+                $stmt->bind_param("sss", $name, $email, $message);
+                if ($stmt->execute()) {
+                    $quote_success = "Thanks, " . $raw_name . "! Your request has been sent — we'll reply within 24 hours.";
+                    $quote_old = ['name' => '', 'email' => '', 'message' => ''];
+                } else {
+                    $quote_error = 'Failed to send message. Please try again.';
+                }
+                $stmt->close();
             } else {
-                echo "<script>alert('Failed to send message. Please try again.');</script>";
+                $quote_error = 'Failed to send message. Please try again shortly.';
             }
-
-            $stmt->close();
         } else {
-            echo "<script>alert('Please fill all fields.');</script>";
+            $quote_error = 'Service temporarily unavailable. Please try again shortly.';
         }
     }
 
@@ -1664,29 +1689,46 @@ function closePromo() {
     </div>
 </section>
 
-<section class="project-grid">
-<?php
-// Fetch the 4 projects you want to show (latest 4 for example)
-$projectQuery = "SELECT id, project_name, public_description, thumbnail FROM projects WHERE visibility = 'public' ORDER BY created_at LIMIT 4";
-$result = ($conn instanceof mysqli) ? @$conn->query($projectQuery) : false;
+<section class="project-showcase-section" id="featured-case-studies">
+    <div class="container">
+        <div class="project-showcase-header" data-aos="fade-up">
+            <div class="project-showcase-copy">
+                <div class="gfx-eyebrow">
+                    <span class="gfx-eyebrow__dot"></span>
+                    <span>Case Studies</span>
+                </div>
+                <h2 class="project-showcase-title">Selected <span class="gfx-highlight">Projects.</span></h2>
+                <p class="project-showcase-sub">A closer look at how we pair strategy, design, and engineering for real client outcomes.</p>
+            </div>
+            <a href="<?= BASE_URL ?>portfolio" class="gfx-btn gfx-btn--outline">
+                <span>View Full Portfolio</span>
+                <i class="fas fa-arrow-right"></i>
+            </a>
+        </div>
 
-// Predefined layout classes in order
-$layoutClasses = ['project-large', 'project-card', 'project-card', 'project-wide'];
+        <div class="project-grid" data-aos="fade-up">
+        <?php
+        // Fetch 4 spotlight projects
+        $projectQuery = "SELECT id, project_name, category, public_description, thumbnail FROM projects WHERE visibility = 'public' ORDER BY created_at LIMIT 4";
+        $result = ($conn instanceof mysqli) ? @$conn->query($projectQuery) : false;
 
-$index = 0;
-if ($result && $result->num_rows > 0):
-while ($project = $result->fetch_assoc()):
-    $projectName = htmlspecialchars($project['project_name']);
-    $projectDesc = htmlspecialchars($project['public_description']);
-    $projectThumb = htmlspecialchars($project['thumbnail'] ?: 'assets/images/placeholder.png');
-    $projectID = intval($project['id']);
-    $class = $layoutClasses[$index] ?? 'project-card'; // fallback
-?>
-    <div class="project-item <?= $class ?>" style="background-color: var(--accent);">
-        <?php if ($class === 'project-card'): ?>
-            <h2 class="project-title"><?= $projectName ?></h2>
-            <a href="project_details.php?id=<?= $projectID ?>" class="project-link dark">View Project ></a>
-        <?php else: 
+        // Alternating 12-col architectural bento spans: Row 1 (7 + 5), Row 2 (5 + 7)
+        $layoutClasses = ['project-span-wide', 'project-span-compact', 'project-span-compact', 'project-span-wide'];
+
+        $index = 0;
+        if ($result && $result->num_rows > 0):
+        while ($project = $result->fetch_assoc()):
+            $projectName = htmlspecialchars($project['project_name']);
+            $rawCategory = trim((string)($project['category'] ?? ''));
+            $projectCategory = $rawCategory !== '' ? ucwords(str_replace(['-', '_'], ' ', $rawCategory)) : 'Case Study';
+            $rawDesc = trim((string)preg_replace('/\s+/', ' ', strip_tags((string)($project['public_description'] ?? ''))));
+            $projectImgSrc = !empty($project['thumbnail'])
+                ? 'admin/' . htmlspecialchars($project['thumbnail'])
+                : 'assets/images/placeholder.png';
+            $projectID = intval($project['id']);
+            $class = $layoutClasses[$index] ?? 'project-span-compact';
+            $projectNum = str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT);
+
             $p_alt_thumb = $projectName . " by Graphicafix digital solutions agency";
             if (stripos($projectName, 'Qaswa') !== false) {
                 $p_alt_thumb = "Qaswa Elevators brand identity and logo design by Graphicafix";
@@ -1700,63 +1742,162 @@ while ($project = $result->fetch_assoc()):
                 $p_alt_thumb = "Bab-ul-Ilm digital platform project by Graphicafix";
             } elseif (stripos($projectName, 'Glowing Star') !== false) {
                 $p_alt_thumb = "Glowing Star Windows Design Project by Graphicafix";
+            } elseif (stripos($projectName, 'KBRose') !== false) {
+                $p_alt_thumb = "KBRose Foundation School branding project by Graphicafix";
             }
         ?>
-            <img src="admin/<?= $projectThumb ?>" alt="<?= htmlspecialchars($p_alt_thumb) ?>" loading="lazy">
-            <div class="project-info">
-                <h3><?= $projectName ?></h3>
-                <a href="project_details.php?id=<?= $projectID ?>" class="project-link">View Project ></a>
-            </div>
-        <?php endif; ?>
+            <a href="project_details.php?id=<?= $projectID ?>" class="project-item <?= $class ?>" aria-label="<?= $projectName ?>">
+                <article class="project-bento-card">
+                    <div class="project-bento-media">
+                        <img src="<?= $projectImgSrc ?>" alt="<?= htmlspecialchars($p_alt_thumb) ?>" loading="lazy">
+                    </div>
+                    <div class="project-bento-body">
+                        <div class="project-bento-top">
+                            <div class="project-bento-meta">
+                                <span class="project-bento-num"><?= $projectNum ?></span>
+                                <span class="project-bento-sep" aria-hidden="true"></span>
+                                <span class="project-bento-cat"><?= htmlspecialchars($projectCategory) ?></span>
+                            </div>
+                            <span class="project-bento-arrow" aria-hidden="true">
+                                <i class="fas fa-arrow-right"></i>
+                            </span>
+                        </div>
+                        <h3 class="project-bento-title"><?= $projectName ?></h3>
+                        <?php if ($rawDesc !== ''): ?>
+                            <p class="project-bento-desc"><?= htmlspecialchars($rawDesc) ?></p>
+                        <?php endif; ?>
+                    </div>
+                </article>
+            </a>
+        <?php
+            $index++;
+        endwhile;
+        endif;
+        ?>
+        </div>
     </div>
-<?php
-    $index++;
-endwhile;
-endif;
-?>
 </section>
 
-<section id="contact" class="gfx-section gfx-section--alt">
-  <div class="container d-flex justify-content-center align-items-center">
-    <div class="col-12 col-md-9 col-lg-7">
-      
-      <div class="gfx-section-head gfx-section-head--center">
-        <div class="gfx-eyebrow">
-          <span class="gfx-eyebrow__dot"></span>
-          <span>Free Estimate</span>
+<section id="contact" class="gfx-section gfx-section--alt quote-clean-section">
+  <div class="container">
+    <div class="quote-split-shell" data-aos="fade-up">
+      <div class="row g-0 align-items-stretch">
+        <!-- Left Soft-Accent Column (Decluttered) -->
+        <div class="col-lg-5">
+          <div class="quote-info-panel">
+            <div class="quote-info-top">
+              <div class="gfx-eyebrow">
+                <span class="gfx-eyebrow__dot"></span>
+                <span>Free Estimate</span>
+              </div>
+              <h2 class="quote-info-title">Get a Free <span class="gfx-highlight">Quote.</span></h2>
+              <p class="quote-info-sub">
+                Tell us briefly about your project and we'll get back to you within 24 hours with a clear plan.
+              </p>
+            </div>
+
+            <div class="quote-direct-channels">
+              <a href="https://wa.me/923454568986" target="_blank" rel="noopener noreferrer" class="quote-channel-link">
+                <i class="fab fa-whatsapp"></i>
+                <span>+92 345 4568986</span>
+              </a>
+              <a href="mailto:contact@graphicafix.com" class="quote-channel-link">
+                <i class="fas fa-envelope"></i>
+                <span>contact@graphicafix.com</span>
+              </a>
+            </div>
+          </div>
         </div>
-        <h2 class="gfx-section-title">Get a Free <span class="gfx-highlight">Quote</span></h2>
-        <p class="gfx-section-sub">
-          Tell us briefly about your goals and we'll prepare a tailored proposal for your project.
-        </p>
+
+        <!-- Right Clean White Form Column -->
+        <div class="col-lg-7">
+          <div class="quote-form-panel">
+            <?php if ($quote_success !== ''): ?>
+              <div class="quote-success-state" role="status">
+                <div class="quote-success-icon">
+                  <i class="fas fa-check"></i>
+                </div>
+                <h3>Request Sent</h3>
+                <p><?= htmlspecialchars($quote_success) ?></p>
+                <a href="<?= BASE_URL ?>#contact" class="gfx-btn gfx-btn--outline">
+                  <span>Send Another Message</span>
+                </a>
+              </div>
+            <?php else: ?>
+              <?php if ($quote_error !== ''): ?>
+                <div class="quote-alert quote-alert--danger" role="alert">
+                  <i class="fas fa-exclamation-circle"></i>
+                  <span><?= htmlspecialchars($quote_error) ?></span>
+                </div>
+              <?php endif; ?>
+
+              <form id="homeQuoteForm" action="#contact" method="POST">
+                <?= gfx_render_anti_spam_fields('home_quote'); ?>
+                <input type="hidden" name="submit_contact" value="1">
+
+                <div class="row g-3">
+                  <div class="col-md-6">
+                    <label for="quoteName" class="gfx-label">Name</label>
+                    <input type="text"
+                           class="gfx-input"
+                           id="quoteName"
+                           name="name"
+                           value="<?= htmlspecialchars($quote_old['name']) ?>"
+                           placeholder="Your full name"
+                           autocomplete="name"
+                           required>
+                  </div>
+                  <div class="col-md-6">
+                    <label for="quoteEmail" class="gfx-label">Email</label>
+                    <input type="email"
+                           class="gfx-input"
+                           id="quoteEmail"
+                           name="email"
+                           value="<?= htmlspecialchars($quote_old['email']) ?>"
+                           placeholder="you@example.com"
+                           autocomplete="email"
+                           required>
+                  </div>
+                  <div class="col-12">
+                    <label for="quoteMessage" class="gfx-label">Project Brief</label>
+                    <textarea class="gfx-textarea"
+                              id="quoteMessage"
+                              name="message"
+                              rows="5"
+                              placeholder="Tell us about your project, timeline, and goals..."
+                              required><?= htmlspecialchars($quote_old['message']) ?></textarea>
+                  </div>
+                  <div class="col-12 quote-clean-actions">
+                    <button type="submit" id="homeQuoteSubmitBtn" class="gfx-btn gfx-btn--primary gfx-btn--lg">
+                      <span>Request Free Quote</span>
+                      <i class="fas fa-arrow-right"></i>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            <?php endif; ?>
+          </div>
+        </div>
       </div>
-
-      <form class="gfx-form-card" action="" method="POST">
-        <?= gfx_render_anti_spam_fields('home_quote'); ?>
-        <div class="row g-3">
-          <div class="col-md-6">
-            <label for="name" class="gfx-label">Name</label>
-            <input type="text" class="gfx-input" id="name" name="name" placeholder="Your full name" required>
-          </div>
-          <div class="col-md-6">
-            <label for="email" class="gfx-label">Email</label>
-            <input type="email" class="gfx-input" id="email" name="email" placeholder="you@example.com" required>
-          </div>
-          <div class="col-12">
-            <label for="message" class="gfx-label">Project Brief</label>
-            <textarea class="gfx-textarea" id="message" name="message" rows="5" placeholder="Tell us about your project, timeline, and goals..." required></textarea>
-          </div>
-          <div class="col-12 text-center mt-4">
-            <button type="submit" name="submit_contact" class="gfx-btn gfx-btn--primary gfx-btn--lg">
-              <span>Send Message</span>
-              <i class="fas fa-arrow-right"></i>
-            </button>
-          </div>
-        </div>
-      </form>
-
     </div>
   </div>
+
+  <script>
+  (function() {
+    const qForm = document.getElementById('homeQuoteForm');
+    const qBtn  = document.getElementById('homeQuoteSubmitBtn');
+    if (qForm && qBtn) {
+      qForm.addEventListener('submit', function(e) {
+        if (!qForm.checkValidity()) return;
+        setTimeout(function() {
+          if (e.defaultPrevented) return;
+          qBtn.disabled = true;
+          qBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Sending...</span>';
+        }, 0);
+      });
+    }
+  })();
+  </script>
 
   <section class="reviews-section">
     <div class="reviews-header">
