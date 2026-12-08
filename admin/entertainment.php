@@ -1,695 +1,1259 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/entertainment_schema.php';
+ensure_entertainment_schema($conn);
 
-// ── Handle AJAX score save ────────────────────────────────────────────────────
-if (isset($_POST['ajax_save_score'])) {
-    header('Content-Type: application/json');
-    $game     = $_POST['game']  ?? '';
-    $score    = intval($_POST['score'] ?? 0);
-    $allowed  = ['brick_breaker','asteroid_dodge'];
+// ── Initial Leaderboard & Personal Stats ──────────────────────────────────────
+$uid             = (int)($_SESSION['user_id'] ?? 0);
+$currentUsername = (string)($_SESSION['username'] ?? 'Player');
+$currentName     = (string)($_SESSION['name'] ?? $currentUsername);
 
-    if (!in_array($game, $allowed) || $score <= 0) {
-        echo json_encode(['success'=>false]); exit;
+$topBubble = [];
+$bRes = $conn->query("SELECT username, score, played_at FROM game_scores WHERE game='bubble_shooter' ORDER BY score DESC, played_at DESC LIMIT 10");
+if ($bRes) {
+    $topBubble = $bRes->fetch_all(MYSQLI_ASSOC);
+}
+$bubblePlays = (int)($conn->query("SELECT COUNT(*) AS c FROM game_scores WHERE game='bubble_shooter'")->fetch_assoc()['c'] ?? 0);
+
+$myBubbleBest = 0;
+if ($uid > 0) {
+    $bs = $conn->prepare("SELECT MAX(score) AS s FROM game_scores WHERE game='bubble_shooter' AND user_id = ?");
+    if ($bs) {
+        $bs->bind_param('i', $uid);
+        $bs->execute();
+        $myBubbleBest = (int)($bs->get_result()->fetch_assoc()['s'] ?? 0);
+        $bs->close();
     }
-
-    $userId   = $_SESSION['user_id']  ?? null;
-    $username = $_SESSION['username'] ?? $_SESSION['name'] ?? 'Anonymous';
-
-    $stmt = $conn->prepare("INSERT INTO game_scores (user_id, username, game, score) VALUES (?,?,?,?)");
-    $stmt->bind_param("issi", $userId, $username, $game, $score);
-    $stmt->execute();
-
-    // Global rank
-    $esc  = intval($score);
-    $rank = (int)$conn->query("SELECT COUNT(*)+1 AS r FROM game_scores WHERE game='$game' AND score > $esc")->fetch_assoc()['r'];
-
-    // Personal best
-    $uid_clause = $userId ? "AND user_id=".intval($userId) : "AND username='".addslashes($username)."'";
-    $best = (int)$conn->query("SELECT MAX(score) AS s FROM game_scores WHERE game='$game' $uid_clause")->fetch_assoc()['s'];
-
-    echo json_encode(['success'=>true,'rank'=>$rank,'best'=>$best]);
-    exit;
 }
 
-// ── Leaderboard data ──────────────────────────────────────────────────────────
-$topBrick = $conn->query("SELECT username, score, played_at FROM game_scores WHERE game='brick_breaker'  ORDER BY score DESC LIMIT 10")->fetch_all(MYSQLI_ASSOC);
-$topDodge = $conn->query("SELECT username, score, played_at FROM game_scores WHERE game='asteroid_dodge' ORDER BY score DESC LIMIT 10")->fetch_all(MYSQLI_ASSOC);
+$topC4 = [];
+$cRes = $conn->query("SELECT username, display_name, wins, losses, draws, win_streak, best_streak, rating FROM game_mp_stats WHERE game='connect_four' ORDER BY rating DESC, wins DESC, best_streak DESC LIMIT 10");
+if ($cRes) {
+    $topC4 = $cRes->fetch_all(MYSQLI_ASSOC);
+}
+$c4Matches = (int)($conn->query("SELECT COUNT(*) AS c FROM game_matches WHERE game='connect_four' AND status='finished'")->fetch_assoc()['c'] ?? 0);
 
-$brickPlays = (int)$conn->query("SELECT COUNT(*) c FROM game_scores WHERE game='brick_breaker'")->fetch_assoc()['c'];
-$dodgePlays = (int)$conn->query("SELECT COUNT(*) c FROM game_scores WHERE game='asteroid_dodge'")->fetch_assoc()['c'];
-
-$uid     = $_SESSION['user_id'] ?? 0;
-$myBrick = $myDodge = 0;
-if ($uid) {
-    $myBrick = (int)$conn->query("SELECT MAX(score) s FROM game_scores WHERE game='brick_breaker'  AND user_id=$uid")->fetch_assoc()['s'];
-    $myDodge = (int)$conn->query("SELECT MAX(score) s FROM game_scores WHERE game='asteroid_dodge' AND user_id=$uid")->fetch_assoc()['s'];
+$myC4 = ['wins' => 0, 'losses' => 0, 'draws' => 0, 'rating' => 1000, 'best_streak' => 0];
+if ($uid > 0) {
+    $cs = $conn->prepare("SELECT wins, losses, draws, rating, best_streak FROM game_mp_stats WHERE game='connect_four' AND user_id = ? LIMIT 1");
+    if ($cs) {
+        $cs->bind_param('i', $uid);
+        $cs->execute();
+        if ($row = $cs->get_result()->fetch_assoc()) {
+            $myC4 = [
+                'wins'        => (int)$row['wins'],
+                'losses'      => (int)$row['losses'],
+                'draws'       => (int)$row['draws'],
+                'rating'      => (int)$row['rating'],
+                'best_streak' => (int)$row['best_streak'],
+            ];
+        }
+        $cs->close();
+    }
 }
 
-$currentUser = htmlspecialchars($_SESSION['username'] ?? $_SESSION['name'] ?? 'Player', ENT_QUOTES);
+$assetV  = time();
+$baseUrl = defined('BASE_URL') ? BASE_URL : '../';
 ?>
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-:root{
-    --neon-pink:#ff2d9b; --neon-yellow:#ffe600;
-    --neon-blue: var(--accent); --neon-green: var(--accent);
-    --light-bg:#f9f9f9;   --card-bg:#ffffff;
-    --card-border:#d0d4da; --text-dim:#6c7a8a;
-    --fd:'Orbitron',monospace; --fb:'Rajdhani',sans-serif;
-}
-
-/* ── Wrapper ───────────────────────────────────────────── */
-.ent-wrap{
-    background:; border-radius:16px;
-    padding:28px 28px 48px; margin-bottom:30px;
-    position:relative; overflow:hidden;
-}
-.ent-wrap::before{
-    content:''; position:absolute; inset:0; pointer-events:none;
-    background-image:
-        linear-gradient(rgba(0,200,255,.05) 1px,transparent 1px),
-        linear-gradient(90deg,rgba(0,200,255,.05) 1px,transparent 1px);
-    background-size:40px 40px;
-}
-
-/* ── Hero ──────────────────────────────────────────────── */
-.ent-hero{text-align:left;padding:20px 0 36px;position:relative;}
-.ent-tag {font-family:var(--fd);font-size:9px;letter-spacing:.35em;color:var(--neon-green);text-transform:uppercase;margin-bottom:10px;}
-.ent-h1  {font-family:var(--fd);font-size:clamp(26px,4.5vw,50px);font-weight:900;color:#0d0d0d;line-height:1;margin:0;text-shadow:0 0 10px rgba(0,200,255,.2);}
-.ent-h1 span{color:var(--neon-blue);text-shadow:0 0 12px var(--neon-blue);}
-.ent-sub {font-family:var(--fb);font-size:15px;color:var(--text-dim);margin-top:10px;letter-spacing:.05em;}
-
-.pb-strip{display:flex;justify-content:left;gap:24px;margin-top:18px;flex-wrap:wrap;}
-.pb-chip{
-    font-family:var(--fd);font-size:10px;letter-spacing:.1em;
-    padding:6px 18px;border-radius:100px;
-    border:1px solid var(--card-border);background:var(--card-bg);color:var(--text-dim);
-}
-.pb-chip span{color:#0d0d0d;margin-left:6px;}
-
-/* ── Games grid ────────────────────────────────────────── */
-.games-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px;}
-@media(max-width:900px){.games-grid{grid-template-columns:1fr;}}
-@media(max-width:500px){.games-grid{gap:16px;}}
-
-/* ── Game card ─────────────────────────────────────────── */
-.game-card{
-    background:var(--card-bg);border:1px solid var(--card-border);
-    border-radius:14px;overflow:hidden;position:relative;
-    transition:transform .2s,box-shadow .2s;
-}
-.game-card:hover{transform:translateY(-3px);}
-
-.gc-header{
-    padding:14px 20px 12px;display:flex;align-items:center;
-    justify-content:space-between;border-bottom:1px solid var(--card-border);
-}
-.gc-title-row{display:flex;align-items:center;gap:10px;}
-.gc-icon{font-size:20px;color:var(--neon-blue);}
-.gc-name{font-family:var(--fd);font-size:12px;font-weight:700;color:#0d0d0d;letter-spacing:.08em;}
-
-.score-badge{
-    font-family:var(--fd);font-size:10px;font-weight:700;
-    padding:4px 12px;border-radius:100px;
-}
-
-.gc-canvas-wrap{
-    position:relative;display:flex;align-items:center;justify-content:center;
-    background:#e5e7eb;
-}
-canvas{display:block;image-rendering:pixelated;}
-
-.gc-controls{
-    padding:10px 16px;display:flex;align-items:center;
-    justify-content:space-between;gap:8px;
-    border-top:1px solid var(--card-border);flex-wrap:wrap;
-}
-.ctrl-hint{font-family:var(--fb);font-size:12px;color:var(--text-dim);letter-spacing:.04em;}
-.ctrl-hint kbd{
-    background:#f0f0f5;border:1px solid #c0c4d0;border-radius:4px;
-    padding:1px 6px;font-size:11px;color:#0d0d0d;font-family:var(--fb);
-}
-.btn-reset{
-    font-family:var(--fd);font-size:9px;font-weight:700;letter-spacing:.1em;
-    padding:6px 14px;border-radius:6px;border:1px solid var(--card-border);
-    background:transparent;color:var(--text-dim);cursor:pointer;
-    transition:all .15s;text-transform:uppercase;
-}
-
-/* ── Overlay ───────────────────────────────────────────── */
-.game-overlay{
-    position:absolute;inset:0;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;
-    background:rgba(245,245,245,.95);backdrop-filter:blur(3px);
-    z-index:10;gap:8px;padding:20px;
-}
-.ov-title{font-family:var(--fd);font-size:17px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--neon-blue);text-shadow:0 0 10px var(--neon-blue);}
-.ov-msg  {font-family:var(--fd);font-size:11px;color:#6c7a8a;letter-spacing:.1em;text-align:center;}
-.ov-rank {font-family:var(--fd);font-size:10px;letter-spacing:.1em;text-align:center;margin-top:2px;}
-.ov-btn  {
-    margin-top:10px;font-family:var(--fd);font-size:10px;font-weight:700;
-    letter-spacing:.15em;padding:10px 26px;border-radius:8px;border:2px solid var(--neon-blue);
-    cursor:pointer;text-transform:uppercase;transition:all .15s;
-    background:color-mix(in srgb,var(--neon-blue) 10%,transparent);color:var(--neon-blue);
-}
-.ov-btn:hover{opacity:.85;transform:scale(1.04);}
-.ov-saving{
-    font-family:var(--fb);font-size:12px;color:var(--text-dim);
-    animation:pulse .8s ease-in-out infinite alternate;
-}
-
-/* ── Colour themes ─────────────────────────────────────── */
-.game-brick{--gc:var(--neon-pink);}
-.game-dodge{--gc:var(--neon-yellow);}
-
-.game-card:hover   {box-shadow:0 8px 40px rgba(0,0,0,.1),0 0 0 1px var(--gc,#d0d4da);}
-.score-badge       {background:color-mix(in srgb,var(--gc) 14%,transparent);color:var(--gc);}
-.ov-btn            {border-color:var(--gc);background:color-mix(in srgb,var(--gc) 10%,transparent);color:var(--gc);}
-.btn-reset:hover   {border-color:var(--gc);color:var(--gc);}
-
-/* ── Leaderboard ───────────────────────────────────────── */
-.lb-section{margin-top:44px;}
-
-.lb-head{display:flex;align-items:center;gap:14px;margin-bottom:22px;}
-.lb-title{
-    font-family:var(--fd);font-size:17px;font-weight:900;
-    color:#0d0d0d;letter-spacing:.12em;white-space:nowrap;
-}
-.lb-title span{color:var(--neon-blue);text-shadow:0 0 10px var(--neon-blue);}
-.lb-divider{flex:1;height:1px;background:linear-gradient(90deg,var(--card-border),transparent);}
-
-.lb-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;}
-@media(max-width:900px){.lb-grid{grid-template-columns:1fr;}}
-@media(max-width:500px){.lb-grid{gap:16px;}}
-
-.lb-card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;overflow:hidden;}
-
-.lb-card-head{
-    padding:13px 18px;display:flex;align-items:center;
-    justify-content:space-between;border-bottom:1px solid var(--card-border);
-}
-.lb-card-title{font-family:var(--fd);font-size:11px;font-weight:700;color:#0d0d0d;letter-spacing:.1em;display:flex;align-items:center;gap:8px;}
-.lb-plays{font-family:var(--fb);font-size:12px;color:var(--text-dim);}
-
-.lb-tbl{width:100%;border-collapse:collapse;}
-.lb-tbl th{
-    padding:9px 16px;text-align:left;
-    font-family:var(--fd);font-size:8px;font-weight:700;
-    color:var(--text-dim);text-transform:uppercase;letter-spacing:.14em;
-    border-bottom:1px solid var(--card-border);background:rgba(0,0,0,.02);
-}
-.lb-tbl th.r{text-align:right;}
-.lb-tbl td{
-    padding:10px 16px;font-family:var(--fb);font-size:14px;
-    color:#0d0d0d;border-bottom:1px solid rgba(208,212,218,.5);
-    vertical-align:middle;
-}
-.lb-tbl tr:last-child td{border-bottom:none;}
-.lb-tbl td.r{text-align:right;}
-
-.rank-1 td{color:#0d0d0d;background:rgba(255,230,0,.08);}
-.rank-2 td{color:#6c7a8a;}
-.rank-3 td{color:#a0a0a0;}
-
-.medal{font-size:16px;line-height:1;}
-.p-name{font-weight:600;color:#1a202c;}
-.rank-1 .p-name{color:#0d0d0d;}
-
-.s-num{font-family:var(--fd);font-size:13px;font-weight:700;}
-.rank-1 .s-num{color:var(--neon-yellow);text-shadow:0 0 6px rgba(255,230,0,.5);}
-.rank-2 .s-num{color:#8a8a8a;}
-.rank-3 .s-num{color:#cd7f32;}
-
-.s-date{font-size:12px;color:var(--text-dim);}
-.lb-empty{
-    padding:34px 16px;text-align:center;
-    font-family:var(--fb);font-size:14px;color:var(--text-dim);letter-spacing:.06em;
-}
-
-@keyframes pulse{to{opacity:.3;}}
-@keyframes rowIn{from{opacity:0;background:rgba(0,255,157,.05);}to{opacity:1;}}
-</style>
+<link rel="stylesheet" href="<?= htmlspecialchars($baseUrl, ENT_QUOTES) ?>assets/css/entertainment.css?v=<?= $assetV ?>">
 
 <div class="ent-wrap">
 
-<!-- ── Hero ─────────────────────────────────────────────────── -->
-<div class="ent-hero">
-    <div class="ent-tag"><i class="fas fa-bolt"></i> Break Room</div>
-    <h1 class="ent-h1">GAME <span>ZONE</span></h1>
-    <div class="pb-strip">
-        <div class="pb-chip"><i class="fas fa-circle text-danger"></i> MY BRICK BEST <span id="myBrickBest"><?= $myBrick ?: '—' ?></span></div>
-        <div class="pb-chip"><i class="fas fa-rocket"></i> MY DODGE BEST <span id="myDodgeBest"><?= $myDodge ?: '—' ?></span></div>
-    </div>
-</div>
-
-<!-- ── Games ─────────────────────────────────────────────────── -->
-<div class="games-grid">
-
-    <!-- BRICK BREAKER -->
-    <div class="game-card game-brick">
-        <div class="gc-header">
-            <div class="gc-title-row">
-                <span class="gc-icon"><i class="fas fa-circle text-danger"></i></span>
-                <span class="gc-name">BRICK BREAKER</span>
-            </div>
-            <span class="score-badge" id="brickBadge">SCORE: 0</span>
-        </div>
-        <div class="gc-canvas-wrap" style="height:320px;">
-            <canvas id="brickCanvas" width="480" height="320"></canvas>
-            <div class="game-overlay" id="brickOverlay">
-                <div class="ov-title">BRICK BREAKER</div>
-                <div class="ov-msg"    id="brickMsg">Break all the bricks!</div>
-                <div class="ov-rank"   id="brickRank" style="display:none;"></div>
-                <div class="ov-saving" id="brickSaving" style="display:none;">Saving score…</div>
-                <button class="ov-btn" id="brickBtn" onclick="startBrick()">▶ START</button>
+    <!-- ── Clean Native Workspace Header ───────────────────────────────────── -->
+    <div class="ent-topbar">
+        <div class="ent-title-group">
+            <div class="ent-title-icon"><i class="fas fa-gamepad"></i></div>
+            <div>
+                <h1 class="ent-title" id="entPageTitle">Entertainment Hub</h1>
+                <p class="ent-subtitle" id="entPageSubtitle">Choose a game to jump in</p>
             </div>
         </div>
-        <div class="gc-controls">
-            <div class="ctrl-hint"><kbd>←</kbd><kbd>→</kbd> or <kbd>Mouse</kbd> to move paddle</div>
-            <button class="btn-reset" onclick="resetBrick()">↺ Reset</button>
+
+        <div class="ent-topbar-controls">
+            <button type="button" class="ent-back-btn hidden" id="entBackBtn">
+                <i class="fas fa-arrow-left"></i>
+                <span>All Games</span>
+            </button>
+
+            <button type="button" class="ent-icon-btn active" id="entSfxToggle" title="Toggle Sound Effects" aria-label="Toggle Sound Effects">
+                <i class="fas fa-volume-up" id="entSfxIcon"></i>
+            </button>
         </div>
     </div>
 
-    <!-- ASTEROID DODGE -->
-    <div class="game-card game-dodge">
-        <div class="gc-header">
-            <div class="gc-title-row">
-                <span class="gc-icon"><i class="fas fa-rocket"></i></span>
-                <span class="gc-name">ASTEROID DODGE</span>
+    <!-- ════════════════════════════════════════════════════════════════════════
+         HUB HOME: 2 CUSTOM COVER GAME CARDS
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section class="ent-hub-view" id="entHubView">
+        <div class="ent-cards-grid">
+
+            <!-- Card 1: Bubble Shooter -->
+            <article class="ent-game-card" role="button" tabindex="0" data-open-game="bubble" aria-label="Open Bubble Shooter">
+                <div class="ent-cover-wrap">
+                    <svg class="ent-cover-svg" viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="bsBg" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0%" stop-color="#022a28"/>
+                                <stop offset="55%" stop-color="#03423f"/>
+                                <stop offset="100%" stop-color="#012423"/>
+                            </linearGradient>
+                            <radialGradient id="bsGlow" cx="62%" cy="38%" r="48%">
+                                <stop offset="0%" stop-color="#b8f35a" stop-opacity="0.22"/>
+                                <stop offset="100%" stop-color="#b8f35a" stop-opacity="0"/>
+                            </radialGradient>
+                            <radialGradient id="bCoral" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#ffa6b8"/>
+                                <stop offset="45%" stop-color="#e84865"/>
+                                <stop offset="100%" stop-color="#941630"/>
+                            </radialGradient>
+                            <radialGradient id="bCyan" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#a8f0fc"/>
+                                <stop offset="45%" stop-color="#16b8d4"/>
+                                <stop offset="100%" stop-color="#0b6273"/>
+                            </radialGradient>
+                            <radialGradient id="bLime" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#e5ffb8"/>
+                                <stop offset="45%" stop-color="#9be545"/>
+                                <stop offset="100%" stop-color="#41780e"/>
+                            </radialGradient>
+                            <radialGradient id="bAmber" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#ffeda8"/>
+                                <stop offset="45%" stop-color="#f5b82e"/>
+                                <stop offset="100%" stop-color="#996406"/>
+                            </radialGradient>
+                            <radialGradient id="bIris" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#ddd0ff"/>
+                                <stop offset="45%" stop-color="#8b6cf6"/>
+                                <stop offset="100%" stop-color="#48299e"/>
+                            </radialGradient>
+                            <radialGradient id="bTerra" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#ffccb0"/>
+                                <stop offset="45%" stop-color="#f07c41"/>
+                                <stop offset="100%" stop-color="#96390c"/>
+                            </radialGradient>
+                        </defs>
+
+                        <rect width="640" height="360" fill="url(#bsBg)"/>
+                        <rect width="640" height="360" fill="url(#bsGlow)"/>
+
+                        <!-- Subtle vertical rails -->
+                        <g stroke="#ffffff" stroke-opacity="0.05" stroke-width="1">
+                            <line x1="80" y1="0" x2="80" y2="360"/>
+                            <line x1="160" y1="0" x2="160" y2="360"/>
+                            <line x1="240" y1="0" x2="240" y2="360"/>
+                            <line x1="320" y1="0" x2="320" y2="360"/>
+                            <line x1="400" y1="0" x2="400" y2="360"/>
+                            <line x1="480" y1="0" x2="480" y2="360"/>
+                            <line x1="560" y1="0" x2="560" y2="360"/>
+                        </g>
+
+                        <!-- Hexagonal Bubble Canopy (Top 3 Rows) -->
+                        <g>
+                            <!-- Row 0 -->
+                            <circle cx="92"  cy="56" r="29" fill="url(#bCyan)"/>
+                            <circle cx="152" cy="56" r="29" fill="url(#bCoral)"/>
+                            <circle cx="212" cy="56" r="29" fill="url(#bCoral)"/>
+                            <circle cx="272" cy="56" r="29" fill="url(#bLime)"/>
+                            <circle cx="332" cy="56" r="29" fill="url(#bLime)"/>
+                            <circle cx="392" cy="56" r="29" fill="url(#bAmber)"/>
+                            <circle cx="452" cy="56" r="29" fill="url(#bIris)"/>
+                            <circle cx="512" cy="56" r="29" fill="url(#bCyan)"/>
+                            <circle cx="572" cy="56" r="29" fill="url(#bTerra)"/>
+                            <!-- Row 1 (hex offset) -->
+                            <circle cx="122" cy="108" r="29" fill="url(#bAmber)"/>
+                            <circle cx="182" cy="108" r="29" fill="url(#bCoral)"/>
+                            <circle cx="242" cy="108" r="29" fill="url(#bCyan)"/>
+                            <circle cx="302" cy="108" r="29" fill="url(#bLime)"/>
+                            <circle cx="362" cy="108" r="29" fill="url(#bLime)"/>
+                            <circle cx="422" cy="108" r="29" fill="url(#bIris)"/>
+                            <circle cx="482" cy="108" r="29" fill="url(#bCoral)"/>
+                            <circle cx="542" cy="108" r="29" fill="url(#bAmber)"/>
+                            <!-- Row 2 -->
+                            <circle cx="152" cy="160" r="29" fill="url(#bIris)"/>
+                            <circle cx="212" cy="160" r="29" fill="url(#bCyan)"/>
+                            <circle cx="332" cy="160" r="29" fill="url(#bLime)" stroke="#b8f35a" stroke-width="2.5"/>
+                            <circle cx="392" cy="160" r="29" fill="url(#bTerra)"/>
+                            <circle cx="452" cy="160" r="29" fill="url(#bCoral)"/>
+                        </g>
+
+                        <!-- Glossy specular highlights on key bubbles -->
+                        <g fill="#ffffff" fill-opacity="0.38">
+                            <ellipse cx="143" cy="46" rx="9" ry="5" transform="rotate(-32 143 46)"/>
+                            <ellipse cx="203" cy="46" rx="9" ry="5" transform="rotate(-32 203 46)"/>
+                            <ellipse cx="263" cy="46" rx="9" ry="5" transform="rotate(-32 263 46)"/>
+                            <ellipse cx="323" cy="46" rx="9" ry="5" transform="rotate(-32 323 46)"/>
+                            <ellipse cx="293" cy="98" rx="9" ry="5" transform="rotate(-32 293 98)"/>
+                            <ellipse cx="353" cy="98" rx="9" ry="5" transform="rotate(-32 353 98)"/>
+                            <ellipse cx="323" cy="150" rx="9" ry="5" transform="rotate(-32 323 150)"/>
+                            <ellipse cx="443" cy="150" rx="9" ry="5" transform="rotate(-32 443 150)"/>
+                        </g>
+
+                        <!-- Pop sparkles around matched lime cluster -->
+                        <g fill="#b8f35a">
+                            <circle cx="292" cy="166" r="4" opacity="0.9"/>
+                            <circle cx="372" cy="144" r="3" opacity="0.8"/>
+                            <circle cx="356" cy="192" r="2.5" opacity="0.7"/>
+                            <path d="M278 136 l3 7 7 3 -7 3 -3 7 -3-7 -7-3 7-3z" opacity="0.9"/>
+                        </g>
+
+                        <!-- Aim laser bank trajectory -->
+                        <polyline points="320,322 508,232 365,196" fill="none" stroke="#b8f35a" stroke-width="3" stroke-dasharray="7 9" stroke-linecap="round" opacity="0.75"/>
+                        <!-- Ghost landing target ring -->
+                        <circle cx="356" cy="194" r="26" fill="none" stroke="#b8f35a" stroke-width="2.5" stroke-dasharray="5 5" opacity="0.65"/>
+
+                        <!-- Launcher turret at bottom center -->
+                        <rect x="0" y="298" width="640" height="62" fill="#011f1e" fill-opacity="0.72"/>
+                        <g transform="translate(320,326) rotate(42)">
+                            <rect x="-13" y="-52" width="26" height="44" rx="8" fill="#0c524f" stroke="#b8f35a" stroke-opacity="0.55" stroke-width="2"/>
+                        </g>
+                        <circle cx="320" cy="326" r="34" fill="#023836" stroke="#b8f35a" stroke-opacity="0.45" stroke-width="2.5"/>
+                        <circle cx="320" cy="326" r="24" fill="url(#bLime)"/>
+                        <ellipse cx="312" cy="318" rx="8" ry="4.5" fill="#ffffff" fill-opacity="0.42" transform="rotate(-32 312 318)"/>
+
+                        <!-- Next bubble dock -->
+                        <circle cx="222" cy="330" r="22" fill="#023836" stroke="#ffffff" stroke-opacity="0.2" stroke-width="1.8"/>
+                        <circle cx="222" cy="330" r="15" fill="url(#bCoral)"/>
+                    </svg>
+
+                    <div class="ent-cover-badges">
+                        <span class="ent-cover-pill"><i class="fas fa-user"></i> Solo Arcade</span>
+                    </div>
+                </div>
+
+                <div class="ent-card-body">
+                    <div class="ent-card-copy">
+                        <h2>Bubble Shooter</h2>
+                        <p>Aim bank shots, pop matching color clusters, trigger avalanches, and unlock Bomb &amp; Rainbow orbs on 3× combos.</p>
+                    </div>
+                    <div class="ent-card-meta-row">
+                        <div class="ent-card-stat">
+                            <span class="ent-card-stat-lbl">Your Best</span>
+                            <span class="ent-card-stat-val" id="hubBubbleBest"><?= $myBubbleBest ? number_format($myBubbleBest) : 'No score yet' ?></span>
+                        </div>
+                        <span class="ent-play-cta">Play Now <i class="fas fa-arrow-right"></i></span>
+                    </div>
+                </div>
+            </article>
+
+            <!-- Card 2: Connect Four -->
+            <article class="ent-game-card" role="button" tabindex="0" data-open-game="connect4" aria-label="Open Connect Four">
+                <div class="ent-cover-wrap">
+                    <svg class="ent-cover-svg" viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="c4Bg" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0%" stop-color="#eef5f4"/>
+                                <stop offset="100%" stop-color="#dceae8"/>
+                            </linearGradient>
+                            <linearGradient id="c4Board" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#035e5b"/>
+                                <stop offset="55%" stop-color="#024442"/>
+                                <stop offset="100%" stop-color="#013130"/>
+                            </linearGradient>
+                            <radialGradient id="dRed" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#ff99b0"/>
+                                <stop offset="45%" stop-color="#e11d48"/>
+                                <stop offset="100%" stop-color="#881337"/>
+                            </radialGradient>
+                            <radialGradient id="dGold" cx="35%" cy="30%" r="68%">
+                                <stop offset="0%" stop-color="#fef08a"/>
+                                <stop offset="45%" stop-color="#eab308"/>
+                                <stop offset="100%" stop-color="#9a5c04"/>
+                            </radialGradient>
+                            <filter id="c4Shadow" x="-10%" y="-10%" width="120%" height="125%">
+                                <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#024442" flood-opacity="0.22"/>
+                            </filter>
+                        </defs>
+
+                        <rect width="640" height="360" fill="url(#c4Bg)"/>
+                        <!-- Subtle soft decorative circles -->
+                        <circle cx="96" cy="290" r="110" fill="#024442" fill-opacity="0.05"/>
+                        <circle cx="560" cy="70" r="95" fill="#b8f35a" fill-opacity="0.2"/>
+
+                        <!-- Floating disc poised above column 4 -->
+                        <circle cx="384" cy="40" r="21" fill="url(#dGold)"/>
+                        <circle cx="384" cy="40" r="14" fill="none" stroke="#fef9c3" stroke-opacity="0.55" stroke-width="2"/>
+                        <path d="M378 68 l6 7 6-7" fill="none" stroke="#024442" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
+
+                        <!-- Physical Brand-Teal Connect Four Board -->
+                        <g filter="url(#c4Shadow)">
+                            <rect x="116" y="82" width="408" height="248" rx="18" fill="url(#c4Board)" stroke="#b8f35a" stroke-opacity="0.35" stroke-width="2"/>
+                            <!-- Base feet -->
+                            <rect x="106" y="322" width="428" height="14" rx="7" fill="#012a29"/>
+                        </g>
+
+                        <!-- 7x4 visible tabletop rows of slots & discs -->
+                        <g>
+                            <!-- Row 0 (top) -->
+                            <circle cx="160" cy="120" r="21" fill="#e2eceb"/>
+                            <circle cx="216" cy="120" r="21" fill="#e2eceb"/>
+                            <circle cx="272" cy="120" r="21" fill="#e2eceb"/>
+                            <circle cx="328" cy="120" r="21" fill="#e2eceb"/>
+                            <circle cx="384" cy="120" r="21" fill="#e2eceb"/>
+                            <circle cx="440" cy="120" r="21" fill="url(#dRed)"/>
+                            <circle cx="496" cy="120" r="21" fill="#e2eceb"/>
+
+                            <!-- Row 1 -->
+                            <circle cx="160" cy="176" r="21" fill="#e2eceb"/>
+                            <circle cx="216" cy="176" r="21" fill="#e2eceb"/>
+                            <circle cx="272" cy="176" r="21" fill="url(#dGold)"/>
+                            <circle cx="328" cy="176" r="21" fill="#e2eceb"/>
+                            <circle cx="384" cy="176" r="21" fill="url(#dRed)"/>
+                            <circle cx="440" cy="176" r="21" fill="url(#dGold)"/>
+                            <circle cx="496" cy="176" r="21" fill="#e2eceb"/>
+
+                            <!-- Row 2 -->
+                            <circle cx="160" cy="232" r="21" fill="#e2eceb"/>
+                            <circle cx="216" cy="232" r="21" fill="url(#dGold)"/>
+                            <circle cx="272" cy="232" r="21" fill="url(#dRed)"/>
+                            <circle cx="328" cy="232" r="21" fill="url(#dRed)"/>
+                            <circle cx="384" cy="232" r="21" fill="url(#dGold)"/>
+                            <circle cx="440" cy="232" r="21" fill="url(#dRed)"/>
+                            <circle cx="496" cy="232" r="21" fill="#e2eceb"/>
+
+                            <!-- Row 3 (bottom) -->
+                            <circle cx="160" cy="288" r="21" fill="url(#dGold)"/>
+                            <circle cx="216" cy="288" r="21" fill="url(#dRed)"/>
+                            <circle cx="272" cy="288" r="21" fill="url(#dRed)"/>
+                            <circle cx="328" cy="288" r="21" fill="url(#dGold)"/>
+                            <circle cx="384" cy="288" r="21" fill="url(#dRed)"/>
+                            <circle cx="440" cy="288" r="21" fill="url(#dGold)"/>
+                            <circle cx="496" cy="288" r="21" fill="url(#dGold)"/>
+                        </g>
+
+                        <!-- Winning 4-in-a-row diagonal glow rings (Red: (272,288)->(328,232)->(384,176)->(440,120)) -->
+                        <g fill="none" stroke="#b8f35a" stroke-width="4">
+                            <circle cx="272" cy="288" r="22.5"/>
+                            <circle cx="328" cy="232" r="22.5"/>
+                            <circle cx="384" cy="176" r="22.5"/>
+                            <circle cx="440" cy="120" r="22.5"/>
+                        </g>
+                        <line x1="272" y1="288" x2="440" y2="120" stroke="#b8f35a" stroke-width="3" stroke-dasharray="6 6" opacity="0.7"/>
+                    </svg>
+
+                    <div class="ent-cover-badges">
+                        <span class="ent-cover-pill"><i class="fas fa-users"></i> 1v1 Multiplayer · vs AI</span>
+                        <span class="ent-cover-pill live hidden" id="c4HubLiveBadge">
+                            <span class="ent-live-dot"></span>
+                            <span id="c4HubLiveText">1 open room</span>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="ent-card-body">
+                    <div class="ent-card-copy">
+                        <h2>Connect Four</h2>
+                        <p>Challenge teammates live in private 1v1 rooms with instant rematches and rankings, or practice solo against AI.</p>
+                    </div>
+                    <div class="ent-card-meta-row">
+                        <div class="ent-card-stat">
+                            <span class="ent-card-stat-lbl">Your Rating</span>
+                            <span class="ent-card-stat-val" id="hubC4Stat"><?= (int)$myC4['rating'] ?> pts · <?= (int)$myC4['wins'] ?>W-<?= (int)$myC4['losses'] ?>L</span>
+                        </div>
+                        <span class="ent-play-cta">Play Now <i class="fas fa-arrow-right"></i></span>
+                    </div>
+                </div>
+            </article>
+
+        </div>
+    </section>
+
+    <!-- ════════════════════════════════════════════════════════════════════════
+         PANEL 1: BUBBLE SHOOTER (Focused Single-Game View)
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section class="ent-game-panel" id="panel-bubble">
+
+        <!-- Main Game Card -->
+        <div class="ent-card">
+            <div class="ent-card-head">
+                <div class="ent-card-title">
+                    <i class="fas fa-dot-circle"></i> Bubble Shooter
+                </div>
+                <div class="ent-head-meta">
+                    <span class="ent-metric">Level <strong id="bsLevelBadge">1</strong></span>
+                    <span class="ent-metric combo" id="bsComboBadge">2× Combo</span>
+                    <span class="ent-metric accent">Score <strong id="bsScoreBadge">0</strong></span>
+                </div>
             </div>
-            <span class="score-badge" id="dodgeBadge">SCORE: 0</span>
-        </div>
-        <div class="gc-canvas-wrap" style="height:320px;">
-            <canvas id="dodgeCanvas" width="480" height="320"></canvas>
-            <div class="game-overlay" id="dodgeOverlay">
-                <div class="ov-title">ASTEROID DODGE</div>
-                <div class="ov-msg"    id="dodgeMsg">Survive as long as you can!</div>
-                <div class="ov-rank"   id="dodgeRank" style="display:none;"></div>
-                <div class="ov-saving" id="dodgeSaving" style="display:none;">Saving score…</div>
-                <button class="ov-btn" id="dodgeBtn" onclick="startDodge()">▶ START</button>
+
+            <div class="ent-stage stage-bubble">
+                <canvas id="bubbleCanvas"></canvas>
+
+                <!-- Start / Pause / Game Over Overlay -->
+                <div class="ent-overlay dark" id="bsOverlay">
+                    <div class="ent-ov-card">
+                        <div class="ent-ov-icon"><i class="fas fa-dot-circle" id="bsOvIcon"></i></div>
+                        <h2 class="ent-ov-title" id="bsOvTitle">Bubble Shooter</h2>
+                        <p class="ent-ov-msg" id="bsOvMsg">Match 3 or more bubbles to pop them. Drag to aim on mobile, release to fire.</p>
+                        <div class="ent-ov-rank" id="bsOvRank" style="display:none;"></div>
+                        <div class="ent-ov-saving" id="bsOvSaving" style="display:none;">Saving score…</div>
+                        <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                            <button type="button" class="ent-btn ent-btn-primary" id="bsStartBtn">
+                                <i class="fas fa-play"></i> Start Game
+                            </button>
+                            <button type="button" class="ent-btn ent-btn-ghost" id="bsRestartOvBtn" style="display:none;">
+                                <i class="fas fa-redo"></i> Restart
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ent-card-foot">
+                <div class="ent-hint desktop-only">
+                    <kbd>Mouse</kbd> / <kbd>←</kbd><kbd>→</kbd> Aim · <kbd>Click</kbd> / <kbd>Space</kbd> Shoot · <kbd>S</kbd> Swap · <kbd>P</kbd> Pause
+                </div>
+                <div class="ent-foot-actions">
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="bsSwapBtn">
+                        <i class="fas fa-exchange-alt"></i> Swap Orb
+                    </button>
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="bsPauseBtn">
+                        <i class="fas fa-pause"></i> Pause
+                    </button>
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="bsResetBtn">
+                        <i class="fas fa-redo"></i> Reset
+                    </button>
+                </div>
             </div>
         </div>
-        <div class="gc-controls">
-            <div class="ctrl-hint"><kbd>←</kbd><kbd>→</kbd> or <kbd>Mouse</kbd> to dodge asteroids</div>
-            <button class="btn-reset" onclick="resetDodge()">↺ Reset</button>
-        </div>
-    </div>
-</div>
 
-<!-- ── Leaderboard ────────────────────────────────────────────── -->
-<div class="lb-section">
-    <div class="lb-head">
-        <div class="lb-title">🏆 LEADER<span>BOARD</span></div>
-        <div class="lb-divider"></div>
-    </div>
-
-    <div class="lb-grid">
-
-        <!-- Brick leaderboard -->
-        <div class="lb-card game-brick">
-            <div class="lb-card-head">
-                <div class="lb-card-title"><i class="fas fa-circle text-danger"></i> BRICK BREAKER</div>
-                <div class="lb-plays" id="brickPlaysCount"><?= $brickPlays ?> plays</div>
+        <!-- Contextual Bubble Shooter Sidebar -->
+        <aside class="ent-side-stack">
+            <div class="ent-card">
+                <div class="ent-card-head">
+                    <div class="ent-card-title"><i class="fas fa-trophy"></i> Leaderboard</div>
+                    <span class="ent-lb-muted" id="bubblePlaysCount"><?= $bubblePlays ?> plays</span>
+                </div>
+                <div class="ent-my-strip">
+                    <span>Your Personal Best</span>
+                    <strong id="myBubbleBest"><?= $myBubbleBest ? number_format($myBubbleBest) : '—' ?></strong>
+                </div>
+                <div id="bubbleLbWrap">
+                    <?php if (empty($topBubble)): ?>
+                        <div class="ent-lb-empty">No scores yet — play a round to set the first record.</div>
+                    <?php else: ?>
+                        <table class="ent-lb-tbl">
+                            <thead>
+                                <tr>
+                                    <th style="width:42px">#</th>
+                                    <th>Player</th>
+                                    <th class="r">Score</th>
+                                    <th class="r">Date</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($topBubble as $i => $row): $n = $i + 1; $isMe = ($row['username'] === $currentUsername); ?>
+                                <tr class="<?= $isMe ? 'is-me' : '' ?>">
+                                    <td><span class="ent-rank-pill <?= $n <= 3 ? 'r' . $n : '' ?>"><?= $n ?></span></td>
+                                    <td><?= htmlspecialchars($row['username']) ?></td>
+                                    <td class="r ent-lb-num"><?= number_format((int)$row['score']) ?></td>
+                                    <td class="r ent-lb-muted"><?= date('M d', strtotime($row['played_at'])) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php endif; ?>
+                </div>
             </div>
-            <?php if (empty($topBrick)): ?>
-            <div class="lb-empty" id="brickLbEmpty">No scores yet — be the first! 🎮</div>
-            <?php else: ?>
-            <table class="lb-tbl">
-                <thead><tr>
-                    <th style="width:38px">#</th>
-                    <th>Player</th>
-                    <th class="r">Score</th>
-                    <th class="r">Date</th>
-                </tr></thead>
-                <tbody id="brickLbBody">
-                <?php foreach ($topBrick as $i => $row): $n=$i+1; ?>
-                <tr class="rank-<?= $n ?>">
-                    <td class="medal"><?= $n===1?'🥇':($n===2?'🥈':($n===3?'🥉':"<span style='color:var(--text-dim);font-family:var(--fd);font-size:10px;'>$n</span>")) ?></td>
-                    <td class="p-name"><?= htmlspecialchars($row['username']) ?></td>
-                    <td class="r s-num"><?= number_format($row['score']) ?></td>
-                    <td class="r s-date"><?= date('M d', strtotime($row['played_at'])) ?></td>
-                </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-            <?php endif; ?>
-        </div>
 
-        <!-- Dodge leaderboard -->
-        <div class="lb-card game-dodge">
-            <div class="lb-card-head">
-                <div class="lb-card-title"><i class="fas fa-rocket"></i> ASTEROID DODGE</div>
-                <div class="lb-plays" id="dodgePlaysCount"><?= $dodgePlays ?> plays</div>
+            <div class="ent-card">
+                <div class="ent-card-head">
+                    <div class="ent-card-title"><i class="fas fa-lightbulb"></i> Quick Tips</div>
+                </div>
+                <div class="ent-tips-body">
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-bolt"></i></span>
+                        <span>Chain <strong>3× combos</strong> to unlock a <strong>Bomb</strong> or <strong>Rainbow</strong> orb.</span>
+                    </div>
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-exchange-alt"></i></span>
+                        <span>Tap <strong>Swap Orb</strong> (or press <strong>S</strong>) anytime to switch your active and next color.</span>
+                    </div>
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-mobile-alt"></i></span>
+                        <span>On touch screens, drag downward below the launcher to cancel a shot.</span>
+                    </div>
+                </div>
             </div>
-            <?php if (empty($topDodge)): ?>
-            <div class="lb-empty" id="dodgeLbEmpty">No scores yet — be the first! 🎮</div>
-            <?php else: ?>
-            <table class="lb-tbl">
-                <thead><tr>
-                    <th style="width:38px">#</th>
-                    <th>Player</th>
-                    <th class="r">Score</th>
-                    <th class="r">Date</th>
-                </tr></thead>
-                <tbody id="dodgeLbBody">
-                <?php foreach ($topDodge as $i => $row): $n=$i+1; ?>
-                <tr class="rank-<?= $n ?>">
-                    <td class="medal"><?= $n===1?'🥇':($n===2?'🥈':($n===3?'🥉':"<span style='color:var(--text-dim);font-family:var(--fd);font-size:10px;'>$n</span>")) ?></td>
-                    <td class="p-name"><?= htmlspecialchars($row['username']) ?></td>
-                    <td class="r s-num"><?= number_format($row['score']) ?></td>
-                    <td class="r s-date"><?= date('M d', strtotime($row['played_at'])) ?></td>
-                </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-            <?php endif; ?>
+        </aside>
+
+    </section>
+
+    <!-- ════════════════════════════════════════════════════════════════════════
+         PANEL 2: CONNECT FOUR (Live 1v1 Multiplayer + AI)
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section class="ent-game-panel" id="panel-connect4">
+
+        <!-- Main Game Card -->
+        <div class="ent-card">
+            <div class="ent-card-head">
+                <div class="ent-card-title">
+                    <i class="fas fa-chess-board"></i> Connect Four
+                </div>
+                <div class="c4-mode-pills">
+                    <button type="button" class="c4-mode-pill active" data-c4-mode="online">
+                        <i class="fas fa-globe"></i> Online 1v1
+                    </button>
+                    <button type="button" class="c4-mode-pill" data-c4-mode="ai">
+                        <i class="fas fa-robot"></i> vs AI
+                    </button>
+                </div>
+            </div>
+
+            <!-- Matchup & Turn Bar -->
+            <div class="c4-matchbar" id="c4Subbar">
+                <div class="c4-players" id="c4PlayersStrip">
+                    <span class="c4-player-tag"><span class="c4-disc p1"></span> Red (Host)</span>
+                    <span class="c4-vs">vs</span>
+                    <span class="c4-player-tag"><span class="c4-disc p2"></span> Gold (Guest)</span>
+                </div>
+                <div class="ent-head-meta" id="c4SubRight">
+                    <span class="c4-status-pill">Lobby</span>
+                </div>
+            </div>
+
+            <div class="ent-stage">
+                <canvas id="c4Canvas"></canvas>
+
+                <!-- Online Lobby Overlay -->
+                <div class="ent-overlay light" id="c4LobbyOverlay">
+                    <div class="c4-lobby-card">
+                        <div>
+                            <h3 class="c4-lobby-title">Multiplayer Lobby</h3>
+                            <p class="c4-lobby-sub">Start a room or join an open teammate match</p>
+                        </div>
+
+                        <div class="c4-rejoin-bar" id="c4RejoinAlert" style="display:none;">
+                            <span id="c4RejoinText">Active match found</span>
+                            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4RejoinBtn">Rejoin</button>
+                        </div>
+
+                        <div class="c4-lobby-row">
+                            <button type="button" class="ent-btn ent-btn-primary" id="c4CreateRoomBtn">
+                                <i class="fas fa-plus"></i> Create Room
+                            </button>
+                            <div class="c4-code-form">
+                                <input type="text" id="c4CodeInput" class="c4-code-input" maxlength="6" placeholder="Code" autocomplete="off">
+                                <button type="button" class="ent-btn ent-btn-lime ent-btn-sm" id="c4JoinCodeBtn">Join</button>
+                            </div>
+                        </div>
+
+                        <div class="c4-lobby-err" id="c4LobbyErr"></div>
+
+                        <div class="c4-rooms-box">
+                            <div class="c4-rooms-head">
+                                <span>Open Rooms</span>
+                                <span id="c4RoomsCount">0 live</span>
+                            </div>
+                            <div class="c4-rooms-list" id="c4RoomsList">
+                                <div class="c4-rooms-empty">Checking for open rooms…</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Waiting for Teammate Overlay -->
+                <div class="ent-overlay light hidden" id="c4WaitingOverlay">
+                    <div class="ent-ov-card">
+                        <div class="ent-ov-icon"><i class="fas fa-hourglass-half fa-spin"></i></div>
+                        <h3 class="ent-ov-title">Waiting for Opponent</h3>
+                        <p class="ent-ov-msg">Share this room code with a teammate, or they can join directly from Open Rooms.</p>
+                        <div class="c4-waiting-code" id="c4WaitingCode" title="Click to copy code">----</div>
+                        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4CopyCodeBtn">
+                                <i class="fas fa-copy"></i> Copy Code
+                            </button>
+                            <button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4CancelRoomBtn">
+                                <i class="fas fa-times"></i> Cancel Room
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating Finished Match Banner -->
+                <div class="c4-result-bar hidden" id="c4ResultBanner">
+                    <div>
+                        <div class="c4-result-title" id="c4ResultTitle">You Win!</div>
+                        <div class="c4-result-sub" id="c4ResultSub">4 in a row</div>
+                    </div>
+                    <div class="c4-result-actions" id="c4ResultActions"></div>
+                </div>
+            </div>
+
+            <div class="ent-card-foot">
+                <div class="ent-hint desktop-only" id="c4FootHint">Tap or click any column to drop your disc.</div>
+                <div class="ent-foot-actions" id="c4FootActions">
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4RefreshLobbyBtn">
+                        <i class="fas fa-sync-alt"></i> Refresh Lobby
+                    </button>
+                </div>
+            </div>
         </div>
 
-    </div>
-</div>
+        <!-- Contextual Connect Four Sidebar -->
+        <aside class="ent-side-stack">
+            <div class="ent-card">
+                <div class="ent-card-head">
+                    <div class="ent-card-title"><i class="fas fa-trophy"></i> Rankings</div>
+                    <span class="ent-lb-muted" id="c4MatchesCount"><?= $c4Matches ?> matches</span>
+                </div>
+                <div class="ent-my-strip">
+                    <span>Your Record</span>
+                    <strong id="myC4Stats"><?= (int)$myC4['wins'] ?>W · <?= (int)$myC4['losses'] ?>L · <?= (int)$myC4['rating'] ?> pts</strong>
+                </div>
+                <div id="c4LbWrap">
+                    <?php if (empty($topC4)): ?>
+                        <div class="ent-lb-empty">No online matches finished yet — challenge a teammate to claim #1.</div>
+                    <?php else: ?>
+                        <table class="ent-lb-tbl">
+                            <thead>
+                                <tr>
+                                    <th style="width:42px">#</th>
+                                    <th>Player</th>
+                                    <th class="r">W-L-D</th>
+                                    <th class="r">Rating</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($topC4 as $i => $row): $n = $i + 1; $isMe = ($row['username'] === $currentUsername); ?>
+                                <tr class="<?= $isMe ? 'is-me' : '' ?>">
+                                    <td><span class="ent-rank-pill <?= $n <= 3 ? 'r' . $n : '' ?>"><?= $n ?></span></td>
+                                    <td><?= htmlspecialchars($row['display_name'] ?: $row['username']) ?></td>
+                                    <td class="r">
+                                        <span class="ent-record">
+                                            <span class="w"><?= (int)$row['wins'] ?></span>-<span class="l"><?= (int)$row['losses'] ?></span>-<span class="d"><?= (int)$row['draws'] ?></span>
+                                        </span>
+                                    </td>
+                                    <td class="r ent-lb-num"><?= number_format((int)$row['rating']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <div class="ent-card">
+                <div class="ent-card-head">
+                    <div class="ent-card-title"><i class="fas fa-info-circle"></i> Scoring &amp; Modes</div>
+                </div>
+                <div class="ent-tips-body">
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-globe"></i></span>
+                        <span><strong>Online 1v1</strong> updates your team rating (+25 win, +5 draw, -15 loss).</span>
+                    </div>
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-robot"></i></span>
+                        <span>Switch to <strong>vs AI</strong> anytime for Easy, Medium, or Hard solo practice.</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+    </section>
 
 </div><!-- /.ent-wrap -->
 
+<script src="<?= htmlspecialchars($baseUrl, ENT_QUOTES) ?>assets/js/arcade_sfx.js?v=<?= $assetV ?>"></script>
+<script src="<?= htmlspecialchars($baseUrl, ENT_QUOTES) ?>assets/js/bubble_shooter.js?v=<?= $assetV ?>"></script>
+<script src="<?= htmlspecialchars($baseUrl, ENT_QUOTES) ?>assets/js/connect_four.js?v=<?= $assetV ?>"></script>
 <script>
-const ME = <?= json_encode($currentUser) ?>;
+(function () {
+    'use strict';
 
-/* ── Score save & leaderboard update ──────────────────────────── */
-async function saveScore(game, score) {
-    const prefix   = game === 'brick_breaker' ? 'brick' : 'dodge';
-    const savingEl = document.getElementById(prefix + 'Saving');
-    const rankEl   = document.getElementById(prefix + 'Rank');
-    const bestEl   = document.getElementById(prefix === 'brick' ? 'myBrickBest' : 'myDodgeBest');
+    const API_URL    = 'entertainment_api.php';
+    const CSRF_TOKEN = <?= json_encode($gfx_csrf_token ?? ($_SESSION['csrf_token'] ?? '')) ?>;
+    const ME = {
+        userId:   <?= (int)$uid ?>,
+        username: <?= json_encode($currentUsername) ?>,
+        name:     <?= json_encode($currentName) ?>
+    };
 
-    savingEl.style.display = 'block';
-    rankEl.style.display   = 'none';
+    function esc(str) {
+        const d = document.createElement('div');
+        d.textContent = str == null ? '' : String(str);
+        return d.innerHTML;
+    }
 
-    try {
-        const fd = new FormData();
-        fd.append('ajax_save_score', '1');
-        fd.append('game', game);
-        fd.append('score', score);
-        const r    = await fetch(window.location.href, { method:'POST', body:fd });
-        const data = await r.json();
-        savingEl.style.display = 'none';
+    function rankBadge(n) {
+        return `<span class="ent-rank-pill ${n <= 3 ? 'r' + n : ''}">${n}</span>`;
+    }
 
-        if (data.success) {
-            const ord = n => n + (['st','nd','rd'][((n%100-11)%10)-1]||'th');
-            rankEl.textContent   = `🏆 Rank #${data.rank} globally  ·  Your best: ${data.best.toLocaleString()}`;
-            rankEl.style.display = 'block';
-            const cur = parseInt(bestEl.textContent)||0;
-            if (score > cur) bestEl.textContent = score.toLocaleString();
-            if (data.rank <= 10) addLeaderboardRow(prefix, score);
+    // ── Sound Toggle ──────────────────────────────────────────────────────────
+    const sfxBtn  = document.getElementById('entSfxToggle');
+    const sfxIcon = document.getElementById('entSfxIcon');
+
+    function syncSfxUI() {
+        const m = window.ArcadeSFX && window.ArcadeSFX.isMuted();
+        sfxBtn.classList.toggle('active', !m);
+        sfxIcon.className = m ? 'fas fa-volume-mute' : 'fas fa-volume-up';
+        sfxBtn.title = m ? 'Sound Muted — Click to Unmute' : 'Sound On — Click to Mute';
+    }
+    syncSfxUI();
+    sfxBtn.addEventListener('click', () => {
+        if (window.ArcadeSFX) {
+            const m = window.ArcadeSFX.toggleMute();
+            syncSfxUI();
+            if (!m) window.ArcadeSFX.swap();
         }
-    } catch(e) {
-        savingEl.style.display = 'none';
-    }
-}
+    });
 
-function addLeaderboardRow(prefix, score) {
-    // Remove empty placeholder if present
-    const emptyId = prefix + 'LbEmpty';
-    const emptyEl = document.getElementById(emptyId);
-    if (emptyEl) emptyEl.remove();
+    // ── Live Leaderboard Updater ──────────────────────────────────────────────
+    function renderLeaderboards(lb) {
+        if (!lb) return;
 
-    let tbody = document.getElementById(prefix + 'LbBody');
-    // If table doesn't exist yet, build it
-    if (!tbody) {
-        const card = document.querySelector(`.game-${prefix==='brick'?'brick':'dodge'} .lb-card`)||document.querySelectorAll('.lb-card')[prefix==='brick'?0:1];
-        const tbl  = document.createElement('table');
-        tbl.className = 'lb-tbl';
-        tbl.innerHTML = `<thead><tr><th style="width:38px">#</th><th>Player</th><th class="r">Score</th><th class="r">Date</th></tr></thead><tbody id="${prefix}LbBody"></tbody>`;
-        card.appendChild(tbl);
-        tbody = document.getElementById(prefix + 'LbBody');
-    }
+        const myB = document.getElementById('myBubbleBest');
+        if (myB) myB.textContent = lb.my_bubble_best ? Number(lb.my_bubble_best).toLocaleString() : '—';
+        const hubB = document.getElementById('hubBubbleBest');
+        if (hubB) hubB.textContent = lb.my_bubble_best ? Number(lb.my_bubble_best).toLocaleString() : 'No score yet';
 
-    const today = new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
-    const tr    = document.createElement('tr');
-    tr.style.animation = 'rowIn .6s ease';
-    tr.innerHTML = `
-        <td class="medal"><i class="fas fa-star"></i></td>
-        <td class="p-name" style="color:var(--neon-green);">${ME}</td>
-        <td class="r s-num" style="color:var(--neon-green);">${score.toLocaleString()}</td>
-        <td class="r s-date">${today}</td>`;
-    tbody.insertBefore(tr, tbody.firstChild);
-    while (tbody.children.length > 10) tbody.removeChild(tbody.lastChild);
-
-    // Increment plays counter
-    const playsEl = document.getElementById(prefix + 'PlaysCount');
-    if (playsEl) {
-        const n = parseInt(playsEl.textContent)||0;
-        playsEl.textContent = (n+1) + ' plays';
-    }
-}
-
-/* ════════════════════════════════════════════════════════════
-   BRICK BREAKER
-════════════════════════════════════════════════════════════ */
-(function(){
-    const C   = document.getElementById('brickCanvas');
-    const ctx = C.getContext('2d');
-    const W=C.width, H=C.height;
-    const ROWS=5, COLS=8, PAD=4;
-    const BW=(W-PAD*(COLS+1))/COLS, BH=18;
-    const COLORS=['#ff2d9b','#ff6d00','#ffe600','#00ff9d','#00c8ff'];
-
-    let paddle,ball,bricks,score,alive,animReq;
-    const keys={};
-
-    function init(){
-        paddle={x:W/2-40,y:H-22,w:80,h:10,speed:6};
-        ball  ={x:W/2,y:H-42,vx:3.2,vy:-3.8,r:7};
-        score=0; alive=false; bricks=[];
-        for(let r=0;r<ROWS;r++)
-            for(let c=0;c<COLS;c++)
-                bricks.push({x:PAD+c*(BW+PAD),y:42+r*(BH+PAD),w:BW,h:BH,alive:true,color:COLORS[r%COLORS.length]});
-        draw();
-    }
-
-    function draw(){
-        ctx.fillStyle='#050810'; ctx.fillRect(0,0,W,H);
-
-        // subtle grid
-        ctx.strokeStyle='rgba(255,45,155,.025)'; ctx.lineWidth=.5;
-        for(let x=0;x<W;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
-        for(let y=0;y<H;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
-
-        // bricks
-        bricks.forEach(b=>{
-            if(!b.alive)return;
-            ctx.shadowBlur=8;ctx.shadowColor=b.color;
-            ctx.fillStyle=b.color;
-            ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,3);ctx.fill();
-            ctx.fillStyle='rgba(255,255,255,.18)';
-            ctx.beginPath();ctx.roundRect(b.x+1,b.y+1,b.w-2,4,2);ctx.fill();
-            ctx.shadowBlur=0;
-        });
-
-        // paddle
-        const g=ctx.createLinearGradient(paddle.x,0,paddle.x+paddle.w,0);
-        g.addColorStop(0,'#a020ff');g.addColorStop(1,'#ff2d9b');
-        ctx.shadowBlur=14;ctx.shadowColor='#ff2d9b';
-        ctx.fillStyle=g;
-        ctx.beginPath();ctx.roundRect(paddle.x,paddle.y,paddle.w,paddle.h,5);ctx.fill();
-        ctx.shadowBlur=0;
-
-        // ball
-        ctx.shadowBlur=20;ctx.shadowColor='#ff2d9b';
-        ctx.fillStyle='#fff';
-        ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();
-        ctx.shadowBlur=0;
-
-        document.getElementById('brickBadge').textContent='SCORE: '+score;
-    }
-
-    function tick(){
-        if(!alive)return;
-        if(keys['ArrowLeft'])  paddle.x=Math.max(0,paddle.x-paddle.speed);
-        if(keys['ArrowRight']) paddle.x=Math.min(W-paddle.w,paddle.x+paddle.speed);
-
-        ball.x+=ball.vx; ball.y+=ball.vy;
-        if(ball.x-ball.r<0){ball.x=ball.r;ball.vx*=-1;}
-        if(ball.x+ball.r>W){ball.x=W-ball.r;ball.vx*=-1;}
-        if(ball.y-ball.r<0){ball.y=ball.r;ball.vy*=-1;}
-        if(ball.y+ball.r>H){endGame('Ball Lost 💔');return;}
-
-        if(ball.y+ball.r>=paddle.y&&ball.y+ball.r<=paddle.y+paddle.h+4&&
-           ball.x>=paddle.x-ball.r&&ball.x<=paddle.x+paddle.w+ball.r&&ball.vy>0){
-            ball.vy=-Math.abs(ball.vy);
-            ball.vx=(ball.x-(paddle.x+paddle.w/2))/(paddle.w/2)*5.5;
+        const myC4 = document.getElementById('myC4Stats');
+        if (myC4 && lb.my_c4) {
+            myC4.textContent = `${lb.my_c4.wins}W · ${lb.my_c4.losses}L · ${lb.my_c4.rating} pts`;
+        }
+        const hubC4 = document.getElementById('hubC4Stat');
+        if (hubC4 && lb.my_c4) {
+            hubC4.textContent = `${lb.my_c4.rating} pts · ${lb.my_c4.wins}W-${lb.my_c4.losses}L`;
         }
 
-        let left=0;
-        bricks.forEach(b=>{
-            if(!b.alive)return;
-            left++;
-            if(ball.x+ball.r>b.x&&ball.x-ball.r<b.x+b.w&&
-               ball.y+ball.r>b.y&&ball.y-ball.r<b.y+b.h){
-                b.alive=false;score+=10;left--;
-                const spd=Math.sqrt(ball.vx**2+ball.vy**2);
-                ball.vx=ball.vx/spd*Math.min(spd*1.015,8);
-                ball.vy=-Math.abs(ball.vy/spd*Math.min(spd*1.015,8));
+        const bCount = document.getElementById('bubblePlaysCount');
+        if (bCount) bCount.textContent = `${lb.bubble_plays || 0} plays`;
+
+        const bWrap = document.getElementById('bubbleLbWrap');
+        if (bWrap) {
+            const rows = lb.bubble_top || [];
+            if (rows.length === 0) {
+                bWrap.innerHTML = `<div class="ent-lb-empty">No scores yet — play a round to set the first record.</div>`;
+            } else {
+                bWrap.innerHTML = `
+                    <table class="ent-lb-tbl">
+                        <thead><tr><th style="width:42px">#</th><th>Player</th><th class="r">Score</th><th class="r">Date</th></tr></thead>
+                        <tbody>
+                            ${rows.map((r, i) => {
+                                const n = i + 1;
+                                const isMe = r.username === ME.username ? 'is-me' : '';
+                                return `<tr class="${isMe}">
+                                    <td>${rankBadge(n)}</td>
+                                    <td>${esc(r.username)}</td>
+                                    <td class="r ent-lb-num">${Number(r.score).toLocaleString()}</td>
+                                    <td class="r ent-lb-muted">${esc(r.date)}</td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>`;
+            }
+        }
+
+        const cCount = document.getElementById('c4MatchesCount');
+        if (cCount) cCount.textContent = `${lb.c4_matches || 0} matches`;
+
+        const cWrap = document.getElementById('c4LbWrap');
+        if (cWrap) {
+            const rows = lb.c4_top || [];
+            if (rows.length === 0) {
+                cWrap.innerHTML = `<div class="ent-lb-empty">No online matches finished yet — challenge a teammate to claim #1.</div>`;
+            } else {
+                cWrap.innerHTML = `
+                    <table class="ent-lb-tbl">
+                        <thead><tr><th style="width:42px">#</th><th>Player</th><th class="r">W-L-D</th><th class="r">Rating</th></tr></thead>
+                        <tbody>
+                            ${rows.map((r, i) => {
+                                const n = i + 1;
+                                const isMe = r.username === ME.username ? 'is-me' : '';
+                                return `<tr class="${isMe}">
+                                    <td>${rankBadge(n)}</td>
+                                    <td>${esc(r.name || r.username)}</td>
+                                    <td class="r"><span class="ent-record"><span class="w">${r.wins}</span>-<span class="l">${r.losses}</span>-<span class="d">${r.draws}</span></span></td>
+                                    <td class="r ent-lb-num">${Number(r.rating).toLocaleString()}</td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>`;
+            }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // 1. BUBBLE SHOOTER
+    // ══════════════════════════════════════════════════════════════════════════
+    const bsOverlay      = document.getElementById('bsOverlay');
+    const bsOvIcon       = document.getElementById('bsOvIcon');
+    const bsOvTitle      = document.getElementById('bsOvTitle');
+    const bsOvMsg        = document.getElementById('bsOvMsg');
+    const bsOvRank       = document.getElementById('bsOvRank');
+    const bsOvSaving     = document.getElementById('bsOvSaving');
+    const bsStartBtn     = document.getElementById('bsStartBtn');
+    const bsRestartOvBtn = document.getElementById('bsRestartOvBtn');
+    const bsPauseBtn     = document.getElementById('bsPauseBtn');
+    const bsScoreEl      = document.getElementById('bsScoreBadge');
+    const bsLevelEl      = document.getElementById('bsLevelBadge');
+    const bsComboEl      = document.getElementById('bsComboBadge');
+
+    const bubbleGame = new window.BubbleShooter({
+        canvas: document.getElementById('bubbleCanvas'),
+        onHudUpdate(hud) {
+            bsScoreEl.textContent = Number(hud.score).toLocaleString();
+            bsLevelEl.textContent = String(hud.level);
+            if (hud.combo >= 2) {
+                bsComboEl.textContent = `${hud.combo}× Combo`;
+                bsComboEl.classList.add('show');
+            } else {
+                bsComboEl.classList.remove('show');
+            }
+        },
+        onStateChange(st) {
+            if (st === 'paused') {
+                bsOvIcon.className = 'fas fa-pause';
+                bsOvTitle.textContent = 'Game Paused';
+                bsOvMsg.textContent   = 'Your progress is saved. Resume whenever you\'re ready.';
+                bsOvRank.style.display = 'none';
+                bsOvSaving.style.display = 'none';
+                bsStartBtn.innerHTML = '<i class="fas fa-play"></i> Resume';
+                bsRestartOvBtn.style.display = 'inline-flex';
+                bsOverlay.classList.remove('hidden');
+                bsPauseBtn.innerHTML = '<i class="fas fa-play"></i> Resume';
+            } else if (st === 'playing') {
+                bsOverlay.classList.add('hidden');
+                bsPauseBtn.innerHTML = '<i class="fas fa-pause"></i> Pause';
+            } else if (st === 'idle') {
+                bsOvIcon.className = 'fas fa-dot-circle';
+                bsOvTitle.textContent = 'Bubble Shooter';
+                bsOvMsg.textContent   = 'Match 3 or more bubbles to pop them. Drag to aim on mobile, release to fire.';
+                bsOvRank.style.display = 'none';
+                bsOvSaving.style.display = 'none';
+                bsStartBtn.innerHTML = '<i class="fas fa-play"></i> Start Game';
+                bsRestartOvBtn.style.display = 'none';
+                bsOverlay.classList.remove('hidden');
+                bsPauseBtn.innerHTML = '<i class="fas fa-pause"></i> Pause';
+            }
+        },
+        async onGameOver(score, level) {
+            bsOvIcon.className = 'fas fa-flag-checkered';
+            bsOvTitle.textContent = 'Game Over';
+            bsOvMsg.textContent   = `Level ${level} reached · Final score ${Number(score).toLocaleString()}`;
+            bsStartBtn.innerHTML  = '<i class="fas fa-play"></i> Play Again';
+            bsRestartOvBtn.style.display = 'none';
+            bsOvRank.style.display   = 'none';
+            bsOvSaving.style.display = score > 0 ? 'block' : 'none';
+            bsOverlay.classList.remove('hidden');
+
+            if (score > 0) {
+                try {
+                    const res = await fetch(API_URL, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': CSRF_TOKEN,
+                        },
+                        body: JSON.stringify({ action: 'save_bubble_score', score }),
+                    });
+                    const data = await res.json();
+                    bsOvSaving.style.display = 'none';
+                    if (data.ok) {
+                        bsOvRank.textContent = `Rank #${data.rank} overall · Personal Best: ${Number(data.best).toLocaleString()}`;
+                        bsOvRank.style.display = 'block';
+                        if (data.leaderboards) renderLeaderboards(data.leaderboards);
+                    }
+                } catch (_) {
+                    bsOvSaving.style.display = 'none';
+                }
+            }
+        },
+    });
+
+    bsStartBtn.addEventListener('click', () => {
+        if (bubbleGame.state === 'paused') bubbleGame.resume();
+        else bubbleGame.start();
+    });
+    bsRestartOvBtn.addEventListener('click', () => bubbleGame.start());
+    bsPauseBtn.addEventListener('click', () => bubbleGame.togglePause());
+    document.getElementById('bsSwapBtn').addEventListener('click', () => bubbleGame.swapBubbles());
+    document.getElementById('bsResetBtn').addEventListener('click', () => bubbleGame.reset());
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // 2. CONNECT FOUR
+    // ══════════════════════════════════════════════════════════════════════════
+    const c4LobbyOverlay   = document.getElementById('c4LobbyOverlay');
+    const c4WaitingOverlay = document.getElementById('c4WaitingOverlay');
+    const c4ResultBanner   = document.getElementById('c4ResultBanner');
+    const c4PlayersStrip   = document.getElementById('c4PlayersStrip');
+    const c4SubRight       = document.getElementById('c4SubRight');
+    const c4RoomsList      = document.getElementById('c4RoomsList');
+    const c4RoomsCount     = document.getElementById('c4RoomsCount');
+    const c4HubLiveBadge   = document.getElementById('c4HubLiveBadge');
+    const c4HubLiveText    = document.getElementById('c4HubLiveText');
+    const c4LobbyErr       = document.getElementById('c4LobbyErr');
+    const c4RejoinAlert    = document.getElementById('c4RejoinAlert');
+    const c4RejoinText     = document.getElementById('c4RejoinText');
+    const c4RejoinBtn      = document.getElementById('c4RejoinBtn');
+    const c4WaitingCode    = document.getElementById('c4WaitingCode');
+    const c4ResultTitle    = document.getElementById('c4ResultTitle');
+    const c4ResultSub      = document.getElementById('c4ResultSub');
+    const c4ResultActions  = document.getElementById('c4ResultActions');
+    const c4FootHint       = document.getElementById('c4FootHint');
+    const c4FootActions    = document.getElementById('c4FootActions');
+
+    function copyRoomCode(code, feedbackBtn) {
+        if (!code) return;
+        const done = () => {
+            if (feedbackBtn) {
+                const orig = feedbackBtn.innerHTML;
+                feedbackBtn.innerHTML = '<i class="fas fa-check"></i> Copied';
+                setTimeout(() => { feedbackBtn.innerHTML = orig; }, 1300);
+            }
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(done).catch(done);
+        } else {
+            done();
+        }
+    }
+
+    function formatAge(sec) {
+        if (sec < 60) return 'just now';
+        return Math.floor(sec / 60) + 'm ago';
+    }
+
+    const c4Game = new window.ConnectFour({
+        canvas: document.getElementById('c4Canvas'),
+        apiUrl: API_URL,
+        csrfToken: CSRF_TOKEN,
+        me: ME,
+        onLeaderboards: renderLeaderboards,
+        onStateChange(st) {
+            // Update live room pill on Connect Four hub cover card
+            const openCount = (st.openRooms || []).length;
+            if (c4HubLiveBadge && c4HubLiveText) {
+                if (openCount > 0) {
+                    c4HubLiveText.textContent = openCount === 1 ? '1 open room' : `${openCount} open rooms`;
+                    c4HubLiveBadge.classList.remove('hidden');
+                } else {
+                    c4HubLiveBadge.classList.add('hidden');
+                }
+            }
+
+            document.querySelectorAll('.c4-mode-pill').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.c4Mode === st.mode);
+            });
+
+            // ── AI Mode ───────────────────────────────────────────────────────
+            if (st.mode === 'ai') {
+                c4LobbyOverlay.classList.add('hidden');
+                c4WaitingOverlay.classList.add('hidden');
+
+                const p1Active = st.status === 'playing' && st.currentTurn === 1 ? 'active-turn' : '';
+                const p2Active = st.status === 'playing' && st.currentTurn === 2 ? 'active-turn' : '';
+                c4PlayersStrip.innerHTML = `
+                    <span class="c4-player-tag ${p1Active}"><span class="c4-disc p1"></span> ${esc(ME.name)}</span>
+                    <span class="c4-vs">vs</span>
+                    <span class="c4-player-tag ${p2Active}"><span class="c4-disc p2"></span> AI (${esc(st.aiDifficulty)})</span>
+                `;
+
+                c4SubRight.innerHTML = `
+                    <div class="c4-diff-pills">
+                        ${['easy', 'medium', 'hard'].map((d) =>
+                            `<button type="button" class="c4-diff-btn ${st.aiDifficulty === d ? 'active' : ''}" data-diff="${d}">${d.charAt(0).toUpperCase() + d.slice(1)}</button>`
+                        ).join('')}
+                    </div>
+                `;
+                c4SubRight.querySelectorAll('.c4-diff-btn').forEach((b) => {
+                    b.addEventListener('click', () => c4Game.setAiDifficulty(b.dataset.diff));
+                });
+
+                c4FootHint.textContent = st.aiThinking
+                    ? 'AI is thinking…'
+                    : 'Tap or click any column to drop your red disc.';
+                c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4AiRestartBtn"><i class="fas fa-redo"></i> New Game</button>`;
+                document.getElementById('c4AiRestartBtn').addEventListener('click', () => c4Game.startAiGame());
+
+                if (st.status === 'finished') {
+                    c4ResultBanner.classList.remove('hidden');
+                    if (st.winner === 1) {
+                        c4ResultTitle.textContent = 'You beat the AI!';
+                        c4ResultSub.textContent   = `Won on ${st.aiDifficulty} difficulty`;
+                    } else if (st.winner === 2) {
+                        c4ResultTitle.textContent = 'AI wins this round';
+                        c4ResultSub.textContent   = 'Try another match';
+                    } else {
+                        c4ResultTitle.textContent = 'Draw game';
+                        c4ResultSub.textContent   = 'Board full';
+                    }
+                    c4ResultActions.innerHTML = `<button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4AiAgainBtn"><i class="fas fa-play"></i> Play Again</button>`;
+                    document.getElementById('c4AiAgainBtn').addEventListener('click', () => c4Game.startAiGame());
+                } else {
+                    c4ResultBanner.classList.add('hidden');
+                }
+                return;
+            }
+
+            // ── Online Lobby ──────────────────────────────────────────────────
+            if (st.status === 'lobby') {
+                c4LobbyOverlay.classList.remove('hidden');
+                c4WaitingOverlay.classList.add('hidden');
+                c4ResultBanner.classList.add('hidden');
+
+                c4PlayersStrip.innerHTML = `
+                    <span class="c4-player-tag"><span class="c4-disc p1"></span> Red (Host)</span>
+                    <span class="c4-vs">vs</span>
+                    <span class="c4-player-tag"><span class="c4-disc p2"></span> Gold (Guest)</span>
+                `;
+                c4SubRight.innerHTML = `<span class="c4-status-pill">Lobby</span>`;
+
+                if (st.activeLobbyMatch) {
+                    c4RejoinAlert.style.display = 'flex';
+                    c4RejoinText.textContent = `Active room ${st.activeLobbyMatch.room_code} (${st.activeLobbyMatch.status})`;
+                    c4RejoinBtn.onclick = async () => {
+                        const res = await c4Game.joinRoom({ matchId: st.activeLobbyMatch.id });
+                        if (!res.ok) c4LobbyErr.textContent = res.message || 'Could not rejoin.';
+                    };
+                } else {
+                    c4RejoinAlert.style.display = 'none';
+                }
+
+                const rooms = st.openRooms || [];
+                c4RoomsCount.textContent = `${rooms.length} live`;
+                if (rooms.length === 0) {
+                    c4RoomsList.innerHTML = `<div class="c4-rooms-empty">No open rooms yet — create a room and share the code.</div>`;
+                } else {
+                    c4RoomsList.innerHTML = rooms.map((rm) => `
+                        <div class="c4-room-item">
+                            <div>
+                                <div class="c4-room-name">${esc(rm.host_name)} ${rm.is_mine ? '<span style="color:var(--ent-primary);font-size:11px;">(You)</span>' : ''}</div>
+                                <div class="c4-room-meta">Code ${esc(rm.room_code)} · ${formatAge(rm.age_seconds)}</div>
+                            </div>
+                            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" data-join-id="${rm.id}">
+                                ${rm.is_mine ? 'Open' : 'Join'}
+                            </button>
+                        </div>
+                    `).join('');
+                    c4RoomsList.querySelectorAll('[data-join-id]').forEach((btn) => {
+                        btn.addEventListener('click', async () => {
+                            c4LobbyErr.textContent = '';
+                            const res = await c4Game.joinRoom({ matchId: Number(btn.dataset.joinId) });
+                            if (!res.ok) c4LobbyErr.textContent = res.message || 'Could not join room.';
+                        });
+                    });
+                }
+
+                c4FootHint.textContent = 'Online 1v1 matches count toward Connect Four Rankings.';
+                c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4RefreshLobbyBtn2"><i class="fas fa-sync-alt"></i> Refresh Lobby</button>`;
+                document.getElementById('c4RefreshLobbyBtn2').addEventListener('click', () => c4Game.fetchLobby(true));
+                return;
+            }
+
+            // ── Waiting Room ──────────────────────────────────────────────────
+            if (st.status === 'waiting' && st.match) {
+                c4LobbyOverlay.classList.add('hidden');
+                c4WaitingOverlay.classList.remove('hidden');
+                c4ResultBanner.classList.add('hidden');
+                c4WaitingCode.textContent = st.match.room_code;
+
+                c4PlayersStrip.innerHTML = `
+                    <span class="c4-player-tag active-turn"><span class="c4-disc p1"></span> ${esc(st.match.host.name)}</span>
+                    <span class="c4-vs">vs</span>
+                    <span class="c4-player-tag"><span class="c4-disc p2"></span> Waiting…</span>
+                `;
+                c4SubRight.innerHTML = `<span class="c4-code-chip">#${esc(st.match.room_code)}</span>`;
+                c4FootHint.textContent = 'Waiting for a teammate to join your room…';
+                c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4WaitCancelFoot"><i class="fas fa-times"></i> Cancel Room</button>`;
+                document.getElementById('c4WaitCancelFoot').addEventListener('click', () => c4Game.leaveRoom());
+                return;
+            }
+
+            // ── Active / Finished Match ───────────────────────────────────────
+            if (st.match) {
+                c4LobbyOverlay.classList.add('hidden');
+                c4WaitingOverlay.classList.add('hidden');
+
+                const m = st.match;
+                const hostName  = m.host ? m.host.name : 'Host';
+                const guestName = m.guest ? m.guest.name : 'Guest';
+                const p1Turn = m.status === 'playing' && m.current_turn === 1 ? 'active-turn' : '';
+                const p2Turn = m.status === 'playing' && m.current_turn === 2 ? 'active-turn' : '';
+                const myTurn = m.status === 'playing' && m.current_turn === m.my_slot;
+
+                c4PlayersStrip.innerHTML = `
+                    <span class="c4-player-tag ${p1Turn}">
+                        <span class="c4-disc p1"></span>
+                        ${esc(hostName)}
+                        <span class="c4-presence ${m.host?.online ? '' : 'off'}"></span>
+                    </span>
+                    <span class="c4-vs">vs</span>
+                    <span class="c4-player-tag ${p2Turn}">
+                        <span class="c4-disc p2"></span>
+                        ${esc(guestName)}
+                        <span class="c4-presence ${m.guest?.online ? '' : 'off'}"></span>
+                    </span>
+                `;
+
+                const turnLabel = m.status === 'finished'
+                    ? 'Match Over'
+                    : (myTurn ? 'Your Turn' : `${esc(m.current_turn === 1 ? hostName : guestName)}'s Turn`);
+
+                c4SubRight.innerHTML = `
+                    <span class="c4-status-pill ${myTurn ? 'my-turn' : ''}">${turnLabel}</span>
+                    <button type="button" class="c4-code-chip" id="c4CopyInlineCode" title="Copy Room Code">#${esc(m.room_code)}</button>
+                `;
+                document.getElementById('c4CopyInlineCode').addEventListener('click', (e) => copyRoomCode(m.room_code, e.currentTarget));
+
+                c4FootHint.textContent = myTurn
+                    ? 'Your turn — tap or click any column to drop your disc.'
+                    : (m.status === 'playing' ? 'Waiting for opponent\'s move…' : 'Match finished.');
+                c4FootActions.innerHTML = `
+                    <button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4LeaveBtn">
+                        <i class="fas fa-sign-out-alt"></i> ${m.status === 'playing' ? 'Forfeit' : 'Back to Lobby'}
+                    </button>
+                `;
+                document.getElementById('c4LeaveBtn').addEventListener('click', () => {
+                    if (m.status === 'playing' && !confirm('Forfeit this match and award the win to your opponent?')) return;
+                    c4Game.leaveRoom();
+                });
+
+                if (m.status === 'finished') {
+                    c4ResultBanner.classList.remove('hidden');
+                    if (m.winner === m.my_slot) {
+                        c4ResultTitle.textContent = 'Victory (+25 pts)';
+                        c4ResultSub.textContent   = 'You won the match';
+                    } else if (m.winner === 0) {
+                        c4ResultTitle.textContent = 'Draw (+5 pts)';
+                        c4ResultSub.textContent   = 'Board full — well played';
+                    } else {
+                        const winName = m.winner === 1 ? hostName : guestName;
+                        c4ResultTitle.textContent = `${winName} wins`;
+                        c4ResultSub.textContent   = 'Ready for a rematch?';
+                    }
+
+                    const iWant    = m.my_slot === 1 ? m.rematch_host : m.rematch_guest;
+                    const oppWants = m.my_slot === 1 ? m.rematch_guest : m.rematch_host;
+                    const rematchLabel = iWant
+                        ? 'Waiting…'
+                        : (oppWants ? 'Accept Rematch' : 'Rematch');
+
+                    c4ResultActions.innerHTML = `
+                        <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4RematchBtn" ${iWant ? 'disabled' : ''}>
+                            <i class="fas fa-redo"></i> ${rematchLabel}
+                        </button>
+                        <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4BackLobbyBtn">Lobby</button>
+                    `;
+                    document.getElementById('c4RematchBtn').addEventListener('click', () => c4Game.requestRematch());
+                    document.getElementById('c4BackLobbyBtn').addEventListener('click', () => c4Game.leaveRoom());
+                } else {
+                    c4ResultBanner.classList.add('hidden');
+                }
+            }
+        },
+    });
+
+    document.querySelectorAll('.c4-mode-pill').forEach((btn) => {
+        btn.addEventListener('click', () => c4Game.setMode(btn.dataset.c4Mode));
+    });
+
+    document.getElementById('c4CreateRoomBtn').addEventListener('click', async () => {
+        c4LobbyErr.textContent = '';
+        const res = await c4Game.createRoom();
+        if (!res.ok) c4LobbyErr.textContent = res.message || 'Could not create room.';
+    });
+
+    const codeInput = document.getElementById('c4CodeInput');
+    async function joinByCode() {
+        const code = codeInput.value.trim().toUpperCase();
+        if (!code) {
+            c4LobbyErr.textContent = 'Enter a room code first.';
+            return;
+        }
+        c4LobbyErr.textContent = '';
+        const res = await c4Game.joinRoom({ roomCode: code });
+        if (!res.ok) c4LobbyErr.textContent = res.message || 'Room not found.';
+        else codeInput.value = '';
+    }
+    document.getElementById('c4JoinCodeBtn').addEventListener('click', joinByCode);
+    codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
+
+    c4WaitingCode.addEventListener('click', () => copyRoomCode(c4WaitingCode.textContent, document.getElementById('c4CopyCodeBtn')));
+    document.getElementById('c4CopyCodeBtn').addEventListener('click', (e) => copyRoomCode(c4WaitingCode.textContent, e.currentTarget));
+    document.getElementById('c4CancelRoomBtn').addEventListener('click', () => c4Game.leaveRoom());
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // 3. HUB CARD LAUNCHER & SINGLE-GAME NAVIGATION
+    // ══════════════════════════════════════════════════════════════════════════
+    const hubView       = document.getElementById('entHubView');
+    const backBtn       = document.getElementById('entBackBtn');
+    const pageTitle     = document.getElementById('entPageTitle');
+    const pageSubtitle  = document.getElementById('entPageSubtitle');
+    const panels = {
+        bubble:   document.getElementById('panel-bubble'),
+        connect4: document.getElementById('panel-connect4'),
+    };
+    const meta = {
+        bubble:   { title: 'Bubble Shooter', sub: 'Pop matching clusters & chain 3× combos' },
+        connect4: { title: 'Connect Four',   sub: 'Live 1v1 teammate rooms or solo vs AI' },
+    };
+
+    function openHub(pushHash = true) {
+        if (bubbleGame.state === 'playing') {
+            bubbleGame.pause();
+        }
+        c4Game.setActiveTab(false);
+        Object.keys(panels).forEach((k) => panels[k].classList.remove('active'));
+        hubView.classList.remove('hidden');
+        backBtn.classList.add('hidden');
+        pageTitle.textContent    = 'Entertainment Hub';
+        pageSubtitle.textContent = 'Choose a game to jump in';
+        c4Game.fetchLobby(true);
+
+        if (pushHash && window.location.hash) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+    }
+
+    function openGame(gameKey, pushHash = true) {
+        if (!panels[gameKey]) {
+            openHub(pushHash);
+            return;
+        }
+        hubView.classList.add('hidden');
+        Object.keys(panels).forEach((k) => panels[k].classList.toggle('active', k === gameKey));
+        backBtn.classList.remove('hidden');
+        pageTitle.textContent    = meta[gameKey].title;
+        pageSubtitle.textContent = meta[gameKey].sub;
+
+        if (gameKey !== 'bubble' && bubbleGame.state === 'playing') {
+            bubbleGame.pause();
+        }
+        c4Game.setActiveTab(gameKey === 'connect4');
+
+        if (pushHash && window.location.hash !== '#' + gameKey) {
+            history.pushState({ game: gameKey }, '', '#' + gameKey);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('[data-open-game]').forEach((card) => {
+        const key = card.dataset.openGame;
+        card.addEventListener('click', () => openGame(key, true));
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openGame(key, true);
             }
         });
-        if(left===0){endGame('You Won! <i class="fas fa-tada"></i>');return;}
-
-        draw();
-        animReq=requestAnimationFrame(tick);
-    }
-
-    function endGame(msg){
-        alive=false;cancelAnimationFrame(animReq);
-        document.getElementById('brickMsg').textContent=`${msg} · Score: ${score}`;
-        document.getElementById('brickBtn').textContent='▶ PLAY AGAIN';
-        document.getElementById('brickBtn').onclick=startBrick;
-        document.getElementById('brickRank').style.display='none';
-        document.getElementById('brickOverlay').style.display='flex';
-        if(score>0)saveScore('brick_breaker',score);
-    }
-
-    C.addEventListener('mousemove',e=>{
-        if(!alive)return;
-        const r=C.getBoundingClientRect();
-        paddle.x=Math.max(0,Math.min(W-paddle.w,(e.clientX-r.left)*(W/r.width)-paddle.w/2));
     });
-    document.addEventListener('keydown',e=>{keys[e.key]=true;});
-    document.addEventListener('keyup',  e=>{keys[e.key]=false;});
 
-    window.startBrick=function(){
-        init();alive=true;
-        document.getElementById('brickOverlay').style.display='none';
-        document.getElementById('brickRank').style.display='none';
-        cancelAnimationFrame(animReq);
-        animReq=requestAnimationFrame(tick);
-    };
-    window.resetBrick=function(){
-        cancelAnimationFrame(animReq);alive=false;init();
-        document.getElementById('brickMsg').textContent='Break all the bricks!';
-        document.getElementById('brickBtn').textContent='▶ START';
-        document.getElementById('brickBtn').onclick=startBrick;
-        document.getElementById('brickRank').style.display='none';
-        document.getElementById('brickOverlay').style.display='flex';
-    };
-    init();
-})();
+    backBtn.addEventListener('click', () => openHub(true));
 
-/* ════════════════════════════════════════════════════════════
-   ASTEROID DODGE
-════════════════════════════════════════════════════════════ */
-(function(){
-    const C   = document.getElementById('dodgeCanvas');
-    const ctx = C.getContext('2d');
-    const W=C.width, H=C.height;
-
-    let ship,asteroids,score,speed,spawnTimer,animReq,alive,stars;
-    const dKeys={};
-
-    function init(){
-        ship={x:W/2,y:H-50,w:22,h:28,speed:5};
-        asteroids=[];score=0;speed=2.5;spawnTimer=0;alive=false;
-        stars=Array.from({length:80},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.5+.3,s:Math.random()*.5+.3}));
-        draw();
-    }
-
-    function spawnAsteroid(){
-        const sz=18+Math.random()*28;
-        asteroids.push({
-            x:Math.random()*(W-sz*2)+sz,y:-sz,r:sz,
-            vx:(Math.random()-.5)*2,vy:speed+Math.random()*1.5,
-            rot:0,rotSpeed:(Math.random()-.5)*.08,
-            pts:Array.from({length:8},(_,i)=>{
-                const a=i/8*Math.PI*2,j=.3+Math.random()*.7;
-                return{x:Math.cos(a)*sz*j,y:Math.sin(a)*sz*j};
-            })
-        });
-    }
-
-    function drawShip(x,y){
-        ctx.save();ctx.translate(x,y);
-        ctx.shadowBlur=16;ctx.shadowColor='#ffe600';
-        ctx.fillStyle='rgba(255,200,0,.35)';
-        ctx.beginPath();ctx.ellipse(0,14,5,8,0,0,Math.PI*2);ctx.fill();
-        ctx.fillStyle='#ffe600';ctx.shadowBlur=8;
-        ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(11,14);ctx.lineTo(0,8);ctx.lineTo(-11,14);ctx.closePath();ctx.fill();
-        ctx.fillStyle='rgba(0,200,255,.85)';ctx.shadowBlur=0;
-        ctx.beginPath();ctx.ellipse(0,-3,4,6,0,0,Math.PI*2);ctx.fill();
-        ctx.restore();
-    }
-
-    function drawAsteroid(a){
-        ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.rot);
-        ctx.strokeStyle='#8ab4d4';ctx.lineWidth=1.5;
-        ctx.fillStyle='rgba(40,60,90,.8)';
-        ctx.shadowBlur=4;ctx.shadowColor='rgba(138,180,212,.4)';
-        ctx.beginPath();
-        a.pts.forEach((p,i)=>i===0?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y));
-        ctx.closePath();ctx.fill();ctx.stroke();
-        ctx.shadowBlur=0;ctx.restore();
-    }
-
-    function draw(){
-        ctx.fillStyle='#020510';ctx.fillRect(0,0,W,H);
-        stars.forEach(s=>{
-            s.y+=s.s;if(s.y>H){s.y=0;s.x=Math.random()*W;}
-            ctx.fillStyle=`rgba(255,255,255,${.2+s.r*.3})`;
-            ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();
-        });
-        asteroids.forEach(drawAsteroid);
-        drawShip(ship.x,ship.y);
-        document.getElementById('dodgeBadge').textContent='SCORE: '+score;
-    }
-
-    function circleRect(cx,cy,cr,rx,ry,rw,rh){
-        const nx=Math.max(rx,Math.min(cx,rx+rw)),ny=Math.max(ry,Math.min(cy,ry+rh));
-        return(cx-nx)**2+(cy-ny)**2<cr**2;
-    }
-
-    function tick(){
-        if(!alive)return;
-        score++;speed=2.5+score/300;spawnTimer++;
-        if(spawnTimer>=Math.max(28,80-score/50)){spawnAsteroid();spawnTimer=0;}
-        asteroids.forEach(a=>{a.x+=a.vx;a.y+=a.vy;a.rot+=a.rotSpeed;});
-        asteroids=asteroids.filter(a=>a.y<H+60);
-        if(dKeys['ArrowLeft'])  ship.x=Math.max(ship.w/2,ship.x-ship.speed);
-        if(dKeys['ArrowRight']) ship.x=Math.min(W-ship.w/2,ship.x+ship.speed);
-        if(asteroids.some(a=>circleRect(a.x,a.y,a.r,ship.x-ship.w/2,ship.y-ship.h/2,ship.w,ship.h))){
-            endGame();return;
-        }
-        draw();animReq=requestAnimationFrame(tick);
-    }
-
-    function endGame(){
-        alive=false;cancelAnimationFrame(animReq);
-        document.getElementById('dodgeMsg').textContent=`Crashed! · Score: ${score}`;
-        document.getElementById('dodgeBtn').textContent='▶ PLAY AGAIN';
-        document.getElementById('dodgeBtn').onclick=startDodge;
-        document.getElementById('dodgeRank').style.display='none';
-        document.getElementById('dodgeOverlay').style.display='flex';
-        if(score>0)saveScore('asteroid_dodge',score);
-    }
-
-    C.addEventListener('mousemove',e=>{
-        if(!alive)return;
-        const r=C.getBoundingClientRect();
-        ship.x=Math.max(ship.w/2,Math.min(W-ship.w/2,(e.clientX-r.left)*(W/r.width)));
+    window.addEventListener('popstate', () => {
+        const h = window.location.hash.replace('#', '');
+        if (panels[h]) openGame(h, false);
+        else openHub(false);
     });
-    document.addEventListener('keydown',e=>{dKeys[e.key]=true;});
-    document.addEventListener('keyup',  e=>{dKeys[e.key]=false;});
 
-    window.startDodge=function(){
-        init();alive=true;
-        document.getElementById('dodgeOverlay').style.display='none';
-        document.getElementById('dodgeRank').style.display='none';
-        cancelAnimationFrame(animReq);
-        animReq=requestAnimationFrame(tick);
-    };
-    window.resetDodge=function(){
-        cancelAnimationFrame(animReq);alive=false;init();
-        document.getElementById('dodgeMsg').textContent='Survive as long as you can!';
-        document.getElementById('dodgeBtn').textContent='▶ START';
-        document.getElementById('dodgeBtn').onclick=startDodge;
-        document.getElementById('dodgeRank').style.display='none';
-        document.getElementById('dodgeOverlay').style.display='flex';
-    };
-    init();
+    // Open directly only if linked with #bubble or #connect4; otherwise show the 2-card hub!
+    const initHash = window.location.hash.replace('#', '');
+    if (panels[initHash]) {
+        openGame(initHash, false);
+    } else {
+        openHub(false);
+    }
 })();
 </script>
 
