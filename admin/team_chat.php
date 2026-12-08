@@ -91,7 +91,7 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
                 <div class="tc-drop-box">
                     <i class="fas fa-cloud-upload-alt"></i>
                     <div>Drop files here to attach</div>
-                    <small>Images, PDF, Office docs, ZIP (max 10 MB each)</small>
+                    <small>Images, Video, Audio, PDF, Office, Design (PSD/AI/SVG/Figma), Fonts, ZIP/RAR (max 25 MB each)</small>
                 </div>
             </div>
 
@@ -190,7 +190,7 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
                 <div class="tc-emoji-popover" id="tcEmojiPopover" style="display:none;"></div>
 
                 <form class="tc-composer" id="tcComposerForm">
-                    <input type="file" id="tcFileInput" multiple style="display:none;" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">
+                    <input type="file" id="tcFileInput" multiple style="display:none;" accept="image/*,video/mp4,video/webm,video/quicktime,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv,.md,.json,.xml,.zip,.rar,.7z,.tar,.gz,.svg,.psd,.ai,.eps,.cdr,.indd,.fig,.xd,.sketch,.aep,.prproj,.afdesign,.afphoto,.heic,.heif,.tif,.tiff,.ico,.ttf,.otf,.woff,.woff2">
                     <button type="button" class="tc-composer-btn" id="tcAttachBtn" title="Attach files (or drag & drop / paste image)">
                         <i class="fas fa-paperclip"></i>
                     </button>

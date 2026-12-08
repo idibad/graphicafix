@@ -87,6 +87,23 @@
         return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
 
+    function fileIconClass(filename, mimeType) {
+        const ext = String(filename || '').split('.').pop().toLowerCase();
+        const mime = String(mimeType || '').toLowerCase();
+        if (mime.startsWith('image/') && ext !== 'svg') return 'fa-image';
+        if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) return 'fa-file-video';
+        if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)) return 'fa-file-audio';
+        if (ext === 'pdf' || mime === 'application/pdf') return 'fa-file-pdf';
+        if (['doc', 'docx', 'odt', 'rtf'].includes(ext)) return 'fa-file-word';
+        if (['xls', 'xlsx', 'ods', 'csv'].includes(ext)) return 'fa-file-excel';
+        if (['ppt', 'pptx', 'odp'].includes(ext)) return 'fa-file-powerpoint';
+        if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return 'fa-file-archive';
+        if (['psd', 'ai', 'eps', 'cdr', 'indd', 'fig', 'xd', 'sketch', 'aep', 'prproj', 'afdesign', 'afphoto', 'svg'].includes(ext)) return 'fa-palette';
+        if (['ttf', 'otf', 'woff', 'woff2'].includes(ext)) return 'fa-font';
+        if (['json', 'xml', 'md'].includes(ext)) return 'fa-file-code';
+        return 'fa-file-alt';
+    }
+
     function formatTime(dtStr) {
         if (!dtStr) return '';
         const d = new Date(dtStr.replace(' ', 'T'));
@@ -934,13 +951,33 @@
             let attHtml = '';
             if (!m.is_deleted && m.attachments && m.attachments.length) {
                 attHtml = `<div class="tc-attachments-grid">` + m.attachments.map((a) => {
+                    const mime = String(a.mime_type || '').toLowerCase();
                     if (a.is_image) {
                         return `<div class="tc-att-img-wrap" data-lightbox-src="${esc(a.inline_url)}" data-lightbox-name="${esc(a.original_name)}" data-lightbox-dl="${esc(a.url)}">
                             <img src="${esc(a.inline_url)}" alt="${esc(a.original_name)}" loading="lazy">
                         </div>`;
                     }
-                    return `<a class="tc-att-file-card" href="${esc(a.url)}" target="_blank">
-                        <span class="tc-att-file-icon"><i class="fas fa-file-alt"></i></span>
+                    if (mime === 'video/mp4' || mime === 'video/webm') {
+                        return `<div class="tc-att-media-wrap">
+                            <video controls preload="metadata" playsinline src="${esc(a.inline_url)}"></video>
+                            <div class="tc-att-media-caption">
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
+                                <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
+                            </div>
+                        </div>`;
+                    }
+                    if (['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'].includes(mime)) {
+                        return `<div class="tc-att-media-wrap" style="padding:6px 8px 4px;">
+                            <audio controls preload="metadata" src="${esc(a.inline_url)}"></audio>
+                            <div class="tc-att-media-caption" style="padding:4px 2px 2px;">
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
+                                <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
+                            </div>
+                        </div>`;
+                    }
+                    const ic = fileIconClass(a.original_name, a.mime_type);
+                    return `<a class="tc-att-file-card" href="${esc(a.url)}" target="_blank" rel="noopener">
+                        <span class="tc-att-file-icon"><i class="fas ${ic}"></i></span>
                         <span style="min-width:0;">
                             <div class="tc-att-file-name">${esc(a.original_name)}</div>
                             <div class="tc-att-file-size">${esc(formatBytes(a.file_size))}</div>
@@ -1276,6 +1313,12 @@
         renderStagedFiles();
     }
 
+    const BLOCKED_FILE_EXTS = new Set([
+        'php', 'phtml', 'phar', 'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'dll', 'sh', 'bash',
+        'ps1', 'vbs', 'js', 'mjs', 'cjs', 'jar', 'html', 'htm', 'xhtml', 'hta', 'jsp', 'asp',
+        'aspx', 'cgi', 'pl', 'py', 'rb', 'apk', 'ipa', 'dmg', 'app', 'lnk', 'reg', 'swf', 'svgz',
+    ]);
+
     function addStagedFiles(fileList) {
         const arr = Array.from(fileList || []);
         for (const f of arr) {
@@ -1283,8 +1326,13 @@
                 showNotice('Maximum 5 attachments per message.', true);
                 break;
             }
-            if (f.size > 10 * 1024 * 1024) {
-                showNotice(`${f.name} exceeds 10 MB limit.`, true);
+            const ext = String(f.name || '').split('.').pop().toLowerCase();
+            if (!ext || BLOCKED_FILE_EXTS.has(ext)) {
+                showNotice(`File type (.${ext || 'unknown'}) is blocked for security reasons.`, true);
+                continue;
+            }
+            if (f.size > 25 * 1024 * 1024) {
+                showNotice(`${f.name} exceeds 25 MB limit.`, true);
                 continue;
             }
             state.stagedFiles.push(f);
@@ -1408,8 +1456,8 @@
                 html += `<div class="tc-details-empty"><i class="fas fa-paperclip" style="font-size:20px;display:block;margin-bottom:6px;"></i>No shared files yet.</div>`;
             } else {
                 html += d.files.map((f) => `
-                    <a class="tc-att-file-card" href="${esc(f.url)}" target="_blank" style="width:100%;margin-bottom:7px;box-sizing:border-box;">
-                        <span class="tc-att-file-icon"><i class="fas ${f.is_image ? 'fa-image' : 'fa-file-alt'}"></i></span>
+                    <a class="tc-att-file-card" href="${esc(f.url)}" target="_blank" rel="noopener" style="width:100%;margin-bottom:7px;box-sizing:border-box;">
+                        <span class="tc-att-file-icon"><i class="fas ${fileIconClass(f.original_name, f.mime_type)}"></i></span>
                         <span style="min-width:0;flex:1;">
                             <div class="tc-att-file-name">${esc(f.original_name)}</div>
                             <div class="tc-att-file-size">${esc(f.uploader_name)} · ${esc(formatBytes(f.file_size))}</div>

@@ -10,30 +10,240 @@ require_once __DIR__ . '/../chat_schema.php';
 require_once __DIR__ . '/ChatBroadcaster.php';
 
 class ChatService {
-    public const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
+    public const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB per file
     public const MAX_FILES_PER_MESSAGE = 5;
     public const MAX_MESSAGE_LENGTH = 5000;
     public const ATTACHMENT_DIR = __DIR__ . '/../../uploads/chat';
     public const ONLINE_TTL_SECONDS = 90;
     public const AWAY_TTL_SECONDS = 300;
 
-    public const ALLOWED_MIME_TYPES = [
-        'image/jpeg'      => 'jpg',
-        'image/png'       => 'png',
-        'image/gif'       => 'gif',
-        'image/webp'      => 'webp',
-        'application/pdf' => 'pdf',
-        'text/plain'      => 'txt',
-        'text/csv'        => 'csv',
-        'application/zip' => 'zip',
-        'application/x-zip-compressed' => 'zip',
-        'application/msword' => 'doc',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
-        'application/vnd.ms-excel' => 'xls',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
-        'application/vnd.ms-powerpoint' => 'ppt',
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+    /**
+     * Inline-safe raster image MIME types (rendered in <img> / lightbox).
+     * SVG is intentionally excluded so it can never execute scripts in-origin.
+     */
+    public const INLINE_IMAGE_MIMES = [
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/bmp',
+        'image/x-ms-bmp',
+        'image/avif',
     ];
+
+    /**
+     * Explicitly blocked dangerous extensions (never permitted under any MIME).
+     */
+    public const BLOCKED_EXTENSIONS = [
+        'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'php8', 'phps',
+        'exe', 'msi', 'msp', 'bat', 'cmd', 'com', 'scr', 'dll', 'so', 'dylib',
+        'sh', 'bash', 'zsh', 'csh', 'ksh', 'ps1', 'psm1', 'vbs', 'vbe', 'wsf', 'wsh',
+        'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'jar', 'war', 'ear', 'class',
+        'html', 'htm', 'xhtml', 'shtml', 'hta', 'mht', 'mhtml', 'svgz',
+        'jsp', 'jspx', 'asp', 'aspx', 'ascx', 'ashx', 'cgi', 'pl', 'py', 'rb',
+        'app', 'dmg', 'pkg', 'deb', 'rpm', 'apk', 'ipa', 'lnk', 'reg', 'inf', 'swf',
+        'htaccess', 'htpasswd', 'ini', 'env',
+    ];
+
+    /**
+     * Explicitly blocked finfo-detected executable/script MIME types.
+     */
+    public const BLOCKED_MIMES = [
+        'text/x-php',
+        'application/x-php',
+        'application/x-httpd-php',
+        'application/x-httpd-php-source',
+        'text/html',
+        'application/xhtml+xml',
+        'text/javascript',
+        'application/javascript',
+        'application/x-javascript',
+        'application/x-executable',
+        'application/x-dosexec',
+        'application/x-msdownload',
+        'application/x-msdos-program',
+        'application/x-sharedlib',
+        'application/x-mach-binary',
+        'application/x-elf',
+        'application/x-sh',
+        'application/x-shellscript',
+        'text/x-shellscript',
+        'application/x-csh',
+        'application/x-perl',
+        'text/x-python',
+        'application/java-archive',
+        'application/x-shockwave-flash',
+    ];
+
+    /**
+     * Strict extension allowlist mapped to canonical MIME and accepted finfo MIMEs.
+     * Covers images, creative design files, video/audio, documents, archives, and fonts.
+     */
+    public const ALLOWED_EXTENSIONS = [
+        // Raster images (inline-safe)
+        'jpg'  => ['mime' => 'image/jpeg', 'accept' => ['image/jpeg', 'image/pjpeg']],
+        'jpeg' => ['mime' => 'image/jpeg', 'accept' => ['image/jpeg', 'image/pjpeg']],
+        'png'  => ['mime' => 'image/png',  'accept' => ['image/png']],
+        'gif'  => ['mime' => 'image/gif',  'accept' => ['image/gif']],
+        'webp' => ['mime' => 'image/webp', 'accept' => ['image/webp']],
+        'bmp'  => ['mime' => 'image/bmp',  'accept' => ['image/bmp', 'image/x-ms-bmp']],
+        'avif' => ['mime' => 'image/avif', 'accept' => ['image/avif', 'application/octet-stream']],
+        // Download-only images
+        'heic' => ['mime' => 'image/heic', 'accept' => ['image/heic', 'image/heif', 'application/octet-stream']],
+        'heif' => ['mime' => 'image/heif', 'accept' => ['image/heif', 'image/heic', 'application/octet-stream']],
+        'tif'  => ['mime' => 'image/tiff', 'accept' => ['image/tiff']],
+        'tiff' => ['mime' => 'image/tiff', 'accept' => ['image/tiff']],
+        'ico'  => ['mime' => 'image/x-icon', 'accept' => ['image/x-icon', 'image/vnd.microsoft.icon', 'image/ico']],
+
+        // Design & Creative Agency Files (ALWAYS served as Content-Disposition: attachment)
+        'svg'      => ['mime' => 'image/svg+xml', 'accept' => ['image/svg+xml', 'image/svg', 'text/xml', 'application/xml', 'text/plain']],
+        'psd'      => ['mime' => 'image/vnd.adobe.photoshop', 'accept' => ['image/vnd.adobe.photoshop', 'application/octet-stream', 'application/x-photoshop']],
+        'ai'       => ['mime' => 'application/postscript', 'accept' => ['application/pdf', 'application/postscript', 'application/illustrator', 'application/octet-stream']],
+        'eps'      => ['mime' => 'application/postscript', 'accept' => ['application/postscript', 'image/x-eps', 'application/eps', 'application/octet-stream', 'text/plain']],
+        'cdr'      => ['mime' => 'application/vnd.corel-draw', 'accept' => ['application/vnd.corel-draw', 'application/cdr', 'application/zip', 'application/octet-stream']],
+        'indd'     => ['mime' => 'application/x-indesign', 'accept' => ['application/x-indesign', 'application/octet-stream']],
+        'fig'      => ['mime' => 'application/octet-stream', 'accept' => ['application/zip', 'application/octet-stream']],
+        'xd'       => ['mime' => 'application/octet-stream', 'accept' => ['application/zip', 'application/octet-stream']],
+        'sketch'   => ['mime' => 'application/octet-stream', 'accept' => ['application/zip', 'application/octet-stream']],
+        'aep'      => ['mime' => 'application/octet-stream', 'accept' => ['application/octet-stream']],
+        'prproj'   => ['mime' => 'application/octet-stream', 'accept' => ['application/gzip', 'application/x-gzip', 'application/xml', 'text/xml', 'application/octet-stream']],
+        'afdesign' => ['mime' => 'application/octet-stream', 'accept' => ['application/octet-stream']],
+        'afphoto'  => ['mime' => 'application/octet-stream', 'accept' => ['application/octet-stream']],
+
+        // Documents & Office
+        'pdf'  => ['mime' => 'application/pdf', 'accept' => ['application/pdf']],
+        'doc'  => ['mime' => 'application/msword', 'accept' => ['application/msword', 'application/CDFV2', 'application/octet-stream']],
+        'docx' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'accept' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream']],
+        'xls'  => ['mime' => 'application/vnd.ms-excel', 'accept' => ['application/vnd.ms-excel', 'application/CDFV2', 'application/octet-stream']],
+        'xlsx' => ['mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'accept' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream']],
+        'ppt'  => ['mime' => 'application/vnd.ms-powerpoint', 'accept' => ['application/vnd.ms-powerpoint', 'application/CDFV2', 'application/octet-stream']],
+        'pptx' => ['mime' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'accept' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip', 'application/octet-stream']],
+        'odt'  => ['mime' => 'application/vnd.oasis.opendocument.text', 'accept' => ['application/vnd.oasis.opendocument.text', 'application/zip']],
+        'ods'  => ['mime' => 'application/vnd.oasis.opendocument.spreadsheet', 'accept' => ['application/vnd.oasis.opendocument.spreadsheet', 'application/zip']],
+        'odp'  => ['mime' => 'application/vnd.oasis.opendocument.presentation', 'accept' => ['application/vnd.oasis.opendocument.presentation', 'application/zip']],
+        'rtf'  => ['mime' => 'application/rtf', 'accept' => ['text/rtf', 'application/rtf', 'text/plain']],
+        'txt'  => ['mime' => 'text/plain', 'accept' => ['text/plain', 'inode/x-empty']],
+        'csv'  => ['mime' => 'text/csv', 'accept' => ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel']],
+        'md'   => ['mime' => 'text/markdown', 'accept' => ['text/markdown', 'text/plain', 'text/x-markdown']],
+        'json' => ['mime' => 'application/json', 'accept' => ['application/json', 'text/plain', 'text/json']],
+        'xml'  => ['mime' => 'application/xml', 'accept' => ['application/xml', 'text/xml', 'text/plain']],
+
+        // Video & Audio
+        'mp4'  => ['mime' => 'video/mp4', 'accept' => ['video/mp4', 'application/mp4', 'video/x-m4v']],
+        'webm' => ['mime' => 'video/webm', 'accept' => ['video/webm', 'audio/webm']],
+        'mov'  => ['mime' => 'video/quicktime', 'accept' => ['video/quicktime', 'video/mp4']],
+        'm4v'  => ['mime' => 'video/x-m4v', 'accept' => ['video/x-m4v', 'video/mp4']],
+        'mp3'  => ['mime' => 'audio/mpeg', 'accept' => ['audio/mpeg', 'audio/mp3', 'application/octet-stream']],
+        'wav'  => ['mime' => 'audio/wav', 'accept' => ['audio/wav', 'audio/x-wav', 'audio/vnd.wave']],
+        'ogg'  => ['mime' => 'audio/ogg', 'accept' => ['audio/ogg', 'application/ogg', 'video/ogg']],
+        'm4a'  => ['mime' => 'audio/mp4', 'accept' => ['audio/mp4', 'audio/x-m4a', 'video/mp4']],
+        'aac'  => ['mime' => 'audio/aac', 'accept' => ['audio/aac', 'audio/x-aac', 'audio/x-hx-aac-adts', 'application/octet-stream']],
+        'flac' => ['mime' => 'audio/flac', 'accept' => ['audio/flac', 'audio/x-flac']],
+
+        // Archives (download-only)
+        'zip' => ['mime' => 'application/zip', 'accept' => ['application/zip', 'application/x-zip-compressed', 'multipart/x-zip']],
+        'rar' => ['mime' => 'application/vnd.rar', 'accept' => ['application/vnd.rar', 'application/x-rar', 'application/x-rar-compressed', 'application/octet-stream']],
+        '7z'  => ['mime' => 'application/x-7z-compressed', 'accept' => ['application/x-7z-compressed', 'application/octet-stream']],
+        'tar' => ['mime' => 'application/x-tar', 'accept' => ['application/x-tar', 'application/octet-stream']],
+        'gz'  => ['mime' => 'application/gzip', 'accept' => ['application/gzip', 'application/x-gzip']],
+
+        // Fonts (download-only)
+        'ttf'   => ['mime' => 'font/ttf', 'accept' => ['font/ttf', 'font/sfnt', 'application/x-font-ttf', 'application/font-sfnt', 'application/octet-stream']],
+        'otf'   => ['mime' => 'font/otf', 'accept' => ['font/otf', 'font/sfnt', 'application/vnd.ms-opentype', 'application/x-font-otf', 'application/octet-stream']],
+        'woff'  => ['mime' => 'font/woff', 'accept' => ['font/woff', 'application/font-woff', 'application/octet-stream']],
+        'woff2' => ['mime' => 'font/woff2', 'accept' => ['font/woff2', 'application/font-woff2', 'application/octet-stream']],
+    ];
+
+    /**
+     * Validates a single uploaded file against extension allowlist, executable blocklist,
+     * magic-byte MIME detection, binary signature checks, and SVG script sanitization.
+     */
+    public static function validateChatUpload(array $file, $finfo = null): array {
+        $origName = basename(str_replace('\\', '/', (string)($file['name'] ?? 'file')));
+        $origName = preg_replace('/[\x00-\x1F\x7F]/u', '', $origName);
+        $origName = mb_substr(trim((string)$origName), 0, 200);
+        if ($origName === '') {
+            $origName = 'attachment';
+        }
+
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        if ($ext === '' || in_array($ext, self::BLOCKED_EXTENSIONS, true) || !isset(self::ALLOWED_EXTENSIONS[$ext])) {
+            return ['ok' => false, 'message' => "File type (.{$ext}) is not permitted for security reasons."];
+        }
+
+        // Guard against double-extension traps like payload.php.jpg -> check embedded server-script tokens
+        $parts = explode('.', strtolower($origName));
+        if (count($parts) > 2) {
+            array_pop($parts); // remove final validated ext
+            $serverDanger = ['php', 'phtml', 'phar', 'php5', 'exe', 'bat', 'cmd', 'sh', 'ps1', 'vbs', 'hta', 'jsp', 'asp', 'aspx'];
+            foreach ($parts as $seg) {
+                if (in_array($seg, $serverDanger, true)) {
+                    return ['ok' => false, 'message' => 'Suspicious multi-extension filename blocked.'];
+                }
+            }
+        }
+
+        $tmpPath = (string)($file['tmp_name'] ?? '');
+        if ($tmpPath === '' || !is_file($tmpPath)) {
+            return ['ok' => false, 'message' => 'Uploaded file could not be read.'];
+        }
+
+        $detectedMime = ($finfo) ? strtolower(trim((string)finfo_file($finfo, $tmpPath))) : 'application/octet-stream';
+        if (in_array($detectedMime, self::BLOCKED_MIMES, true)) {
+            return ['ok' => false, 'message' => "Executable or script content ({$detectedMime}) is blocked."];
+        }
+
+        $rule = self::ALLOWED_EXTENSIONS[$ext];
+        if (!in_array($detectedMime, $rule['accept'], true)) {
+            return ['ok' => false, 'message' => "File content ({$detectedMime}) does not match the .{$ext} extension."];
+        }
+
+        // Inspect header bytes for disguised executables / PHP scripts
+        $head = @file_get_contents($tmpPath, false, null, 0, 4096);
+        if (is_string($head) && $head !== '') {
+            // Block Windows PE (MZ), Linux ELF (\x7fELF), Mach-O binaries
+            if (str_starts_with($head, "\x7fELF") || (str_starts_with($head, 'MZ') && !in_array($ext, ['txt', 'csv', 'md'], true))) {
+                return ['ok' => false, 'message' => 'Executable binary content is not permitted.'];
+            }
+            // Block PHP tags in text/vector/xml uploads
+            if (in_array($ext, ['svg', 'txt', 'csv', 'md', 'json', 'xml', 'rtf', 'eps'], true)) {
+                if (preg_match('/<\?(?:php|=)/i', $head)) {
+                    return ['ok' => false, 'message' => 'Embedded script tags are not permitted in uploaded files.'];
+                }
+            }
+        }
+
+        // Extra hardening for SVG: block scripts, foreignObject, and inline event handlers
+        if ($ext === 'svg') {
+            $svgRaw = @file_get_contents($tmpPath, false, null, 0, 2 * 1024 * 1024);
+            if (!is_string($svgRaw) || stripos($svgRaw, '<svg') === false) {
+                return ['ok' => false, 'message' => 'Invalid SVG file.'];
+            }
+            if (preg_match('/<\s*(?:script|foreignObject|iframe|object|embed)\b|javascript\s*:|\bon[a-z]+\s*=/i', $svgRaw)) {
+                return ['ok' => false, 'message' => 'SVG contains active scripts or event handlers and was blocked for security.'];
+            }
+        }
+
+        $canonicalMime = $rule['mime'];
+        $isInlineImage = in_array($canonicalMime, self::INLINE_IMAGE_MIMES, true) ? 1 : 0;
+
+        // Extra check for raster images: verify via getimagesize when supported
+        if ($isInlineImage && in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'], true)) {
+            if (@getimagesize($tmpPath) === false) {
+                return ['ok' => false, 'message' => "Corrupted or invalid .{$ext} image file."];
+            }
+        }
+
+        return [
+            'ok'            => true,
+            'tmp_name'      => $tmpPath,
+            'original_name' => $origName,
+            'mime_type'     => $canonicalMime,
+            'ext'           => $ext,
+            'file_size'     => (int)($file['size'] ?? 0),
+            'is_image'      => $isInlineImage,
+        ];
+    }
 
     public const ALLOWED_REACTIONS = ['👍', '❤️', '🔥', '😂', '🎉', '👀', '✅', '🙏', '🚀', '👏', '💡', '⚡'];
 
@@ -1145,22 +1355,15 @@ class ChatService {
                 $size = (int)($file['size'] ?? 0);
                 if ($size <= 0 || $size > self::MAX_ATTACHMENT_BYTES) {
                     if ($finfo) finfo_close($finfo);
-                    return ['ok' => false, 'message' => 'Each file must be under 10 MB.', 'code' => 422];
+                    $maxMb = (int)(self::MAX_ATTACHMENT_BYTES / (1024 * 1024));
+                    return ['ok' => false, 'message' => "Each file must be under {$maxMb} MB.", 'code' => 422];
                 }
-                $tmpPath = (string)($file['tmp_name'] ?? '');
-                $mime = ($finfo && is_file($tmpPath)) ? (string)finfo_file($finfo, $tmpPath) : (string)($file['type'] ?? 'application/octet-stream');
-                if (!isset(self::ALLOWED_MIME_TYPES[$mime])) {
+                $check = self::validateChatUpload($file, $finfo);
+                if (empty($check['ok'])) {
                     if ($finfo) finfo_close($finfo);
-                    return ['ok' => false, 'message' => "File type ({$mime}) is not permitted.", 'code' => 422];
+                    return ['ok' => false, 'message' => $check['message'] ?? 'File type is not permitted.', 'code' => 422];
                 }
-                $validatedFiles[] = [
-                    'tmp_name'      => $tmpPath,
-                    'original_name' => mb_substr(basename((string)($file['name'] ?? 'file')), 0, 200),
-                    'mime_type'     => $mime,
-                    'ext'           => self::ALLOWED_MIME_TYPES[$mime],
-                    'file_size'     => $size,
-                    'is_image'      => str_starts_with($mime, 'image/') ? 1 : 0,
-                ];
+                $validatedFiles[] = $check;
             }
             if ($finfo) {
                 finfo_close($finfo);
@@ -1235,7 +1438,8 @@ class ChatService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ");
             foreach ($validatedFiles as $vf) {
-                $uuid = bin2hex(random_bytes(16)) . '.' . $vf['ext'];
+                // Store with inert .dat extension so uploaded files can never be executed even if .htaccess were bypassed
+                $uuid = bin2hex(random_bytes(16)) . '.dat';
                 $relPath = $subDir . '/' . $uuid;
                 $destPath = self::ATTACHMENT_DIR . '/' . $relPath;
                 if (@move_uploaded_file($vf['tmp_name'], $destPath) || @rename($vf['tmp_name'], $destPath)) {
