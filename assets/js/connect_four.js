@@ -1,9 +1,10 @@
 /**
  * assets/js/connect_four.js
- * Graphicafix Entertainment Hub — Connect Four (Online 1v1 + Solo vs AI)
+ * Graphicafix Entertainment Hub — Connect Four (Online 1v1 + Grandmaster AI)
  * - Harmonized Graphicafix Brand Teal (#024442) cutout board on crisp airy canvas
- * - Mobile-first tap/touch accuracy + hover ghost preview + smooth drop physics
- * - Idle-aware polling (pauses lobby polling when tab is hidden / another game active)
+ * - Bitboard-accelerated Negamax + Alpha-Beta + Transposition Table + Iterative Deepening
+ * - Parity/Fork/Double-Threat evaluation, suicidal-move pruning, anti-repeat varied play
+ * - 4 Difficulty levels (Easy / Medium / Hard / Master) + Optional AI-goes-first toggle
  */
 (function (global) {
     'use strict';
@@ -53,125 +54,442 @@
         return true;
     }
 
-    // ── Smart Alpha-Beta AI ───────────────────────────────────────────────────
-    const AI = {
-        scoreWindow(w, aiP, huP) {
-            let ai = 0, hu = 0, emp = 0;
-            for (const v of w) {
-                if (v === aiP) ai++;
-                else if (v === huP) hu++;
-                else emp++;
-            }
-            if (ai === 4) return 10000;
-            if (ai === 3 && emp === 1) return 14;
-            if (ai === 2 && emp === 2) return 4;
-            if (hu === 3 && emp === 1) return -18;
-            if (hu === 2 && emp === 2) return -3;
-            return 0;
-        },
+    // ══════════════════════════════════════════════════════════════════════════
+    // BITBOARD NEGAMAX + TRANSPOSITION TABLE + PARITY/FORK GRANDMASTER AI
+    // ══════════════════════════════════════════════════════════════════════════
+    const COL_ORDER   = [3, 2, 4, 1, 5, 0, 6];
+    const BOTTOM_MASK = Array.from({ length: COLS }, (_, c) => 1n << BigInt(c * 7));
+    const COL_MASK    = Array.from({ length: COLS }, (_, c) => 0x3fn << BigInt(c * 7));
+    const ALL_BOTTOM  = BOTTOM_MASK.reduce((a, b) => a | b, 0n);
+    const BOARD_MASK  = COL_MASK.reduce((a, b) => a | b, 0n);
 
-        evaluate(board, aiP, huP) {
+    let ODD_ROWS_MASK  = 0n; // Bottom row (r=5 -> bit 0), r=3 (bit 2), r=1 (bit 4) — favors 1st player
+    let EVEN_ROWS_MASK = 0n; // r=4 (bit 1), r=2 (bit 3), r=0 (bit 5) — favors 2nd player
+    for (let c = 0; c < COLS; c++) {
+        const base = BigInt(c * 7);
+        ODD_ROWS_MASK  |= (1n << base) | (1n << (base + 2n)) | (1n << (base + 4n));
+        EVEN_ROWS_MASK |= (1n << (base + 1n)) | (1n << (base + 3n)) | (1n << (base + 5n));
+    }
+
+    function popcount(x) {
+        let n = 0;
+        while (x) { x &= x - 1n; n++; }
+        return n;
+    }
+
+    function bbIsWin(pos) {
+        let m = pos & (pos >> 7n);
+        if (m & (m >> 14n)) return true;
+        m = pos & (pos >> 6n);
+        if (m & (m >> 12n)) return true;
+        m = pos & (pos >> 8n);
+        if (m & (m >> 16n)) return true;
+        m = pos & (pos >> 1n);
+        if (m & (m >> 2n)) return true;
+        return false;
+    }
+
+    // Bitmask of ALL empty squares where `pos` completes 4-in-a-row
+    function bbWinningPosition(pos, mask) {
+        // Vertical
+        let r = (pos << 1n) & (pos << 2n) & (pos << 3n);
+
+        // Horizontal (shift 7)
+        let p = (pos << 7n) & (pos << 14n);
+        r |= p & (pos << 21n);
+        r |= p & (pos >> 7n);
+        p = (pos >> 7n) & (pos >> 14n);
+        r |= p & (pos << 7n);
+        r |= p & (pos >> 21n);
+
+        // Diagonal / (shift 6)
+        p = (pos << 6n) & (pos << 12n);
+        r |= p & (pos << 18n);
+        r |= p & (pos >> 6n);
+        p = (pos >> 6n) & (pos >> 12n);
+        r |= p & (pos << 6n);
+        r |= p & (pos >> 18n);
+
+        // Diagonal \ (shift 8)
+        p = (pos << 8n) & (pos << 16n);
+        r |= p & (pos << 24n);
+        r |= p & (pos >> 8n);
+        p = (pos >> 8n) & (pos >> 16n);
+        r |= p & (pos << 8n);
+        r |= p & (pos >> 24n);
+
+        return r & (BOARD_MASK ^ mask);
+    }
+
+    function bbPossibleMoves(mask) {
+        return (mask + ALL_BOTTOM) & BOARD_MASK;
+    }
+
+    // Convert 2D board array into bitboards `(aiPos, mask, movesPlayed)`
+    function boardToBitboard(board, activePlayer) {
+        let pos = 0n;
+        let mask = 0n;
+        let moves = 0;
+        for (let c = 0; c < COLS; c++) {
+            for (let r = ROWS - 1; r >= 0; r--) {
+                const v = board[r][c];
+                if (v !== 0) {
+                    const bit = 1n << BigInt(c * 7 + (ROWS - 1 - r));
+                    mask |= bit;
+                    if (v === activePlayer) pos |= bit;
+                    moves++;
+                }
+            }
+        }
+        return { pos, mask, moves };
+    }
+
+    const WIN_SCORE = 100000;
+
+    const AI = {
+        tt: new Map(),
+        nodes: 0,
+        deadline: 0,
+        aborted: false,
+        // Track recent opening choices per board signature so rematches never repeat identically
+        recentResponses: new Map(),
+
+        evaluate(pos, mask, movesPlayed) {
+            const opp = mask ^ pos;
+            const myWins = bbWinningPosition(pos, mask);
+            const oppWins = bbWinningPosition(opp, mask);
+
+            // Odd/Even Zugzwang parity: 1st mover (movesPlayed even) wants odd-row threats; 2nd mover wants even-row
+            const amFirstPlayer = (movesPlayed & 1) === 0;
+            const myParityMask  = amFirstPlayer ? ODD_ROWS_MASK : EVEN_ROWS_MASK;
+            const oppParityMask = amFirstPlayer ? EVEN_ROWS_MASK : ODD_ROWS_MASK;
+
             let score = 0;
-            for (let r = 0; r < ROWS; r++) {
-                if (board[r][3] === aiP) score += 6;
-                else if (board[r][3] === huP) score -= 4;
-            }
-            for (let r = 0; r < ROWS; r++) {
-                for (let c = 0; c <= COLS - 4; c++) {
-                    score += this.scoreWindow([board[r][c], board[r][c + 1], board[r][c + 2], board[r][c + 3]], aiP, huP);
-                }
-            }
-            for (let c = 0; c < COLS; c++) {
-                for (let r = 0; r <= ROWS - 4; r++) {
-                    score += this.scoreWindow([board[r][c], board[r + 1][c], board[r + 2][c], board[r + 3][c]], aiP, huP);
-                }
-            }
-            for (let r = 0; r <= ROWS - 4; r++) {
-                for (let c = 0; c <= COLS - 4; c++) {
-                    score += this.scoreWindow([board[r][c], board[r + 1][c + 1], board[r + 2][c + 2], board[r + 3][c + 3]], aiP, huP);
-                    score += this.scoreWindow([board[r + 3][c], board[r + 2][c + 1], board[r + 1][c + 2], board[r][c + 3]], aiP, huP);
-                }
-            }
+
+            // Threat counts & parity-aligned winning threats
+            score += popcount(myWins) * 34;
+            score += popcount(myWins & myParityMask) * 30;
+            score -= popcount(oppWins) * 36;
+            score -= popcount(oppWins & oppParityMask) * 30;
+
+            // Stacked vertical double threats (unstoppable 7-trap / vertical fork!)
+            score += popcount(myWins & (myWins >> 1n)) * 115;
+            score -= popcount(oppWins & (oppWins >> 1n)) * 120;
+
+            // Immediate playable threats vs threats sitting just 1 move away
+            const poss = bbPossibleMoves(mask);
+            score += popcount(myWins & (poss << 1n)) * 14;
+            score -= popcount(oppWins & (poss << 1n)) * 14;
+
+            // Positional center & connectivity control
+            score += popcount(pos & COL_MASK[3]) * 14;
+            score += popcount(pos & (COL_MASK[2] | COL_MASK[4])) * 8;
+            score += popcount(pos & (COL_MASK[1] | COL_MASK[5])) * 3;
+            score -= popcount(opp & COL_MASK[3]) * 14;
+            score -= popcount(opp & (COL_MASK[2] | COL_MASK[4])) * 8;
+            score -= popcount(opp & (COL_MASK[1] | COL_MASK[5])) * 3;
+
+            // 2-in-a-row open connectivity bonus (horizontal & diagonals)
+            score += popcount(pos & (pos >> 7n)) * 4;
+            score += popcount(pos & (pos >> 6n)) * 4;
+            score += popcount(pos & (pos >> 8n)) * 4;
+            score -= popcount(opp & (opp >> 7n)) * 4;
+            score -= popcount(opp & (opp >> 6n)) * 4;
+            score -= popcount(opp & (opp >> 8n)) * 4;
+
             return score;
         },
 
-        validCols(board) {
-            const order = [3, 2, 4, 1, 5, 0, 6];
-            return order.filter((c) => board[0][c] === 0);
-        },
-
-        minimax(board, depth, alpha, beta, maximizing, aiP, huP) {
-            const valid = this.validCols(board);
-            if (depth === 0 || valid.length === 0) {
-                return { col: valid[0] ?? 3, score: this.evaluate(board, aiP, huP) };
+        negamax(pos, mask, depth, alpha, beta, movesPlayed) {
+            this.nodes++;
+            if ((this.nodes & 2047) === 0 && Date.now() > this.deadline) {
+                this.aborted = true;
+                return 0;
             }
 
-            if (maximizing) {
-                let bestScore = -Infinity;
-                let bestCol = valid[0];
-                for (const col of valid) {
-                    const row = getDropRow(board, col);
-                    board[row][col] = aiP;
-                    let val = findWinningCells(board, row, col, aiP)
-                        ? 100000 + depth
-                        : this.minimax(board, depth - 1, alpha, beta, false, aiP, huP).score;
-                    board[row][col] = 0;
-                    if (val > bestScore) { bestScore = val; bestCol = col; }
-                    alpha = Math.max(alpha, bestScore);
-                    if (alpha >= beta) break;
+            const poss = bbPossibleMoves(mask);
+            if (poss === 0n) return 0; // Draw
+
+            // 1-ply immediate win
+            const myWins = bbWinningPosition(pos, mask);
+            if (poss & myWins) {
+                return WIN_SCORE - movesPlayed;
+            }
+
+            // Opponent immediate threat detection + suicidal move pruning
+            const opp = mask ^ pos;
+            const oppWins = bbWinningPosition(opp, mask);
+            const forced = poss & oppWins;
+            let legal = poss;
+
+            if (forced !== 0n) {
+                // 2+ simultaneous opponent immediate wins -> unavoidable loss
+                if ((forced & (forced - 1n)) !== 0n) {
+                    return -(WIN_SCORE - (movesPlayed + 1));
                 }
-                return { col: bestCol, score: bestScore };
+                legal = forced;
             } else {
-                let bestScore = Infinity;
-                let bestCol = valid[0];
-                for (const col of valid) {
-                    const row = getDropRow(board, col);
-                    board[row][col] = huP;
-                    let val = findWinningCells(board, row, col, huP)
-                        ? -100000 - depth
-                        : this.minimax(board, depth - 1, alpha, beta, true, aiP, huP).score;
-                    board[row][col] = 0;
-                    if (val < bestScore) { bestScore = val; bestCol = col; }
-                    beta = Math.min(beta, bestScore);
-                    if (alpha >= beta) break;
+                // Never play directly beneath an opponent winning cell unless every move does
+                const safe = poss & ~(oppWins >> 1n);
+                if (safe === 0n) {
+                    return -(WIN_SCORE - (movesPlayed + 2));
                 }
-                return { col: bestCol, score: bestScore };
+                legal = safe;
             }
+
+            if (depth <= 0) {
+                return this.evaluate(pos, mask, movesPlayed);
+            }
+
+            // Transposition Table lookup (pos + mask is an exact collision-free 49-bit key)
+            const key = pos + mask;
+            const origAlpha = alpha;
+            const entry = this.tt.get(key);
+            let ttBestCol = -1;
+            if (entry) {
+                ttBestCol = entry.bestCol;
+                if (entry.depth >= depth) {
+                    if (entry.flag === 0) return entry.val;
+                    if (entry.flag === 1 && entry.val > alpha) alpha = entry.val;
+                    else if (entry.flag === 2 && entry.val < beta) beta = entry.val;
+                    if (alpha >= beta) return entry.val;
+                }
+            }
+
+            // Fast move ordering: TT move first, then threat creation + center bias
+            const cand = [];
+            for (let i = 0; i < 7; i++) {
+                const c = COL_ORDER[i];
+                const bit = legal & COL_MASK[c];
+                if (!bit) continue;
+                let ord = 7 - i;
+                if (c === ttBestCol) {
+                    ord += 2000;
+                } else {
+                    ord += popcount(bbWinningPosition(pos | bit, mask | bit)) * 14;
+                }
+                cand.push({ c, bit, ord });
+            }
+            cand.sort((a, b) => b.ord - a.ord);
+
+            let bestVal = -Infinity;
+            let bestCol = cand[0].c;
+
+            for (let i = 0; i < cand.length; i++) {
+                const { c, bit } = cand[i];
+                const val = -this.negamax(opp, mask | bit, depth - 1, -beta, -alpha, movesPlayed + 1);
+                if (this.aborted) return 0;
+                if (val > bestVal) {
+                    bestVal = val;
+                    bestCol = c;
+                }
+                if (val > alpha) alpha = val;
+                if (alpha >= beta) break;
+            }
+
+            if (this.tt.size > 180000) this.tt.clear();
+            let flag = 0;
+            if (bestVal <= origAlpha) flag = 2;
+            else if (bestVal >= beta) flag = 1;
+            this.tt.set(key, { depth, val: bestVal, flag, bestCol });
+            return bestVal;
         },
 
-        pickMove(board, difficulty = 'medium', aiP = 2, huP = 1) {
-            const valid = this.validCols(board);
-            if (valid.length === 0) return -1;
+        // Dynamic, anti-repeat move selection among near-optimal candidates
+        chooseDynamic(scoredMoves, difficulty, posKey) {
+            if (scoredMoves.length === 1) return scoredMoves[0].col;
+            scoredMoves.sort((a, b) => b.score - a.score);
+            const top = scoredMoves[0].score;
 
-            if (difficulty !== 'easy') {
-                for (const col of valid) {
-                    const r = getDropRow(board, col);
-                    board[r][col] = aiP;
-                    const win = !!findWinningCells(board, r, col, aiP);
-                    board[r][col] = 0;
-                    if (win) return col;
-                }
-                for (const col of valid) {
-                    const r = getDropRow(board, col);
-                    board[r][col] = huP;
-                    const lose = !!findWinningCells(board, r, col, huP);
-                    board[r][col] = 0;
-                    if (lose) return col;
+            // If we found a forced win, always pick the fastest forced win (or vary among ties)
+            if (top >= WIN_SCORE - 50) {
+                const wins = scoredMoves.filter((m) => m.score >= top - 1);
+                return wins[Math.floor(Math.random() * wins.length)].col;
+            }
+
+            // Filter out moves that throw away a winning/drawn position into a forced loss
+            const nonLosing = scoredMoves.filter((m) => m.score > -(WIN_SCORE - 100));
+            const poolBase = nonLosing.length > 0 ? nonLosing : scoredMoves;
+
+            // Allowed margin from best score for natural variety (never sacrifices real tactical edge!)
+            const margin = difficulty === 'master' ? 10
+                : difficulty === 'hard'   ? 24
+                : difficulty === 'medium' ? 52
+                : 140;
+
+            let candidates = poolBase.filter((m) => top - m.score <= margin);
+            if (candidates.length === 0) candidates = [poolBase[0]];
+
+            // Anti-repeat: if user replays the exact same opening position, avoid repeating our last response!
+            const lastUsed = this.recentResponses.get(posKey);
+            if (candidates.length > 1 && lastUsed !== undefined) {
+                const fresh = candidates.filter((m) => m.col !== lastUsed);
+                if (fresh.length > 0) candidates = fresh;
+            }
+
+            // Softmax-weighted selection favoring higher-scored moves while remaining genuinely varied
+            const temp = difficulty === 'master' ? 6
+                : difficulty === 'hard'   ? 14
+                : difficulty === 'medium' ? 28
+                : 75;
+
+            const weights = candidates.map((m) => Math.exp((m.score - top) / temp));
+            const totalW = weights.reduce((a, b) => a + b, 0);
+            let roll = Math.random() * totalW;
+            let chosen = candidates[0].col;
+            for (let i = 0; i < candidates.length; i++) {
+                roll -= weights[i];
+                if (roll <= 0) {
+                    chosen = candidates[i].col;
+                    break;
                 }
             }
 
+            if (this.recentResponses.size > 400) this.recentResponses.clear();
+            this.recentResponses.set(posKey, chosen);
+            return chosen;
+        },
+
+        pickMove(board, difficulty = 'hard', aiP = 2) {
+            const { pos, mask, moves } = boardToBitboard(board, aiP);
+            const poss = bbPossibleMoves(mask);
+            if (poss === 0n) return { col: -1, tactical: 'none' };
+
+            const allValid = [];
+            for (const c of COL_ORDER) {
+                const bit = poss & COL_MASK[c];
+                if (bit) allValid.push({ col: c, bit });
+            }
+
+            // 1. Always take an immediate winning move!
+            for (const m of allValid) {
+                if (bbIsWin(pos | m.bit)) {
+                    return { col: m.col, tactical: 'win' };
+                }
+            }
+
+            // 2. Check immediate opponent winning threats
+            const opp = mask ^ pos;
+            const oppWins = bbWinningPosition(opp, mask);
+            const forced = poss & oppWins;
+            if (forced !== 0n) {
+                // On Easy, tiny 15% chance to overlook a non-obvious block so beginners can win
+                if (difficulty !== 'easy' || Math.random() > 0.15) {
+                    for (const m of allValid) {
+                        if (forced & m.bit) {
+                            return { col: m.col, tactical: 'block' };
+                        }
+                    }
+                }
+            }
+
+            // 3. Varied Opening Book (Moves 0–1) so games feel alive & uncrackable from Turn 1
+            const posKey = (pos + mask).toString();
+            if (moves === 0) {
+                if (difficulty === 'master') return { col: 3, tactical: 'book' };
+                if (difficulty === 'hard') {
+                    const book = [3, 3, 3, 2, 4];
+                    const last = this.recentResponses.get(posKey);
+                    const filtered = book.filter((c) => c !== last);
+                    const c = (filtered.length ? filtered : book)[Math.floor(Math.random() * (filtered.length ? filtered.length : book.length))];
+                    this.recentResponses.set(posKey, c);
+                    return { col: c, tactical: 'book' };
+                }
+                const c = [3, 2, 4, 1, 5][Math.floor(Math.random() * 5)];
+                return { col: c, tactical: 'book' };
+            }
+            if (moves === 1 && difficulty !== 'easy') {
+                // Human played move 0 — vary strong responses instead of robotic mirroring!
+                let hCol = 3;
+                for (let c = 0; c < COLS; c++) {
+                    if (mask & COL_MASK[c]) { hCol = c; break; }
+                }
+                let replies;
+                if (hCol === 3) {
+                    // Against center opening: stack center (3) OR flank (2, 4) — all strong!
+                    replies = difficulty === 'master' ? [3, 3, 2, 4] : [3, 2, 4];
+                } else if (hCol === 2 || hCol === 4) {
+                    // Claim center (3) or counter-flank
+                    replies = difficulty === 'master' ? [3, 3, 3, 6 - hCol] : [3, 3, 6 - hCol, hCol];
+                } else {
+                    // Against edge opening: always punish by claiming center (3) or inner flank!
+                    replies = [3, 3, 2, 4];
+                }
+                const last = this.recentResponses.get(posKey);
+                const fresh = replies.filter((c) => c !== last);
+                const pool = fresh.length ? fresh : replies;
+                const chosen = pool[Math.floor(Math.random() * pool.length)];
+                this.recentResponses.set(posKey, chosen);
+                return { col: chosen, tactical: 'book' };
+            }
+
+            // 4. Filter out suicidal moves (unless every move is suicidal)
+            const safeMoves = allValid.filter((m) => (m.bit & (oppWins >> 1n)) === 0n);
+            const rootCandidates = (difficulty !== 'easy' && safeMoves.length > 0) ? safeMoves : allValid;
+            if (rootCandidates.length === 1) {
+                return { col: rootCandidates[0].col, tactical: 'forced' };
+            }
+
+            // 5. Easy mode: playful shallow lookahead + casual variety
             if (difficulty === 'easy') {
-                if (Math.random() < 0.55) return valid[Math.floor(Math.random() * valid.length)];
-                return this.minimax(cloneBoard(board), 2, -Infinity, Infinity, true, aiP, huP).col;
+                const scored = rootCandidates.map((m) => {
+                    const v = -this.negamax(opp, mask | m.bit, 1, -1e9, 1e9, moves + 1);
+                    return { col: m.col, score: v + (Math.random() - 0.5) * 90 };
+                });
+                return { col: this.chooseDynamic(scored, 'easy', posKey), tactical: 'search' };
             }
-            if (difficulty === 'medium') {
-                if (Math.random() < 0.16) return valid[Math.floor(Math.random() * valid.length)];
-                return this.minimax(cloneBoard(board), 3, -Infinity, Infinity, true, aiP, huP).col;
+
+            // 6. Iterative Deepening Negamax with Transposition Table
+            const cfg = difficulty === 'master'
+                ? { maxDepth: 14, budgetMs: 420 }
+                : difficulty === 'hard'
+                    ? { maxDepth: 10, budgetMs: 220 }
+                    : { maxDepth: 5,  budgetMs: 90 };
+
+            this.tt.clear();
+            this.nodes = 0;
+            this.deadline = Date.now() + cfg.budgetMs;
+
+            let bestScores = rootCandidates.map((m) => ({ col: m.col, bit: m.bit, score: 0 }));
+
+            for (let depth = 2; depth <= cfg.maxDepth; depth++) {
+                this.aborted = false;
+                const iterScores = [];
+
+                // Order root moves by previous iteration's scores for massive alpha-beta speedup!
+                bestScores.sort((a, b) => b.score - a.score);
+
+                for (let i = 0; i < bestScores.length; i++) {
+                    const m = bestScores[i];
+                    // Score every root candidate accurately (full window) so chooseDynamic sees true alternatives
+                    const val = -this.negamax(opp, mask | m.bit, depth - 1, -WIN_SCORE * 2, WIN_SCORE * 2, moves + 1);
+                    if (this.aborted) break;
+                    iterScores.push({ col: m.col, bit: m.bit, score: val });
+                }
+
+                if (!this.aborted && iterScores.length === bestScores.length) {
+                    bestScores = iterScores;
+                    // Stop early if we found a guaranteed forced win or solved the remaining board
+                    const maxS = Math.max(...bestScores.map((x) => x.score));
+                    if (maxS >= WIN_SCORE - 50 || depth >= 42 - moves) {
+                        break;
+                    }
+                } else {
+                    break;
+                }
             }
-            return this.minimax(cloneBoard(board), 5, -Infinity, Infinity, true, aiP, huP).col;
+
+            const chosen = this.chooseDynamic(bestScores, difficulty, posKey);
+            return { col: chosen, tactical: 'search' };
         },
     };
 
+    // Expose engine for testing/diagnostics if needed
+    global.ConnectFourAI = AI;
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // CONNECT FOUR CONTROLLER
+    // ══════════════════════════════════════════════════════════════════════════
     class ConnectFour {
         constructor(opts) {
             this.canvas = opts.canvas;
@@ -182,28 +500,28 @@
             this.onLeaderboards = opts.onLeaderboards || function () {};
             this.onStateChange = opts.onStateChange || function () {};
 
-            // Logical dimensions
             this.W = 460;
             this.H = 432;
             this.BOARD_X = 20;
             this.BOARD_Y = 58;
-            this.BOARD_W = this.W - 40; // 420
+            this.BOARD_W = this.W - 40;
             this.BOARD_H = 356;
-            this.CELL_W = this.BOARD_W / COLS; // 60
-            this.CELL_H = this.BOARD_H / ROWS; // ~59.3
+            this.CELL_W = this.BOARD_W / COLS;
+            this.CELL_H = this.BOARD_H / ROWS;
             this.DISC_R = Math.min(this.CELL_W, this.CELL_H) * 0.405;
 
             this.setupHiDPI();
             this.boardMaskCanvas = this.buildBoardFrameLayer();
 
             this.mode = 'online'; // online | ai
-            this.aiDifficulty = 'medium';
+            this.aiDifficulty = 'hard';
+            this.aiGoesFirst = false;
             this.isActiveTab = false;
 
             this.board = emptyBoard();
             this.currentTurn = 1;
             this.mySlot = 1;
-            this.status = 'lobby'; // lobby | waiting | playing | finished
+            this.status = 'lobby';
             this.winner = null;
             this.winningCells = [];
             this.lastMove = null;
@@ -212,6 +530,7 @@
             this.activeLobbyMatch = null;
             this.submittingMove = false;
             this.aiThinking = false;
+            this.aiRunId = 0;
 
             this.hoverCol = -1;
             this.fallingDisc = null;
@@ -223,7 +542,6 @@
 
             this.bindCanvasEvents();
             this.renderLoop();
-            // Do one initial quiet lobby peek so the switcher badge can show live open rooms
             this.fetchLobby(true);
         }
 
@@ -234,7 +552,6 @@
             this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
 
-        // Pre-render the physical Graphicafix Brand Teal (#024442) cutout board
         buildBoardFrameLayer() {
             const dpr = Math.min(global.devicePixelRatio || 1, 2);
             const off = document.createElement('canvas');
@@ -256,7 +573,6 @@
             c.lineWidth = 1.8;
             c.stroke();
 
-            // Punch circular holes
             c.globalCompositeOperation = 'destination-out';
             for (let r = 0; r < ROWS; r++) {
                 for (let col = 0; col < COLS; col++) {
@@ -267,7 +583,6 @@
                 }
             }
 
-            // Soft recessed slot rims
             c.globalCompositeOperation = 'source-over';
             for (let r = 0; r < ROWS; r++) {
                 for (let col = 0; col < COLS; col++) {
@@ -298,7 +613,6 @@
                 }
                 this.notifyUI();
             } else {
-                // Keep polling ONLY if actively waiting/playing in an online room
                 if (!(this.mode === 'online' && (this.status === 'waiting' || this.status === 'playing'))) {
                     this.stopTimers();
                 }
@@ -332,6 +646,7 @@
         setMode(newMode) {
             if (this.mode === newMode) return;
             this.mode = newMode;
+            this.aiRunId++;
             this.stopTimers();
             this.confetti = [];
             this.fallingDisc = null;
@@ -362,10 +677,16 @@
             if (this.mode === 'ai') this.startAiGame();
         }
 
+        toggleAiFirst() {
+            this.aiGoesFirst = !this.aiGoesFirst;
+            if (this.mode === 'ai') this.startAiGame();
+        }
+
         startAiGame() {
+            this.aiRunId++;
             this.board = emptyBoard();
+            this.mySlot = this.aiGoesFirst ? 2 : 1; // Slot 1 (Red) always moves first!
             this.currentTurn = 1;
-            this.mySlot = 1;
             this.status = 'playing';
             this.winner = null;
             this.winningCells = [];
@@ -374,6 +695,48 @@
             this.confetti = [];
             this.aiThinking = false;
             this.notifyUI();
+
+            if (this.aiGoesFirst) {
+                this.scheduleAiTurn();
+            }
+        }
+
+        scheduleAiTurn() {
+            const runId = this.aiRunId;
+            const aiSlot = this.mySlot === 1 ? 2 : 1;
+            this.aiThinking = true;
+            this.notifyUI();
+
+            // Natural human-like pause before running search so UI updates cleanly
+            setTimeout(() => {
+                if (runId !== this.aiRunId || this.mode !== 'ai' || this.status !== 'playing') {
+                    this.aiThinking = false;
+                    return;
+                }
+                const t0 = Date.now();
+                const res = AI.pickMove(this.board, this.aiDifficulty, aiSlot);
+                const elapsed = Date.now() - t0;
+
+                // Natural variable cadence (snappier on forced blocks/openings, thoughtful on deep mid-games)
+                const desiredMs = res.tactical === 'win'   ? 240
+                    : res.tactical === 'block' || res.tactical === 'forced' ? 280 + Math.random() * 140
+                    : res.tactical === 'book'  ? 320 + Math.random() * 180
+                    : 400 + Math.random() * 240;
+
+                const remaining = Math.max(40, desiredMs - elapsed);
+
+                setTimeout(() => {
+                    if (runId !== this.aiRunId || this.mode !== 'ai' || this.status !== 'playing') {
+                        this.aiThinking = false;
+                        return;
+                    }
+                    this.aiThinking = false;
+                    const aiRow = getDropRow(this.board, res.col);
+                    if (aiRow !== -1) {
+                        this.executeLocalMove(aiRow, res.col, aiSlot);
+                    }
+                }, remaining);
+            }, 45);
         }
 
         async fetchLobby(force = false) {
@@ -537,7 +900,7 @@
             if (row === -1) return;
 
             if (this.mode === 'ai') {
-                this.executeLocalMove(row, col, 1);
+                this.executeLocalMove(row, col, this.mySlot);
             } else if (this.match) {
                 this.submittingMove = true;
                 let serverMatch = null;
@@ -593,14 +956,14 @@
                     this.status = 'finished';
                     this.winner = player;
                     this.winningCells = winCells;
-                    this.handleFinishedEffects(player, 1);
+                    this.handleFinishedEffects(player, this.mySlot);
                     this.notifyUI();
                     return;
                 }
                 if (isBoardFull(this.board)) {
                     this.status = 'finished';
                     this.winner = 0;
-                    this.handleFinishedEffects(0, 1);
+                    this.handleFinishedEffects(0, this.mySlot);
                     this.notifyUI();
                     return;
                 }
@@ -608,19 +971,8 @@
                 this.currentTurn = player === 1 ? 2 : 1;
                 this.notifyUI();
 
-                if (this.currentTurn === 2) {
-                    this.aiThinking = true;
-                    this.notifyUI();
-                    setTimeout(() => {
-                        if (this.mode !== 'ai' || this.status !== 'playing') {
-                            this.aiThinking = false;
-                            return;
-                        }
-                        const aiCol = AI.pickMove(this.board, this.aiDifficulty, 2, 1);
-                        const aiRow = getDropRow(this.board, aiCol);
-                        this.aiThinking = false;
-                        if (aiRow !== -1) this.executeLocalMove(aiRow, aiCol, 2);
-                    }, 340);
+                if (this.currentTurn !== this.mySlot) {
+                    this.scheduleAiTurn();
                 }
             });
         }
@@ -666,6 +1018,7 @@
                 openRooms: this.openRooms,
                 activeLobbyMatch: this.activeLobbyMatch,
                 aiDifficulty: this.aiDifficulty,
+                aiGoesFirst: this.aiGoesFirst,
                 aiThinking: this.aiThinking,
             });
         }
@@ -769,11 +1122,9 @@
 
         draw() {
             const ctx = this.ctx;
-            // Airy dashboard-matched soft canvas backdrop
             ctx.fillStyle = '#f4f7f8';
             ctx.fillRect(0, 0, this.W, this.H);
 
-            // Subtle column drop-indicator triangles when playable
             if (this.canInteract()) {
                 for (let c = 0; c < COLS; c++) {
                     if (getDropRow(this.board, c) === -1) continue;
@@ -789,7 +1140,6 @@
                 }
             }
 
-            // Hover preview disc & subtle slot target
             if (this.canInteract() && this.hoverCol >= 0) {
                 const dropRow = getDropRow(this.board, this.hoverCol);
                 if (dropRow !== -1) {
@@ -799,13 +1149,11 @@
                 }
             }
 
-            // Clean light hole backdrop behind board
             ctx.fillStyle = '#e6ecee';
             ctx.beginPath();
             ctx.roundRect(this.BOARD_X + 2, this.BOARD_Y + 2, this.BOARD_W - 4, this.BOARD_H - 4, 15);
             ctx.fill();
 
-            // Subtle ghost target inside hovered column
             if (this.canInteract() && this.hoverCol >= 0) {
                 const dropRow = getDropRow(this.board, this.hoverCol);
                 if (dropRow !== -1) {
@@ -820,7 +1168,6 @@
                 }
             }
 
-            // Placed discs (behind cutout frame)
             for (let r = 0; r < ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     const val = this.board[r][c];
@@ -830,22 +1177,18 @@
                 }
             }
 
-            // Falling disc
             if (this.fallingDisc) {
                 const { x } = this.cellCenter(0, this.fallingDisc.col);
                 this.drawDisc(x, this.fallingDisc.y, this.fallingDisc.player);
             }
 
-            // Pre-rendered brand-teal cutout board frame over discs
             ctx.drawImage(this.boardMaskCanvas, 0, 0, this.W, this.H);
 
-            // Board base foot
             ctx.fillStyle = '#012f2d';
             ctx.beginPath();
             ctx.roundRect(this.BOARD_X - 4, this.BOARD_Y + this.BOARD_H - 5, this.BOARD_W + 8, 11, 6);
             ctx.fill();
 
-            // Last move indicator pin
             if (this.lastMove && !this.fallingDisc && this.winningCells.length === 0) {
                 const { row, col } = this.lastMove;
                 if (this.board[row]?.[col]) {
@@ -858,7 +1201,6 @@
                 }
             }
 
-            // Winning 4-in-a-row lime highlight ring
             if (this.winningCells.length >= 4) {
                 const pulse = 0.7 + Math.sin(this.time * 3.5) * 0.3;
                 ctx.save();
@@ -875,7 +1217,6 @@
                 ctx.restore();
             }
 
-            // Confetti
             for (const c of this.confetti) {
                 ctx.save();
                 ctx.globalAlpha = Math.max(0, c.life);

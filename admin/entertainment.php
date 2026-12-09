@@ -643,7 +643,7 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                     </div>
                     <div class="ent-tip-row">
                         <span class="ent-tip-dot"><i class="fas fa-robot"></i></span>
-                        <span>Switch to <strong>vs AI</strong> anytime for Easy, Medium, or Hard solo practice.</span>
+                        <span>Switch to <strong>vs AI</strong> for Easy, Medium, Hard, or Grandmaster <strong>Master</strong> difficulty.</span>
                     </div>
                 </div>
             </div>
@@ -941,17 +941,22 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 c4LobbyOverlay.classList.add('hidden');
                 c4WaitingOverlay.classList.add('hidden');
 
-                const p1Active = st.status === 'playing' && st.currentTurn === 1 ? 'active-turn' : '';
-                const p2Active = st.status === 'playing' && st.currentTurn === 2 ? 'active-turn' : '';
+                const aiSlot   = st.mySlot === 1 ? 2 : 1;
+                const meActive = st.status === 'playing' && st.currentTurn === st.mySlot ? 'active-turn' : '';
+                const aiActive = st.status === 'playing' && st.currentTurn === aiSlot ? 'active-turn' : '';
+                const diffName = st.aiDifficulty.charAt(0).toUpperCase() + st.aiDifficulty.slice(1);
+                const myDisc   = st.mySlot === 1 ? 'p1' : 'p2';
+                const aiDisc   = aiSlot === 1 ? 'p1' : 'p2';
+
                 c4PlayersStrip.innerHTML = `
-                    <span class="c4-player-tag ${p1Active}"><span class="c4-disc p1"></span> ${esc(ME.name)}</span>
+                    <span class="c4-player-tag ${meActive}"><span class="c4-disc ${myDisc}"></span> ${esc(ME.name)}</span>
                     <span class="c4-vs">vs</span>
-                    <span class="c4-player-tag ${p2Active}"><span class="c4-disc p2"></span> AI (${esc(st.aiDifficulty)})</span>
+                    <span class="c4-player-tag ${aiActive}"><span class="c4-disc ${aiDisc}"></span> AI (${esc(diffName)})</span>
                 `;
 
                 c4SubRight.innerHTML = `
                     <div class="c4-diff-pills">
-                        ${['easy', 'medium', 'hard'].map((d) =>
+                        ${['easy', 'medium', 'hard', 'master'].map((d) =>
                             `<button type="button" class="c4-diff-btn ${st.aiDifficulty === d ? 'active' : ''}" data-diff="${d}">${d.charAt(0).toUpperCase() + d.slice(1)}</button>`
                         ).join('')}
                     </div>
@@ -961,22 +966,30 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 });
 
                 c4FootHint.textContent = st.aiThinking
-                    ? 'AI is thinking…'
-                    : 'Tap or click any column to drop your red disc.';
-                c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4AiRestartBtn"><i class="fas fa-redo"></i> New Game</button>`;
+                    ? `AI (${diffName}) is analyzing the board…`
+                    : `Your turn (${st.mySlot === 1 ? 'Red' : 'Gold'}) — tap or click any column.`;
+                c4FootActions.innerHTML = `
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4ToggleFirstBtn" title="Toggle who plays first">
+                        <i class="fas fa-exchange-alt"></i> 1st: ${st.aiGoesFirst ? 'AI' : 'You'}
+                    </button>
+                    <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4AiRestartBtn">
+                        <i class="fas fa-redo"></i> New Game
+                    </button>
+                `;
+                document.getElementById('c4ToggleFirstBtn').addEventListener('click', () => c4Game.toggleAiFirst());
                 document.getElementById('c4AiRestartBtn').addEventListener('click', () => c4Game.startAiGame());
 
                 if (st.status === 'finished') {
                     c4ResultBanner.classList.remove('hidden');
-                    if (st.winner === 1) {
+                    if (st.winner === st.mySlot) {
                         c4ResultTitle.textContent = 'You beat the AI!';
-                        c4ResultSub.textContent   = `Won on ${st.aiDifficulty} difficulty`;
-                    } else if (st.winner === 2) {
-                        c4ResultTitle.textContent = 'AI wins this round';
-                        c4ResultSub.textContent   = 'Try another match';
+                        c4ResultSub.textContent   = `Impressive win on ${diffName} difficulty`;
+                    } else if (st.winner === aiSlot) {
+                        c4ResultTitle.textContent = `AI (${diffName}) wins`;
+                        c4ResultSub.textContent   = 'Switch turns or try a new line!';
                     } else {
                         c4ResultTitle.textContent = 'Draw game';
-                        c4ResultSub.textContent   = 'Board full';
+                        c4ResultSub.textContent   = 'Board full — evenly matched';
                     }
                     c4ResultActions.innerHTML = `<button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4AiAgainBtn"><i class="fas fa-play"></i> Play Again</button>`;
                     document.getElementById('c4AiAgainBtn').addEventListener('click', () => c4Game.startAiGame());
