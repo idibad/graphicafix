@@ -15,6 +15,10 @@
     const BOOT = window.GFX_CHAT_BOOT || {};
     const API_URL = 'chat_api.php';
     const STREAM_URL = 'chat_stream.php';
+    const MESSAGE_PAGE_SIZE = 25;
+    const CLIENT_IMG_MAX_EDGE = 1920;
+    const CLIENT_IMG_QUALITY = 0.84;
+    const CLIENT_OPTIMIZABLE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/bmp']);
 
     const state = {
         csrf: BOOT.csrfToken || '',
@@ -29,6 +33,13 @@
         pendingHighlightMsgId: BOOT.initialMsgId || 0,
         messages: [],
         hasMore: false,
+        isLoadingOlder: false,
+        lazyLoadReady: false,
+        pinnedToBottom: true,
+        openToken: 0,
+        lightboxToken: 0,
+        imgObserver: null,
+        topObserver: null,
         myLastReadOnOpen: 0,
         otherLastReadId: 0,
         typers: {},
@@ -37,6 +48,7 @@
         replyTo: null,
         editingMsg: null,
         stagedFiles: [],
+        stagedPreviewUrls: new Map(),
         soundEnabled: localStorage.getItem('gfx_chat_sound') !== '0',
         sse: null,
         sseErrorCount: 0,
@@ -388,11 +400,42 @@
 
     let syncInFlight = false;
     let syncTickCount = 0;
+    let convRefreshPromise = null;
+    const convCache = new Map(); // convId -> { messages, hasMore, otherLastReadId }
+
+    function saveConvToCache(convId) {
+        if (!convId || convId !== state.activeConvId) return;
+        convCache.set(convId, {
+            messages: state.messages.slice(-50),
+            hasMore: state.hasMore,
+            otherLastReadId: state.otherLastReadId,
+        });
+        if (convCache.size > 15) {
+            const oldestKey = convCache.keys().next().value;
+            convCache.delete(oldestKey);
+        }
+    }
+
+    function refreshConversationsDedup() {
+        if (convRefreshPromise) return convRefreshPromise;
+        convRefreshPromise = apiGet('init').then((initData) => {
+            if (initData && initData.ok) {
+                state.conversations = initData.conversations || state.conversations;
+                state.browseable = initData.browseable || state.browseable;
+                renderConversations();
+                updateGlobalBadge(initData.total_unread || 0);
+            }
+            return initData;
+        }).finally(() => {
+            convRefreshPromise = null;
+        });
+        return convRefreshPromise;
+    }
 
     function startRealtimeTransport() {
         stopRealtimeTransport();
         setConnStatus('live', 'Live');
-        scheduleNextSync(2500);
+        scheduleNextSync(1500);
     }
 
     function stopRealtimeTransport() {
@@ -413,12 +456,12 @@
             return;
         }
         if (syncInFlight) {
-            scheduleNextSync(2500);
+            scheduleNextSync(1500);
             return;
         }
         syncInFlight = true;
         syncTickCount++;
-        const includePresence = (syncTickCount % 12 === 0) ? 1 : 0; // Refresh presence every ~30s inside the same single request
+        const includePresence = (syncTickCount % 20 === 0) ? 1 : 0; // Refresh presence every ~30s inside the same single request
         try {
             const params = {
                 since_event_id: state.latestEventId,
@@ -442,7 +485,7 @@
         } finally {
             syncInFlight = false;
         }
-        scheduleNextSync(2500);
+        scheduleNextSync(1500);
     }
 
     function applyPresenceMap(presenceMap) {
@@ -478,12 +521,9 @@
             const targetCid = Number(payload.conversation_id || cid);
             const deletedId = type === 'conversation_deleted' ? targetCid : 0;
             const removedMe = type === 'members_updated' && state.me && Number(payload.removed_user_id || 0) === Number(state.me.user_id) && targetCid === state.activeConvId;
-            const initData = await apiGet('init');
-            if (initData.ok) {
-                state.conversations = initData.conversations || state.conversations;
-                state.browseable = initData.browseable || state.browseable;
-                renderConversations();
-                updateGlobalBadge(initData.total_unread || 0);
+            if (deletedId) convCache.delete(deletedId);
+            const initData = await refreshConversationsDedup();
+            if (initData && initData.ok) {
                 if ((deletedId && deletedId === state.activeConvId) || removedMe) {
                     $('tcShell').classList.remove('details-open');
                     $('tcBtnDetails').classList.remove('active');
@@ -511,12 +551,11 @@
             const conv = state.conversations.find((c) => c.id === cid);
 
             if (!conv) {
-                // Newly created DM/channel we haven't listed yet
-                const initData = await apiGet('init');
-                if (initData.ok) {
-                    state.conversations = initData.conversations || state.conversations;
-                    renderConversations();
-                    updateGlobalBadge(initData.total_unread || 0);
+                // Newly created DM/channel we haven't listed yet — fetch immediately & notify
+                await refreshConversationsDedup();
+                if (!msg.is_mine) {
+                    playChime();
+                    notifyDesktop(msg.sender_name || 'Team Chat', msg.body || '📎 Shared an attachment', cid);
                 }
                 return;
             }
@@ -529,13 +568,21 @@
                 ? msg.body.replace(/\s+/g, ' ').slice(0, 90)
                 : (msg.attachments && msg.attachments.length ? '📎 Shared an attachment' : '');
 
+            // Keep cached background conversations warm so switching to them is instant
+            const cachedConv = convCache.get(cid);
+            if (cachedConv && !cachedConv.messages.some((m) => m.id === msg.id)) {
+                cachedConv.messages.push(msg);
+                if (cachedConv.messages.length > 50) cachedConv.messages.shift();
+            }
+
             if (cid === state.activeConvId) {
                 const exists = state.messages.some((m) => m.id === msg.id);
                 if (!exists) {
                     const wrap = $('tcMessagesWrap');
-                    const nearBottom = (wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight) < 120;
+                    const nearBottom = state.pinnedToBottom || (wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight) < 120;
                     state.messages.push(msg);
-                    renderMessages();
+                    appendMessageToDom(msg);
+                    saveConvToCache(cid);
                     if (nearBottom || msg.is_mine) {
                         scrollToBottom();
                         if (!msg.is_mine) markConversationRead(cid, msg.id);
@@ -566,7 +613,7 @@
                 m.body = payload.body;
                 m.is_edited = 1;
                 m.edited_at = payload.edited_at;
-                renderMessages();
+                updateMessageInDom(m.id);
             }
             return;
         }
@@ -578,7 +625,7 @@
                 m.body = '';
                 m.attachments = [];
                 m.is_pinned = 0;
-                renderMessages();
+                updateMessageInDom(m.id);
             }
             return;
         }
@@ -587,7 +634,7 @@
             const m = state.messages.find((x) => x.id === Number(payload.message_id));
             if (m) {
                 m.is_pinned = Number(payload.is_pinned || 0);
-                renderMessages();
+                updateMessageInDom(m.id);
                 if ($('tcShell').classList.contains('details-open')) loadConversationDetails(cid);
             }
             return;
@@ -601,7 +648,7 @@
                     ...r,
                     me: Array.isArray(r.users) && r.users.includes(myName),
                 }));
-                renderMessages();
+                updateMessageInDom(m.id);
             }
             return;
         }
@@ -611,7 +658,7 @@
                 const conv = getActiveConv();
                 if (conv && conv.type === 'dm') {
                     state.otherLastReadId = Math.max(state.otherLastReadId, Number(payload.last_read_message_id || 0));
-                    renderMessages();
+                    updateDmSeenIndicator();
                 }
                 if (state.openMessageInfoMsgId) {
                     openMessageInfoModal(state.openMessageInfoMsgId, true);
@@ -735,49 +782,121 @@
         const conv = state.conversations.find((c) => c.id === convId);
         if (!conv) return;
 
+        if (state.activeConvId && state.activeConvId !== convId) {
+            saveConvToCache(state.activeConvId);
+        }
+
+        const token = ++state.openToken;
         state.activeConvId = convId;
-        state.messages = [];
-        state.hasMore = false;
+        state.isLoadingOlder = false;
+        state.lazyLoadReady = false;
+        state.pinnedToBottom = !opts.scrollToMsgId;
         state.myLastReadOnOpen = conv.last_read_message_id || 0;
-        state.otherLastReadId = 0;
         clearContextBanner();
         clearStagedFiles();
+        setOlderLoaderState(false);
 
         $('tcShell').classList.add('mobile-chat-open');
         $('tcEmptyState').style.display = 'none';
         $('tcHeaderActions').style.display = 'flex';
         $('tcComposerWrap').style.display = 'block';
-        $('tcMessagesList').innerHTML = `<div class="tc-skeleton-wrap"><div class="tc-skeleton-line"></div><div class="tc-skeleton-line short"></div></div>`;
+        $('tcScrollBottomBtn').style.display = 'none';
 
         renderChatHeader(conv);
         renderComposerPermissions(conv);
         renderConversations();
         renderTypingBar();
 
+        const list = $('tcMessagesList');
+        const wrap = $('tcMessagesWrap');
+        const cached = !opts.scrollToMsgId ? convCache.get(convId) : null;
+
+        if (cached && cached.messages && cached.messages.length) {
+            state.messages = [...cached.messages];
+            state.hasMore = !!cached.hasMore;
+            state.otherLastReadId = Number(cached.otherLastReadId || 0);
+            list.style.visibility = 'hidden';
+            renderMessages();
+            wrap.scrollTop = wrap.scrollHeight;
+            list.style.visibility = '';
+            observeLazyImages(list);
+        } else {
+            state.messages = [];
+            state.hasMore = false;
+            state.otherLastReadId = 0;
+            list.style.visibility = '';
+            list.innerHTML = `<div class="tc-skeleton-wrap"><div class="tc-skeleton-line"></div><div class="tc-skeleton-line short"></div></div>`;
+        }
+
         try {
-            const data = await apiGet('get_messages', {
+            const lastCachedId = (cached && cached.messages && cached.messages.length)
+                ? cached.messages[cached.messages.length - 1].id
+                : 0;
+            const params = {
                 conversation_id: convId,
-                limit: 50,
+                limit: MESSAGE_PAGE_SIZE,
                 active_conv_id: getActivelyViewedConvId() || convId,
-            });
+            };
+            if (lastCachedId > 0) params.after_id = lastCachedId;
+
+            const data = await apiGet('get_messages', params);
+            if (token !== state.openToken) return;
             if (!data.ok) {
                 showNotice(data.message || 'Could not load messages.', true);
                 return;
             }
             clearConversationNotifications(convId);
-            state.messages = data.messages || [];
-            state.hasMore = !!data.has_more;
             state.myLastReadOnOpen = Number(data.my_last_read_id || 0);
             state.otherLastReadId = Number(data.other_last_read_id || 0);
 
-            $('tcLoadOlderWrap').style.display = state.hasMore ? 'block' : 'none';
-            renderMessages();
-
-            if (opts.scrollToMsgId) {
-                scrollToMessage(opts.scrollToMsgId);
+            if (lastCachedId > 0) {
+                const existing = new Set(state.messages.map((m) => m.id));
+                const added = (data.messages || []).filter((m) => !existing.has(m.id));
+                added.forEach((m) => {
+                    state.messages.push(m);
+                    appendMessageToDom(m);
+                });
+                updateDmSeenIndicator();
+                if (added.length && state.pinnedToBottom) {
+                    wrap.scrollTop = wrap.scrollHeight;
+                }
             } else {
-                scrollToBottom();
+                state.messages = data.messages || [];
+                state.hasMore = !!data.has_more;
+
+                // Render hidden for 1 layout pass so we anchor directly at the bottom (no slide-from-top flash)
+                list.style.visibility = 'hidden';
+                renderMessages();
+
+                if (opts.scrollToMsgId) {
+                    scrollToMessage(opts.scrollToMsgId, true);
+                } else {
+                    wrap.scrollTop = wrap.scrollHeight;
+                    $('tcScrollBottomBtn').style.display = 'none';
+                }
+
+                list.style.visibility = '';
             }
+
+            saveConvToCache(convId);
+
+            requestAnimationFrame(() => {
+                if (token !== state.openToken) return;
+                if (!opts.scrollToMsgId && state.pinnedToBottom) {
+                    wrap.scrollTop = wrap.scrollHeight;
+                }
+                observeLazyImages(list);
+                // Arm automatic reverse-infinite lazy loading only after initial bottom anchor settles
+                setTimeout(() => {
+                    if (token === state.openToken) {
+                        state.lazyLoadReady = true;
+                        // If content didn't even fill the viewport and server has more, top-up once
+                        if (state.hasMore && wrap.scrollHeight <= wrap.clientHeight + 80) {
+                            loadOlderMessages();
+                        }
+                    }
+                }, 120);
+            });
 
             // Mark read
             const latestId = state.messages.length ? state.messages[state.messages.length - 1].id : 0;
@@ -789,7 +908,63 @@
                 loadConversationDetails(convId);
             }
         } catch (err) {
-            showNotice('Failed to load messages.', true);
+            if (token === state.openToken) {
+                $('tcMessagesList').style.visibility = '';
+                showNotice('Failed to load messages.', true);
+            }
+        }
+    }
+
+    function setOlderLoaderState(visible, text = 'Loading earlier messages…') {
+        const loader = $('tcOlderLoader');
+        if (!loader) return;
+        loader.style.display = visible ? 'flex' : 'none';
+        const txt = $('tcOlderLoaderText');
+        if (txt) txt.textContent = text;
+    }
+
+    async function loadOlderMessages() {
+        if (!state.activeConvId || !state.hasMore || state.isLoadingOlder || !state.messages.length) return;
+        const convId = state.activeConvId;
+        const token = state.openToken;
+        const firstId = state.messages[0].id;
+        const wrap = $('tcMessagesWrap');
+
+        state.isLoadingOlder = true;
+        setOlderLoaderState(true);
+
+        try {
+            const res = await apiGet('get_messages', {
+                conversation_id: convId,
+                before_id: firstId,
+                limit: MESSAGE_PAGE_SIZE,
+            });
+            if (token !== state.openToken || convId !== state.activeConvId) return;
+
+            if (res.ok && Array.isArray(res.messages) && res.messages.length) {
+                const existingIds = new Set(state.messages.map((m) => m.id));
+                const older = res.messages.filter((m) => !existingIds.has(m.id));
+                state.hasMore = !!res.has_more;
+
+                if (older.length) {
+                    const prevScrollHeight = wrap.scrollHeight;
+                    const prevScrollTop = wrap.scrollTop;
+                    state.messages = [...older, ...state.messages];
+                    prependOlderMessagesToDom(older);
+                    // Preserve exact visual viewport position with zero jump
+                    wrap.scrollTop = prevScrollTop + (wrap.scrollHeight - prevScrollHeight);
+                    observeLazyImages($('tcMessagesList'));
+                }
+            } else {
+                state.hasMore = false;
+            }
+        } catch (e) {
+            // Allow retrying automatically on next scroll up
+        } finally {
+            if (token === state.openToken) {
+                state.isLoadingOlder = false;
+                setOlderLoaderState(false);
+            }
         }
     }
 
@@ -892,6 +1067,306 @@
         $('tcComposerForm').style.display = readonly ? 'none' : 'flex';
     }
 
+    // ── Image Lazy Loading, Aspect-Ratio Sizing & Progressive Lightbox ───────
+    function computeThumbBox(rawW, rawH) {
+        const w = Number(rawW) || 0;
+        const h = Number(rawH) || 0;
+        if (w <= 0 || h <= 0) {
+            return { known: false, style: 'width:220px;aspect-ratio:4/3;', w: 220, h: 165 };
+        }
+        const maxW = 260;
+        const maxH = 220;
+        const scale = Math.min(1, maxW / w, maxH / h);
+        const dispW = Math.max(110, Math.round(w * scale));
+        const dispH = Math.max(80, Math.round(h * scale));
+        return {
+            known: true,
+            style: `width:${dispW}px;aspect-ratio:${w}/${h};`,
+            w: dispW,
+            h: dispH,
+        };
+    }
+
+    function activateLazyImage(img) {
+        if (!img || !img.dataset.src) return;
+        const src = img.dataset.src;
+        img.removeAttribute('data-src');
+        const wrap = img.closest('.tc-att-img-wrap');
+        const hadUnknownDims = wrap && wrap.dataset.dimsUnknown === '1';
+
+        const finish = () => {
+            img.classList.add('is-loaded');
+            if (wrap) {
+                wrap.classList.remove('is-loading');
+                if (hadUnknownDims && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    const box = computeThumbBox(img.naturalWidth, img.naturalHeight);
+                    wrap.setAttribute('style', box.style);
+                    wrap.removeAttribute('data-dims-unknown');
+                }
+            }
+            if (hadUnknownDims && state.pinnedToBottom) {
+                const scroller = $('tcMessagesWrap');
+                if (scroller) scroller.scrollTop = scroller.scrollHeight;
+            }
+        };
+
+        img.addEventListener('load', () => {
+            if (typeof img.decode === 'function') {
+                img.decode().then(finish).catch(finish);
+            } else {
+                finish();
+            }
+        }, { once: true });
+
+        img.addEventListener('error', () => {
+            // Fallback to raw inline URL if thumbnail variant fails
+            const fallback = img.dataset.fallbackSrc;
+            if (fallback && img.src !== fallback) {
+                img.removeAttribute('data-fallback-src');
+                img.src = fallback;
+                return;
+            }
+            if (wrap) {
+                wrap.classList.remove('is-loading');
+                wrap.classList.add('is-error');
+            }
+        }, { once: true });
+
+        img.src = src;
+        if (img.complete && img.naturalWidth > 0) {
+            finish();
+        }
+    }
+
+    function setupScrollObservers() {
+        const wrap = $('tcMessagesWrap');
+        const sentinel = $('tcTopSentinel');
+        if (!wrap) return;
+
+        if ('IntersectionObserver' in window) {
+            state.imgObserver = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    if (entry.isIntersecting) {
+                        const img = entry.target;
+                        state.imgObserver.unobserve(img);
+                        activateLazyImage(img);
+                    }
+                });
+            }, {
+                root: wrap,
+                rootMargin: '320px 0px',
+                threshold: 0.01,
+            });
+
+            if (sentinel) {
+                state.topObserver = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.isIntersecting && state.lazyLoadReady && state.hasMore && !state.isLoadingOlder) {
+                            loadOlderMessages();
+                        }
+                    });
+                }, {
+                    root: wrap,
+                    rootMargin: '260px 0px 0px 0px',
+                    threshold: 0,
+                });
+                state.topObserver.observe(sentinel);
+            }
+        }
+    }
+
+    function observeLazyImages(container) {
+        if (!container) return;
+        const imgs = container.querySelectorAll('img.tc-lazy-img[data-src]');
+        if (!imgs.length) return;
+        if (state.imgObserver) {
+            imgs.forEach((img) => state.imgObserver.observe(img));
+        } else {
+            imgs.forEach((img) => activateLazyImage(img));
+        }
+    }
+
+    function openLightbox(thumbSrc, fullSrc, name, dlUrl) {
+        const token = ++state.lightboxToken;
+        const imgEl = $('tcLightboxImg');
+        const spinner = $('tcLightboxSpinner');
+        $('tcLightboxCaption').textContent = name || '';
+        $('tcLightboxDownload').href = dlUrl || fullSrc || thumbSrc;
+
+        const targetFull = fullSrc || thumbSrc;
+        if (thumbSrc && thumbSrc !== targetFull) {
+            imgEl.src = thumbSrc;
+            imgEl.classList.add('is-upgrading');
+            if (spinner) spinner.style.display = 'inline-block';
+            const loader = new Image();
+            loader.onload = () => {
+                if (token !== state.lightboxToken) return;
+                imgEl.src = targetFull;
+                imgEl.classList.remove('is-upgrading');
+                if (spinner) spinner.style.display = 'none';
+            };
+            loader.onerror = () => {
+                if (token !== state.lightboxToken) return;
+                imgEl.classList.remove('is-upgrading');
+                if (spinner) spinner.style.display = 'none';
+            };
+            loader.src = targetFull;
+        } else {
+            imgEl.classList.remove('is-upgrading');
+            if (spinner) spinner.style.display = 'none';
+            imgEl.src = targetFull;
+        }
+        openModal('tcLightbox');
+    }
+
+    // ── Message HTML Builder & Surgical DOM Updates ──────────────────────────
+    function isGroupedWith(m, prevMsg) {
+        if (!prevMsg || prevMsg.msg_type === 'system' || m.msg_type === 'system' || m.reply_to) return false;
+        if (formatDayHeader(m.created_at) !== formatDayHeader(prevMsg.created_at)) return false;
+        if (m.sender_id !== prevMsg.sender_id) return false;
+        const ts = new Date((m.created_at || '').replace(' ', 'T')).getTime() || 0;
+        const prevTs = new Date((prevMsg.created_at || '').replace(' ', 'T')).getTime() || 0;
+        return (ts - prevTs) < 5 * 60 * 1000;
+    }
+
+    function buildSingleMessageHtml(m, isGrouped, conv) {
+        if (m.msg_type === 'system') {
+            return `<div class="tc-msg-system" id="tc-msg-${m.id}" data-msg-id="${m.id}">${esc(m.body)} · ${esc(formatTime(m.created_at))}</div>`;
+        }
+
+        const isMine = !!m.is_mine;
+        const showSenderName = !isMine && !isGrouped && (!conv || conv.type !== 'dm');
+        const canEdit = isMine && !m.is_deleted;
+        const canDelete = !m.is_deleted && (isMine || (state.me && state.me.is_superadmin) || (conv && ['owner', 'admin'].includes(conv.member_role)));
+
+        let replyHtml = '';
+        if (m.reply_to && !m.is_deleted) {
+            replyHtml = `
+                <div class="tc-reply-quote" data-jump-msg="${m.reply_to.id}">
+                    <strong>${esc(m.reply_to.sender_name)}</strong>
+                    <span>${esc(m.reply_to.body || 'Attachment')}</span>
+                </div>
+            `;
+        }
+
+        let attHtml = '';
+        if (!m.is_deleted && m.attachments && m.attachments.length) {
+            attHtml = `<div class="tc-attachments-grid">` + m.attachments.map((a) => {
+                const mime = String(a.mime_type || '').toLowerCase();
+                if (a.is_image) {
+                    const thumbSrc = a.thumb_url || a.inline_url;
+                    const viewSrc  = a.view_url || a.inline_url;
+                    const box      = computeThumbBox(a.image_width, a.image_height);
+                    return `<div class="tc-att-img-wrap is-loading" style="${box.style}" ${box.known ? '' : 'data-dims-unknown="1"'} data-lightbox-thumb="${esc(thumbSrc)}" data-lightbox-src="${esc(viewSrc)}" data-lightbox-name="${esc(a.original_name)}" data-lightbox-dl="${esc(a.url)}">
+                        <img class="tc-lazy-img" data-src="${esc(thumbSrc)}" data-fallback-src="${esc(a.inline_url)}" alt="${esc(a.original_name)}" width="${box.w}" height="${box.h}" decoding="async" loading="lazy">
+                    </div>`;
+                }
+                if (mime === 'video/mp4' || mime === 'video/webm') {
+                    return `<div class="tc-att-media-wrap">
+                        <video controls preload="metadata" playsinline src="${esc(a.inline_url)}"></video>
+                        <div class="tc-att-media-caption">
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
+                            <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
+                        </div>
+                    </div>`;
+                }
+                if (['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'].includes(mime)) {
+                    return `<div class="tc-att-media-wrap" style="padding:6px 8px 4px;">
+                        <audio controls preload="metadata" src="${esc(a.inline_url)}"></audio>
+                        <div class="tc-att-media-caption" style="padding:4px 2px 2px;">
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
+                            <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
+                        </div>
+                    </div>`;
+                }
+                const ic = fileIconClass(a.original_name, a.mime_type);
+                return `<a class="tc-att-file-card" href="${esc(a.url)}" target="_blank" rel="noopener">
+                    <span class="tc-att-file-icon"><i class="fas ${ic}"></i></span>
+                    <span style="min-width:0;">
+                        <div class="tc-att-file-name">${esc(a.original_name)}</div>
+                        <div class="tc-att-file-size">${esc(formatBytes(a.file_size))}</div>
+                    </span>
+                </a>`;
+            }).join('') + `</div>`;
+        }
+
+        let reactHtml = '';
+        if (!m.is_deleted && m.reactions && m.reactions.length) {
+            reactHtml = `<div class="tc-reactions-row">` + m.reactions.map((r) => `
+                <button type="button" class="tc-react-pill ${r.me ? 'me' : ''}" data-react-msg="${m.id}" data-react-emoji="${esc(r.emoji)}" title="${esc((r.users || []).join(', '))}">
+                    <span>${esc(r.emoji)}</span><span>${r.count}</span>
+                </button>
+            `).join('') + `</div>`;
+        }
+
+        const quickReactBtns = ['👍', '❤️', '🔥', '✅'].map((em) =>
+            `<button type="button" class="tc-msg-act-btn" data-react-msg="${m.id}" data-react-emoji="${em}" title="React ${em}">${em}</button>`
+        ).join('');
+
+        const showMsgInfo = !!(isMine && conv && conv.type !== 'dm');
+        const toolbarHtml = m.is_deleted ? '' : `
+            <div class="tc-msg-actions">
+                ${quickReactBtns}
+                <button type="button" class="tc-msg-act-btn" data-reply-msg="${m.id}" title="Reply"><i class="fas fa-reply"></i></button>
+                ${showMsgInfo ? `<button type="button" class="tc-msg-act-btn" data-info-msg="${m.id}" title="Message info (Seen by)"><i class="fas fa-info-circle"></i></button>` : ''}
+                <button type="button" class="tc-msg-act-btn" data-pin-msg="${m.id}" title="${m.is_pinned ? 'Unpin' : 'Pin'}"><i class="fas fa-thumbtack"></i></button>
+                ${canEdit ? `<button type="button" class="tc-msg-act-btn" data-edit-msg="${m.id}" title="Edit"><i class="fas fa-pen"></i></button>` : ''}
+                ${canDelete ? `<button type="button" class="tc-msg-act-btn danger" data-del-msg="${m.id}" title="Delete"><i class="fas fa-trash"></i></button>` : ''}
+            </div>
+        `;
+
+        const bodyHtml = m.is_deleted
+            ? `<div class="tc-msg-body deleted"><i class="fas fa-ban" style="font-size:11px;margin-right:4px;"></i>Message deleted</div>`
+            : (m.body ? `<div class="tc-msg-body">${formatMessageBody(m.body)}</div>` : '');
+
+        const metaLine = `
+            <div class="tc-bubble-meta">
+                ${m.is_pinned ? `<span class="tc-meta-pin" title="Pinned"><i class="fas fa-thumbtack"></i></span>` : ''}
+                ${m.is_edited && !m.is_deleted ? `<span class="tc-edited-tag">edited</span>` : ''}
+                <span class="tc-msg-time">${esc(formatTime(m.created_at))}</span>
+            </div>
+        `;
+
+        const avatarCol = isMine
+            ? ''
+            : (isGrouped
+                ? `<div class="tc-msg-avatar-spacer"></div>`
+                : `<div class="tc-msg-avatar ${m.sender_avatar ? 'has-photo' : ''}" title="${esc(m.sender_name)}">${avatarInner(m.sender_avatar, m.sender_name)}</div>`);
+
+        return `
+            <div class="tc-msg-row ${isMine ? 'mine' : 'other'} ${isGrouped ? 'grouped' : ''}" id="tc-msg-${m.id}" data-msg-id="${m.id}">
+                ${avatarCol}
+                <div class="tc-msg-stack">
+                    ${showSenderName ? `<div class="tc-msg-author">${esc(m.sender_name)}</div>` : ''}
+                    <div class="tc-bubble-wrap">
+                        <div class="tc-bubble ${m.is_deleted ? 'is-deleted' : ''}">
+                            ${replyHtml}
+                            ${bodyHtml}
+                            ${attHtml}
+                            ${metaLine}
+                        </div>
+                        ${toolbarHtml}
+                    </div>
+                    ${reactHtml}
+                </div>
+            </div>
+        `;
+    }
+
+    function updateDmSeenIndicator() {
+        const list = $('tcMessagesList');
+        if (!list) return;
+        list.querySelectorAll('.tc-seen-indicator').forEach((el) => el.remove());
+        const conv = getActiveConv();
+        if (!conv || conv.type !== 'dm') return;
+        const lastMyMsg = [...state.messages].reverse().find((m) => m.is_mine && !m.is_deleted);
+        if (!lastMyMsg || state.otherLastReadId < lastMyMsg.id) return;
+        const row = document.getElementById('tc-msg-' + lastMyMsg.id);
+        if (row) {
+            row.insertAdjacentHTML('afterend', `<div class="tc-seen-indicator"><i class="fas fa-check-double"></i> Seen</div>`);
+        }
+    }
+
     function renderMessages() {
         const list = $('tcMessagesList');
         const conv = getActiveConv();
@@ -902,160 +1377,123 @@
 
         let html = '';
         let prevDay = '';
-        let prevSender = 0;
-        let prevTs = 0;
+        let prevMsg = null;
         let insertedUnreadLine = false;
-
-        const lastMyMsg = [...state.messages].reverse().find((m) => m.is_mine && !m.is_deleted);
 
         state.messages.forEach((m) => {
             const day = formatDayHeader(m.created_at);
             if (day !== prevDay) {
-                html += `<div class="tc-date-divider"><span>${esc(day)}</span></div>`;
+                html += `<div class="tc-date-divider" data-day="${esc(day)}"><span>${esc(day)}</span></div>`;
                 prevDay = day;
-                prevSender = 0;
+                prevMsg = null;
             }
 
             if (!insertedUnreadLine && state.myLastReadOnOpen > 0 && m.id > state.myLastReadOnOpen && !m.is_mine) {
                 html += `<div class="tc-unread-divider"><span>New Messages</span></div>`;
                 insertedUnreadLine = true;
-                prevSender = 0;
+                prevMsg = null;
             }
 
-            if (m.msg_type === 'system') {
-                html += `<div class="tc-msg-system" id="tc-msg-${m.id}">${esc(m.body)} · ${esc(formatTime(m.created_at))}</div>`;
-                prevSender = 0;
-                return;
-            }
-
-            const ts = new Date((m.created_at || '').replace(' ', 'T')).getTime() || 0;
-            const isGrouped = (m.sender_id === prevSender && (ts - prevTs) < 5 * 60 * 1000 && !m.reply_to);
-            prevSender = m.sender_id;
-            prevTs = ts;
-
-            const isMine = !!m.is_mine;
-            const showSenderName = !isMine && !isGrouped && (!conv || conv.type !== 'dm');
-            const canEdit = isMine && !m.is_deleted;
-            const canDelete = !m.is_deleted && (isMine || (state.me && state.me.is_superadmin) || (conv && ['owner', 'admin'].includes(conv.member_role)));
-
-            let replyHtml = '';
-            if (m.reply_to && !m.is_deleted) {
-                replyHtml = `
-                    <div class="tc-reply-quote" data-jump-msg="${m.reply_to.id}">
-                        <strong>${esc(m.reply_to.sender_name)}</strong>
-                        <span>${esc(m.reply_to.body || 'Attachment')}</span>
-                    </div>
-                `;
-            }
-
-            let attHtml = '';
-            if (!m.is_deleted && m.attachments && m.attachments.length) {
-                attHtml = `<div class="tc-attachments-grid">` + m.attachments.map((a) => {
-                    const mime = String(a.mime_type || '').toLowerCase();
-                    if (a.is_image) {
-                        return `<div class="tc-att-img-wrap" data-lightbox-src="${esc(a.inline_url)}" data-lightbox-name="${esc(a.original_name)}" data-lightbox-dl="${esc(a.url)}">
-                            <img src="${esc(a.inline_url)}" alt="${esc(a.original_name)}" loading="lazy">
-                        </div>`;
-                    }
-                    if (mime === 'video/mp4' || mime === 'video/webm') {
-                        return `<div class="tc-att-media-wrap">
-                            <video controls preload="metadata" playsinline src="${esc(a.inline_url)}"></video>
-                            <div class="tc-att-media-caption">
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
-                                <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
-                            </div>
-                        </div>`;
-                    }
-                    if (['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'].includes(mime)) {
-                        return `<div class="tc-att-media-wrap" style="padding:6px 8px 4px;">
-                            <audio controls preload="metadata" src="${esc(a.inline_url)}"></audio>
-                            <div class="tc-att-media-caption" style="padding:4px 2px 2px;">
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.original_name)}</span>
-                                <a href="${esc(a.url)}" download title="Download"><i class="fas fa-download"></i></a>
-                            </div>
-                        </div>`;
-                    }
-                    const ic = fileIconClass(a.original_name, a.mime_type);
-                    return `<a class="tc-att-file-card" href="${esc(a.url)}" target="_blank" rel="noopener">
-                        <span class="tc-att-file-icon"><i class="fas ${ic}"></i></span>
-                        <span style="min-width:0;">
-                            <div class="tc-att-file-name">${esc(a.original_name)}</div>
-                            <div class="tc-att-file-size">${esc(formatBytes(a.file_size))}</div>
-                        </span>
-                    </a>`;
-                }).join('') + `</div>`;
-            }
-
-            let reactHtml = '';
-            if (!m.is_deleted && m.reactions && m.reactions.length) {
-                reactHtml = `<div class="tc-reactions-row">` + m.reactions.map((r) => `
-                    <button type="button" class="tc-react-pill ${r.me ? 'me' : ''}" data-react-msg="${m.id}" data-react-emoji="${esc(r.emoji)}" title="${esc((r.users || []).join(', '))}">
-                        <span>${esc(r.emoji)}</span><span>${r.count}</span>
-                    </button>
-                `).join('') + `</div>`;
-            }
-
-            const quickReactBtns = ['👍', '❤️', '🔥', '✅'].map((em) =>
-                `<button type="button" class="tc-msg-act-btn" data-react-msg="${m.id}" data-react-emoji="${em}" title="React ${em}">${em}</button>`
-            ).join('');
-
-            const showMsgInfo = !!(isMine && conv && conv.type !== 'dm');
-            const toolbarHtml = m.is_deleted ? '' : `
-                <div class="tc-msg-actions">
-                    ${quickReactBtns}
-                    <button type="button" class="tc-msg-act-btn" data-reply-msg="${m.id}" title="Reply"><i class="fas fa-reply"></i></button>
-                    ${showMsgInfo ? `<button type="button" class="tc-msg-act-btn" data-info-msg="${m.id}" title="Message info (Seen by)"><i class="fas fa-info-circle"></i></button>` : ''}
-                    <button type="button" class="tc-msg-act-btn" data-pin-msg="${m.id}" title="${m.is_pinned ? 'Unpin' : 'Pin'}"><i class="fas fa-thumbtack"></i></button>
-                    ${canEdit ? `<button type="button" class="tc-msg-act-btn" data-edit-msg="${m.id}" title="Edit"><i class="fas fa-pen"></i></button>` : ''}
-                    ${canDelete ? `<button type="button" class="tc-msg-act-btn danger" data-del-msg="${m.id}" title="Delete"><i class="fas fa-trash"></i></button>` : ''}
-                </div>
-            `;
-
-            const bodyHtml = m.is_deleted
-                ? `<div class="tc-msg-body deleted"><i class="fas fa-ban" style="font-size:11px;margin-right:4px;"></i>Message deleted</div>`
-                : (m.body ? `<div class="tc-msg-body">${formatMessageBody(m.body)}</div>` : '');
-
-            const metaLine = `
-                <div class="tc-bubble-meta">
-                    ${m.is_pinned ? `<span class="tc-meta-pin" title="Pinned"><i class="fas fa-thumbtack"></i></span>` : ''}
-                    ${m.is_edited && !m.is_deleted ? `<span class="tc-edited-tag">edited</span>` : ''}
-                    <span class="tc-msg-time">${esc(formatTime(m.created_at))}</span>
-                </div>
-            `;
-
-            const avatarCol = isMine
-                ? ''
-                : (isGrouped
-                    ? `<div class="tc-msg-avatar-spacer"></div>`
-                    : `<div class="tc-msg-avatar ${m.sender_avatar ? 'has-photo' : ''}" title="${esc(m.sender_name)}">${avatarInner(m.sender_avatar, m.sender_name)}</div>`);
-
-            html += `
-                <div class="tc-msg-row ${isMine ? 'mine' : 'other'} ${isGrouped ? 'grouped' : ''}" id="tc-msg-${m.id}" data-msg-id="${m.id}">
-                    ${avatarCol}
-                    <div class="tc-msg-stack">
-                        ${showSenderName ? `<div class="tc-msg-author">${esc(m.sender_name)}</div>` : ''}
-                        <div class="tc-bubble-wrap">
-                            <div class="tc-bubble ${m.is_deleted ? 'is-deleted' : ''}">
-                                ${replyHtml}
-                                ${bodyHtml}
-                                ${attHtml}
-                                ${metaLine}
-                            </div>
-                            ${toolbarHtml}
-                        </div>
-                        ${reactHtml}
-                    </div>
-                </div>
-            `;
-
-            // Show "Seen" indicator under my latest message in 1-on-1 DM
-            if (conv && conv.type === 'dm' && lastMyMsg && m.id === lastMyMsg.id && state.otherLastReadId >= m.id) {
-                html += `<div class="tc-seen-indicator"><i class="fas fa-check-double"></i> Seen</div>`;
-            }
+            const grouped = isGroupedWith(m, prevMsg);
+            html += buildSingleMessageHtml(m, grouped, conv);
+            prevMsg = m.msg_type === 'system' ? null : m;
         });
 
         list.innerHTML = html;
+        updateDmSeenIndicator();
         state.activeActionsMsgId = 0;
+    }
+
+    function prependOlderMessagesToDom(olderMessages) {
+        const list = $('tcMessagesList');
+        const conv = getActiveConv();
+        if (!list || !olderMessages.length) return;
+
+        let html = '';
+        let prevDay = '';
+        let prevMsg = null;
+
+        olderMessages.forEach((m) => {
+            const day = formatDayHeader(m.created_at);
+            if (day !== prevDay) {
+                html += `<div class="tc-date-divider" data-day="${esc(day)}"><span>${esc(day)}</span></div>`;
+                prevDay = day;
+                prevMsg = null;
+            }
+            const grouped = isGroupedWith(m, prevMsg);
+            html += buildSingleMessageHtml(m, grouped, conv);
+            prevMsg = m.msg_type === 'system' ? null : m;
+        });
+
+        // Deduplicate date divider at the seam if the first existing divider matches the last prepended day
+        const firstExisting = list.firstElementChild;
+        if (firstExisting && firstExisting.classList.contains('tc-date-divider') && firstExisting.dataset.day === prevDay) {
+            firstExisting.remove();
+        }
+
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html;
+        list.insertBefore(tpl.content, list.firstChild);
+
+        // Update grouping on the single seam message (previously index 0) if needed
+        const seamIdx = olderMessages.length;
+        if (state.messages[seamIdx] && isGroupedWith(state.messages[seamIdx], prevMsg)) {
+            updateMessageInDom(state.messages[seamIdx].id);
+        }
+    }
+
+    function appendMessageToDom(msg) {
+        const list = $('tcMessagesList');
+        const conv = getActiveConv();
+        if (!list) return;
+
+        // If empty-state notice was shown, do a clean render
+        if (state.messages.length === 1) {
+            renderMessages();
+            observeLazyImages(list);
+            return;
+        }
+
+        const prevMsg = state.messages.length >= 2 ? state.messages[state.messages.length - 2] : null;
+        const day = formatDayHeader(msg.created_at);
+        const prevDay = prevMsg ? formatDayHeader(prevMsg.created_at) : '';
+        let html = '';
+
+        if (day !== prevDay) {
+            html += `<div class="tc-date-divider" data-day="${esc(day)}"><span>${esc(day)}</span></div>`;
+        }
+        const grouped = day === prevDay && isGroupedWith(msg, prevMsg);
+        html += buildSingleMessageHtml(msg, grouped, conv);
+
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html;
+        const addedNodes = Array.from(tpl.content.children);
+        list.appendChild(tpl.content);
+
+        addedNodes.forEach((node) => observeLazyImages(node));
+        updateDmSeenIndicator();
+    }
+
+    function updateMessageInDom(msgId) {
+        const idx = state.messages.findIndex((x) => x.id === msgId);
+        if (idx === -1) return;
+        const m = state.messages[idx];
+        const existing = document.getElementById('tc-msg-' + msgId);
+        if (!existing) return;
+
+        const conv = getActiveConv();
+        const prevMsg = idx > 0 ? state.messages[idx - 1] : null;
+        const grouped = isGroupedWith(m, prevMsg);
+
+        const tpl = document.createElement('template');
+        tpl.innerHTML = buildSingleMessageHtml(m, grouped, conv).trim();
+        const nextEl = tpl.content.firstElementChild;
+        if (nextEl) {
+            existing.replaceWith(nextEl);
+            observeLazyImages(nextEl);
+        }
+        updateDmSeenIndicator();
+        saveConvToCache(state.activeConvId);
     }
 
     function closeMessageActions() {
@@ -1174,14 +1612,15 @@
 
     function scrollToBottom() {
         const wrap = $('tcMessagesWrap');
+        state.pinnedToBottom = true;
         wrap.scrollTop = wrap.scrollHeight;
         $('tcScrollBottomBtn').style.display = 'none';
     }
 
-    function scrollToMessage(msgId) {
+    function scrollToMessage(msgId, instant = false) {
         const el = document.getElementById('tc-msg-' + msgId);
         if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'center' });
         }
     }
 
@@ -1221,7 +1660,7 @@
                 const res = await apiPost('edit_message', { message_id: msgId, body });
                 if (res.ok) {
                     const m = state.messages.find((x) => x.id === msgId);
-                    if (m) { m.body = body; m.is_edited = 1; renderMessages(); }
+                    if (m) { m.body = body; m.is_edited = 1; updateMessageInDom(msgId); }
                 } else {
                     showNotice(res.message || 'Could not edit message.', true);
                 }
@@ -1239,6 +1678,11 @@
         state.isSending = true;
         const sendBtn = $('tcSendBtn');
         sendBtn.disabled = true;
+
+        // Wait for any in-flight client-side image compression before sending
+        if (pendingImageOptimizations.size > 0) {
+            try { await Promise.all(Array.from(pendingImageOptimizations)); } catch (err) {}
+        }
 
         // Snapshot and clear composer immediately so held Enter / rapid clicks can NEVER duplicate-send
         const convId = state.activeConvId;
@@ -1270,7 +1714,8 @@
                 const msg = { ...res.message, is_mine: true };
                 if (convId === state.activeConvId && !state.messages.some((m) => m.id === msg.id)) {
                     state.messages.push(msg);
-                    renderMessages();
+                    appendMessageToDom(msg);
+                    saveConvToCache(convId);
                 }
                 if (res.event_id && res.event_id > state.latestEventId) {
                     state.latestEventId = res.event_id;
@@ -1307,7 +1752,17 @@
         $('tcContextBanner').style.display = 'none';
     }
 
+    const pendingImageOptimizations = new Set();
+
+    function revokeStagedPreviews() {
+        state.stagedPreviewUrls.forEach((url) => {
+            try { URL.revokeObjectURL(url); } catch (e) {}
+        });
+        state.stagedPreviewUrls.clear();
+    }
+
     function clearStagedFiles() {
+        revokeStagedPreviews();
         state.stagedFiles = [];
         $('tcFileInput').value = '';
         renderStagedFiles();
@@ -1318,6 +1773,85 @@
         'ps1', 'vbs', 'js', 'mjs', 'cjs', 'jar', 'html', 'htm', 'xhtml', 'hta', 'jsp', 'asp',
         'aspx', 'cgi', 'pl', 'py', 'rb', 'apk', 'ipa', 'dmg', 'app', 'lnk', 'reg', 'swf', 'svgz',
     ]);
+
+    function swapFilenameExt(name, newExt) {
+        const cleanName = String(name || 'image');
+        const dot = cleanName.lastIndexOf('.');
+        const base = dot > 0 ? cleanName.slice(0, dot) : cleanName;
+        return `${base}.${newExt}`;
+    }
+
+    async function optimizeImageFileClient(file) {
+        const mime = String(file.type || '').toLowerCase();
+        if (!CLIENT_OPTIMIZABLE_MIMES.has(mime)) return file;
+        // Skip already-tiny files unless BMP (uncompressed)
+        if (mime !== 'image/bmp' && file.size < 50 * 1024) return file;
+
+        let bitmap = null;
+        let fallbackImg = null;
+        let tempUrl = null;
+        try {
+            let srcW = 0;
+            let srcH = 0;
+            if (typeof createImageBitmap === 'function') {
+                bitmap = await createImageBitmap(file);
+                srcW = bitmap.width;
+                srcH = bitmap.height;
+            } else {
+                tempUrl = URL.createObjectURL(file);
+                fallbackImg = await new Promise((resolve, reject) => {
+                    const im = new Image();
+                    im.onload = () => resolve(im);
+                    im.onerror = reject;
+                    im.src = tempUrl;
+                });
+                srcW = fallbackImg.naturalWidth;
+                srcH = fallbackImg.naturalHeight;
+            }
+
+            if (!srcW || !srcH) return file;
+            const longest = Math.max(srcW, srcH);
+            const scale = longest > CLIENT_IMG_MAX_EDGE ? (CLIENT_IMG_MAX_EDGE / longest) : 1;
+            const dstW = Math.max(1, Math.round(srcW * scale));
+            const dstH = Math.max(1, Math.round(srcH * scale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = dstW;
+            canvas.height = dstH;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return file;
+            ctx.drawImage(bitmap || fallbackImg, 0, 0, dstW, dstH);
+
+            let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', CLIENT_IMG_QUALITY));
+            let targetExt = 'webp';
+            if (!blob || blob.type !== 'image/webp') {
+                blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', CLIENT_IMG_QUALITY));
+                targetExt = 'jpg';
+            }
+
+            if (!blob) return file;
+            const wasResized = scale < 1;
+            if (!wasResized && mime !== 'image/bmp' && blob.size >= file.size * 0.95) {
+                return file;
+            }
+
+            const optFile = new File([blob], swapFilenameExt(file.name, targetExt), {
+                type: blob.type,
+                lastModified: file.lastModified || Date.now(),
+            });
+            optFile._optimizedFrom = file.size;
+            return optFile;
+        } catch (err) {
+            return file;
+        } finally {
+            if (bitmap && typeof bitmap.close === 'function') {
+                try { bitmap.close(); } catch (e) {}
+            }
+            if (tempUrl) {
+                try { URL.revokeObjectURL(tempUrl); } catch (e) {}
+            }
+        }
+    }
 
     function addStagedFiles(fileList) {
         const arr = Array.from(fileList || []);
@@ -1336,6 +1870,28 @@
                 continue;
             }
             state.stagedFiles.push(f);
+
+            // Optimize raster images in the background for faster uploads
+            const mime = String(f.type || '').toLowerCase();
+            if (CLIENT_OPTIMIZABLE_MIMES.has(mime)) {
+                const p = optimizeImageFileClient(f).then((opt) => {
+                    if (opt !== f) {
+                        const idx = state.stagedFiles.indexOf(f);
+                        if (idx !== -1) {
+                            const oldUrl = state.stagedPreviewUrls.get(f);
+                            if (oldUrl) {
+                                state.stagedPreviewUrls.delete(f);
+                                state.stagedPreviewUrls.set(opt, oldUrl);
+                            }
+                            state.stagedFiles[idx] = opt;
+                            renderStagedFiles();
+                        }
+                    }
+                }).finally(() => {
+                    pendingImageOptimizations.delete(p);
+                });
+                pendingImageOptimizations.add(p);
+            }
         }
         renderStagedFiles();
     }
@@ -1348,13 +1904,29 @@
             return;
         }
         strip.style.display = 'flex';
-        strip.innerHTML = state.stagedFiles.map((f, idx) => `
-            <span class="tc-staged-file">
-                <i class="fas fa-paperclip" style="color:var(--tc-primary);"></i>
-                <span>${esc(f.name)} (${esc(formatBytes(f.size))})</span>
-                <button type="button" data-remove-file="${idx}">&times;</button>
-            </span>
-        `).join('');
+        strip.innerHTML = state.stagedFiles.map((f, idx) => {
+            const isImg = String(f.type || '').startsWith('image/') && String(f.type || '') !== 'image/svg+xml';
+            let previewHtml = `<i class="fas fa-paperclip" style="color:var(--tc-primary);"></i>`;
+            if (isImg) {
+                let url = state.stagedPreviewUrls.get(f);
+                if (!url) {
+                    url = URL.createObjectURL(f);
+                    state.stagedPreviewUrls.set(f, url);
+                }
+                previewHtml = `<img class="tc-staged-thumb" src="${esc(url)}" alt="">`;
+            }
+            const optBadge = f._optimizedFrom && f.size < f._optimizedFrom
+                ? `<span class="tc-staged-opt-tag" title="Optimized from ${esc(formatBytes(f._optimizedFrom))}">Optimized</span>`
+                : '';
+            return `
+                <span class="tc-staged-file">
+                    ${previewHtml}
+                    <span>${esc(f.name)} (${esc(formatBytes(f.size))})</span>
+                    ${optBadge}
+                    <button type="button" data-remove-file="${idx}">&times;</button>
+                </span>
+            `;
+        }).join('');
     }
 
     // ── Right Details Drawer ──────────────────────────────────────────────────
@@ -1455,15 +2027,31 @@
             if (!d.files || !d.files.length) {
                 html += `<div class="tc-details-empty"><i class="fas fa-paperclip" style="font-size:20px;display:block;margin-bottom:6px;"></i>No shared files yet.</div>`;
             } else {
-                html += d.files.map((f) => `
-                    <a class="tc-att-file-card" href="${esc(f.url)}" target="_blank" rel="noopener" style="width:100%;margin-bottom:7px;box-sizing:border-box;">
-                        <span class="tc-att-file-icon"><i class="fas ${fileIconClass(f.original_name, f.mime_type)}"></i></span>
-                        <span style="min-width:0;flex:1;">
-                            <div class="tc-att-file-name">${esc(f.original_name)}</div>
-                            <div class="tc-att-file-size">${esc(f.uploader_name)} · ${esc(formatBytes(f.file_size))}</div>
-                        </span>
-                    </a>
-                `).join('');
+                html += d.files.map((f) => {
+                    if (f.is_image) {
+                        const thumb = f.thumb_url || f.inline_url;
+                        const view  = f.view_url || f.inline_url;
+                        return `
+                            <div class="tc-att-file-card" style="width:100%;margin-bottom:7px;box-sizing:border-box;cursor:pointer;" data-lightbox-thumb="${esc(thumb)}" data-lightbox-src="${esc(view)}" data-lightbox-name="${esc(f.original_name)}" data-lightbox-dl="${esc(f.url)}">
+                                <img class="tc-file-thumb" src="${esc(thumb)}" alt="${esc(f.original_name)}" loading="lazy" decoding="async">
+                                <span style="min-width:0;flex:1;">
+                                    <div class="tc-att-file-name">${esc(f.original_name)}</div>
+                                    <div class="tc-att-file-size">${esc(f.uploader_name)} · ${esc(formatBytes(f.file_size))}</div>
+                                </span>
+                                <a href="${esc(f.url)}" download title="Download" onclick="event.stopPropagation()" style="color:var(--tc-text-muted);padding:4px;"><i class="fas fa-download"></i></a>
+                            </div>
+                        `;
+                    }
+                    return `
+                        <a class="tc-att-file-card" href="${esc(f.url)}" target="_blank" rel="noopener" style="width:100%;margin-bottom:7px;box-sizing:border-box;">
+                            <span class="tc-att-file-icon"><i class="fas ${fileIconClass(f.original_name, f.mime_type)}"></i></span>
+                            <span style="min-width:0;flex:1;">
+                                <div class="tc-att-file-name">${esc(f.original_name)}</div>
+                                <div class="tc-att-file-size">${esc(f.uploader_name)} · ${esc(formatBytes(f.file_size))}</div>
+                            </span>
+                        </a>
+                    `;
+                }).join('');
             }
         }
 
@@ -1478,6 +2066,9 @@
     function closeAllModals() {
         document.querySelectorAll('.tc-modal-overlay.open').forEach((m) => m.classList.remove('open'));
         state.openMessageInfoMsgId = 0;
+        state.lightboxToken++;
+        const sp = $('tcLightboxSpinner');
+        if (sp) sp.style.display = 'none';
     }
 
     async function openCreateChannelModal() {
@@ -1662,6 +2253,8 @@
 
     // ── Bind All UI Events ────────────────────────────────────────────────────
     function bindEvents() {
+        setupScrollObservers();
+
         // Sound toggle
         $('tcBtnSound').addEventListener('click', () => {
             state.soundEnabled = !state.soundEnabled;
@@ -1846,6 +2439,16 @@
                 }
                 return;
             }
+            const lb = e.target.closest('[data-lightbox-src]');
+            if (lb) {
+                openLightbox(
+                    lb.dataset.lightboxThumb || lb.dataset.lightboxSrc,
+                    lb.dataset.lightboxSrc,
+                    lb.dataset.lightboxName || '',
+                    lb.dataset.lightboxDl || lb.dataset.lightboxSrc
+                );
+                return;
+            }
             const jump = e.target.closest('[data-jump-msg]');
             if (jump) scrollToMessage(Number(jump.dataset.jumpMsg));
         });
@@ -1896,24 +2499,6 @@
             $('tcMsgSearchBar').style.display = 'none';
             if (cid === state.activeConvId) scrollToMessage(mid);
             else openConversation(cid, { scrollToMsgId: mid });
-        });
-
-        // Load older messages
-        $('tcLoadOlderBtn').addEventListener('click', async () => {
-            if (!state.activeConvId || !state.messages.length) return;
-            const firstId = state.messages[0].id;
-            const wrap = $('tcMessagesWrap');
-            const prevHeight = wrap.scrollHeight;
-            const res = await apiGet('get_messages', { conversation_id: state.activeConvId, before_id: firstId, limit: 50 });
-            if (res.ok && res.messages && res.messages.length) {
-                state.messages = [...res.messages, ...state.messages];
-                state.hasMore = !!res.has_more;
-                $('tcLoadOlderWrap').style.display = state.hasMore ? 'block' : 'none';
-                renderMessages();
-                wrap.scrollTop = wrap.scrollHeight - prevHeight;
-            } else {
-                $('tcLoadOlderWrap').style.display = 'none';
-            }
         });
 
         $('tcScrollBottomBtn').addEventListener('click', () => {
@@ -1992,6 +2577,17 @@
 
         $('tcMessagesWrap').addEventListener('scroll', () => {
             if (state.activeActionsMsgId) closeMessageActions();
+            const wrap = $('tcMessagesWrap');
+            const distFromBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight;
+            state.pinnedToBottom = distFromBottom < 80;
+            if (state.pinnedToBottom && $('tcScrollBottomBtn').style.display !== 'none') {
+                $('tcScrollBottomBtn').style.display = 'none';
+                const latestId = state.messages.length ? state.messages[state.messages.length - 1].id : 0;
+                if (latestId > 0 && state.activeConvId) markConversationRead(state.activeConvId, latestId);
+            }
+            if (state.lazyLoadReady && state.hasMore && !state.isLoadingOlder && wrap.scrollTop <= 220) {
+                loadOlderMessages();
+            }
         }, { passive: true });
 
         // Message list delegation (reactions, reply, info, pin, edit, delete, lightbox, jump)
@@ -2011,10 +2607,12 @@
 
             const lb = e.target.closest('[data-lightbox-src]');
             if (lb) {
-                $('tcLightboxImg').src = lb.dataset.lightboxSrc;
-                $('tcLightboxCaption').textContent = lb.dataset.lightboxName || '';
-                $('tcLightboxDownload').href = lb.dataset.lightboxDl || lb.dataset.lightboxSrc;
-                openModal('tcLightbox');
+                openLightbox(
+                    lb.dataset.lightboxThumb || lb.dataset.lightboxSrc,
+                    lb.dataset.lightboxSrc,
+                    lb.dataset.lightboxName || '',
+                    lb.dataset.lightboxDl || lb.dataset.lightboxSrc
+                );
                 return;
             }
             const jump = e.target.closest('[data-jump-msg]');
@@ -2028,7 +2626,7 @@
                 const res = await apiPost('toggle_reaction', { message_id: mid, emoji: em });
                 if (res.ok) {
                     const m = state.messages.find((x) => x.id === mid);
-                    if (m) { m.reactions = res.reactions || []; renderMessages(); }
+                    if (m) { m.reactions = res.reactions || []; updateMessageInDom(mid); }
                 }
                 return;
             }
@@ -2061,7 +2659,7 @@
                 const res = await apiPost('toggle_pin_message', { message_id: mid });
                 if (res.ok) {
                     const m = state.messages.find((x) => x.id === mid);
-                    if (m) { m.is_pinned = res.is_pinned; renderMessages(); }
+                    if (m) { m.is_pinned = res.is_pinned; updateMessageInDom(mid); }
                     showNotice(res.is_pinned ? 'Message pinned.' : 'Message unpinned.');
                 }
                 return;
@@ -2095,7 +2693,7 @@
                 const res = await apiPost('delete_message', { message_id: mid });
                 if (res.ok) {
                     const m = state.messages.find((x) => x.id === mid);
-                    if (m) { m.is_deleted = 1; m.body = ''; m.attachments = []; m.is_pinned = 0; renderMessages(); }
+                    if (m) { m.is_deleted = 1; m.body = ''; m.attachments = []; m.is_pinned = 0; updateMessageInDom(mid); }
                 } else showNotice(res.message || 'Could not delete message.', true);
             }
         });
@@ -2196,7 +2794,12 @@
         $('tcUploadStrip').addEventListener('click', (e) => {
             const rem = e.target.closest('[data-remove-file]');
             if (rem) {
-                state.stagedFiles.splice(Number(rem.dataset.removeFile), 1);
+                const idx = Number(rem.dataset.removeFile);
+                const removed = state.stagedFiles.splice(idx, 1)[0];
+                if (removed && state.stagedPreviewUrls.has(removed)) {
+                    try { URL.revokeObjectURL(state.stagedPreviewUrls.get(removed)); } catch (err) {}
+                    state.stagedPreviewUrls.delete(removed);
+                }
                 renderStagedFiles();
             }
         });

@@ -8,12 +8,14 @@
 
 require_once __DIR__ . '/../chat_schema.php';
 require_once __DIR__ . '/ChatBroadcaster.php';
+require_once __DIR__ . '/ChatImageOptimizer.php';
 
 class ChatService {
     public const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB per file
     public const MAX_FILES_PER_MESSAGE = 5;
     public const MAX_MESSAGE_LENGTH = 5000;
     public const ATTACHMENT_DIR = __DIR__ . '/../../uploads/chat';
+    public const THUMB_CACHE_DIR = __DIR__ . '/../../uploads/chat/thumbs';
     public const ONLINE_TTL_SECONDS = 90;
     public const AWAY_TTL_SECONDS = 300;
 
@@ -1241,25 +1243,59 @@ class ChatService {
 
         // Attachments
         $attRes = @$conn->query("
-            SELECT id, message_id, original_name, mime_type, file_size, is_image
+            SELECT id, message_id, original_name, storage_path, mime_type, file_size, is_image, image_width, image_height
             FROM `chat_attachments`
             WHERE message_id IN ({$in})
             ORDER BY id ASC
         ");
         if ($attRes) {
+            $baseDir = realpath(self::ATTACHMENT_DIR);
+            $dimUpd  = null;
             while ($a = $attRes->fetch_assoc()) {
                 $mid = (int)$a['message_id'];
                 if (isset($messages[$mid]) && !$messages[$mid]['is_deleted']) {
+                    $aid   = (int)$a['id'];
+                    $isImg = (int)$a['is_image'];
+                    $imgW  = isset($a['image_width']) && $a['image_width'] !== null ? (int)$a['image_width'] : null;
+                    $imgH  = isset($a['image_height']) && $a['image_height'] !== null ? (int)$a['image_height'] : null;
+
+                    // Lazy one-time dimension backfill for legacy image attachments (prevents CLS/scroll jump)
+                    if ($isImg && ($imgW === null || $imgH === null) && $baseDir !== false && !empty($a['storage_path'])) {
+                        $relPath  = str_replace(['..', '\\'], ['', '/'], (string)$a['storage_path']);
+                        $fullPath = realpath($baseDir . DIRECTORY_SEPARATOR . ltrim($relPath, '/'));
+                        if ($fullPath !== false && str_starts_with($fullPath, $baseDir . DIRECTORY_SEPARATOR) && is_file($fullPath)) {
+                            $dims = ChatImageOptimizer::detectDimensions($fullPath, (string)$a['mime_type']);
+                            if ($dims['width'] && $dims['height']) {
+                                $imgW = $dims['width'];
+                                $imgH = $dims['height'];
+                                if ($dimUpd === null) {
+                                    $dimUpd = @$conn->prepare("UPDATE `chat_attachments` SET `image_width` = ?, `image_height` = ? WHERE `id` = ?");
+                                }
+                                if ($dimUpd) {
+                                    $dimUpd->bind_param('iii', $imgW, $imgH, $aid);
+                                    @$dimUpd->execute();
+                                }
+                            }
+                        }
+                    }
+
                     $messages[$mid]['attachments'][] = [
-                        'id'            => (int)$a['id'],
+                        'id'            => $aid,
                         'original_name' => (string)$a['original_name'],
                         'mime_type'     => (string)$a['mime_type'],
                         'file_size'     => (int)$a['file_size'],
-                        'is_image'      => (int)$a['is_image'],
-                        'url'           => 'chat_attachment.php?id=' . (int)$a['id'],
-                        'inline_url'    => 'chat_attachment.php?id=' . (int)$a['id'] . '&inline=1',
+                        'is_image'      => $isImg,
+                        'image_width'   => $imgW,
+                        'image_height'  => $imgH,
+                        'url'           => 'chat_attachment.php?id=' . $aid,
+                        'inline_url'    => 'chat_attachment.php?id=' . $aid . '&inline=1',
+                        'thumb_url'     => $isImg ? ('chat_attachment.php?id=' . $aid . '&inline=1&thumb=1') : null,
+                        'view_url'      => $isImg ? ('chat_attachment.php?id=' . $aid . '&inline=1&view=1') : null,
                     ];
                 }
+            }
+            if ($dimUpd) {
+                $dimUpd->close();
             }
         }
 
@@ -1425,7 +1461,7 @@ class ChatService {
         $msgId = (int)$stmt->insert_id;
         $stmt->close();
 
-        // Store validated attachments securely
+        // Store validated attachments securely (with automatic image optimization & thumbnail warm-up)
         if (!empty($validatedFiles)) {
             $subDir = date('Y/m');
             $targetDir = self::ATTACHMENT_DIR . '/' . $subDir;
@@ -1434,27 +1470,70 @@ class ChatService {
             }
             $attStmt = $conn->prepare("
                 INSERT INTO `chat_attachments`
-                    (`message_id`, `conversation_id`, `uploaded_by`, `original_name`, `storage_path`, `mime_type`, `file_size`, `is_image`)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (`message_id`, `conversation_id`, `uploaded_by`, `original_name`, `storage_path`, `mime_type`, `file_size`, `is_image`, `image_width`, `image_height`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             foreach ($validatedFiles as $vf) {
                 // Store with inert .dat extension so uploaded files can never be executed even if .htaccess were bypassed
                 $uuid = bin2hex(random_bytes(16)) . '.dat';
                 $relPath = $subDir . '/' . $uuid;
                 $destPath = self::ATTACHMENT_DIR . '/' . $relPath;
-                if (@move_uploaded_file($vf['tmp_name'], $destPath) || @rename($vf['tmp_name'], $destPath)) {
+
+                $savedName = $vf['original_name'];
+                $savedMime = $vf['mime_type'];
+                $savedSize = (int)$vf['file_size'];
+                $isImg     = (int)$vf['is_image'];
+                $imgW      = null;
+                $imgH      = null;
+                $storedOk  = false;
+
+                if ($isImg) {
+                    $opt = ChatImageOptimizer::storeOptimizedUpload(
+                        $vf['tmp_name'],
+                        $destPath,
+                        $vf['original_name'],
+                        $vf['ext'],
+                        $vf['mime_type']
+                    );
+                    if (!empty($opt['ok'])) {
+                        $storedOk  = true;
+                        $savedName = (string)$opt['original_name'];
+                        $savedMime = (string)$opt['mime_type'];
+                        $savedSize = (int)$opt['file_size'];
+                        $imgW      = $opt['width'] ?? null;
+                        $imgH      = $opt['height'] ?? null;
+                    }
+                } else {
+                    $storedOk = @move_uploaded_file($vf['tmp_name'], $destPath) || @rename($vf['tmp_name'], $destPath);
+                }
+
+                if ($storedOk && $attStmt) {
                     $attStmt->bind_param(
-                        'iiisssii',
+                        'iiisssiiii',
                         $msgId,
                         $conversationId,
                         $senderId,
-                        $vf['original_name'],
+                        $savedName,
                         $relPath,
-                        $vf['mime_type'],
-                        $vf['file_size'],
-                        $vf['is_image']
+                        $savedMime,
+                        $savedSize,
+                        $isImg,
+                        $imgW,
+                        $imgH
                     );
                     $attStmt->execute();
+                    $newAttId = (int)$attStmt->insert_id;
+
+                    // Pre-generate the lightweight 520px WebP chat bubble thumbnail right away
+                    if ($isImg && $newAttId > 0) {
+                        ChatImageOptimizer::getOrCreateVariant(
+                            $destPath,
+                            $savedMime,
+                            $newAttId,
+                            'thumb',
+                            self::THUMB_CACHE_DIR
+                        );
+                    }
                 }
             }
             if ($attStmt) {
@@ -2234,7 +2313,7 @@ class ChatService {
 
         // Shared files
         $fileStmt = $conn->prepare("
-            SELECT a.id, a.message_id, a.original_name, a.mime_type, a.file_size, a.is_image, a.created_at, u.name AS uploader_name
+            SELECT a.id, a.message_id, a.original_name, a.mime_type, a.file_size, a.is_image, a.image_width, a.image_height, a.created_at, u.name AS uploader_name
             FROM `chat_attachments` a
             INNER JOIN `chat_messages` m ON m.id = a.message_id AND m.is_deleted = 0
             INNER JOIN `users` u ON u.user_id = a.uploaded_by
@@ -2247,17 +2326,23 @@ class ChatService {
         $fileRes = $fileStmt->get_result();
         $files = [];
         while ($row = $fileRes->fetch_assoc()) {
+            $aid   = (int)$row['id'];
+            $isImg = (int)$row['is_image'];
             $files[] = [
-                'id'            => (int)$row['id'],
+                'id'            => $aid,
                 'message_id'    => (int)$row['message_id'],
                 'original_name' => (string)$row['original_name'],
                 'mime_type'     => (string)$row['mime_type'],
                 'file_size'     => (int)$row['file_size'],
-                'is_image'      => (int)$row['is_image'],
+                'is_image'      => $isImg,
+                'image_width'   => isset($row['image_width']) && $row['image_width'] !== null ? (int)$row['image_width'] : null,
+                'image_height'  => isset($row['image_height']) && $row['image_height'] !== null ? (int)$row['image_height'] : null,
                 'uploader_name' => (string)$row['uploader_name'],
                 'created_at'    => (string)$row['created_at'],
-                'url'           => 'chat_attachment.php?id=' . (int)$row['id'],
-                'inline_url'    => 'chat_attachment.php?id=' . (int)$row['id'] . '&inline=1',
+                'url'           => 'chat_attachment.php?id=' . $aid,
+                'inline_url'    => 'chat_attachment.php?id=' . $aid . '&inline=1',
+                'thumb_url'     => $isImg ? ('chat_attachment.php?id=' . $aid . '&inline=1&thumb=1') : null,
+                'view_url'      => $isImg ? ('chat_attachment.php?id=' . $aid . '&inline=1&view=1') : null,
             ];
         }
         $fileStmt->close();

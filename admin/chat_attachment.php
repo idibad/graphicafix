@@ -21,6 +21,8 @@ ensure_chat_schema($conn);
 
 $attId      = (int)($_GET['id'] ?? 0);
 $wantInline = !empty($_GET['inline']);
+$wantThumb  = $wantInline && !empty($_GET['thumb']);
+$wantView   = $wantInline && !$wantThumb && !empty($_GET['view']);
 $userId     = (int)$_SESSION['user_id'];
 
 if ($attId <= 0) {
@@ -86,20 +88,55 @@ if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
+// Serve cached optimized WebP thumbnail (520px) or fast Lightbox view (1600px) when requested
+$servePath = $fullPath;
+$serveMime = $mime;
+$variantTag = 'orig';
+if ($isSafeInline && !empty($att['is_image']) && ($wantThumb || $wantView)) {
+    $variantName = $wantThumb ? 'thumb' : 'view';
+    $variant = ChatImageOptimizer::getOrCreateVariant(
+        $fullPath,
+        $mime,
+        $attId,
+        $variantName,
+        ChatService::THUMB_CACHE_DIR
+    );
+    if ($variant && is_file($variant['path'])) {
+        $servePath  = $variant['path'];
+        $serveMime  = $variant['mime'];
+        $variantTag = $variantName;
+    }
+}
+
 while (ob_get_level() > 0) {
     @ob_end_clean();
 }
 
-$fileSize = (int)filesize($fullPath);
+$fileSize = (int)filesize($servePath);
+$mtime    = (int)@filemtime($servePath);
+$etag     = '"' . md5($attId . ':' . $variantTag . ':' . $mtime . ':' . $fileSize) . '"';
+
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
-if ($isSafeInline && $mime === 'application/pdf') {
+if ($isSafeInline && $serveMime === 'application/pdf') {
     header("Content-Security-Policy: default-src 'none'; object-src 'self'; style-src 'unsafe-inline';");
 } else {
     header("Content-Security-Policy: default-src 'none'; media-src 'self'; img-src 'self'; sandbox;");
 }
-header('Content-Type: ' . $mime);
-header('Cache-Control: private, max-age=3600');
+header('Content-Type: ' . $serveMime);
+header('Cache-Control: private, max-age=604800, immutable');
+header('ETag: ' . $etag);
+if ($mtime > 0) {
+    header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+}
+
+// Fast 304 Not Modified response for repeat views (switching channels, scrolling history)
+$ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+if ($ifNoneMatch !== '' && ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag)) {
+    http_response_code(304);
+    exit;
+}
+
 header('Content-Disposition: ' . ($isSafeInline ? 'inline' : 'attachment') . '; filename="' . $asciiName . "\"; filename*=UTF-8''" . $utf8Name);
 
 // Support HTTP Range requests for smooth HTML5 video/audio seeking
@@ -119,7 +156,7 @@ if ($isStreamMedia && $fileSize > 0) {
         header("Content-Range: bytes {$start}-{$end}/{$fileSize}");
         header('Content-Length: ' . $len);
 
-        $fp = fopen($fullPath, 'rb');
+        $fp = fopen($servePath, 'rb');
         if ($fp) {
             fseek($fp, $start);
             $remaining = $len;
@@ -136,5 +173,5 @@ if ($isStreamMedia && $fileSize > 0) {
 }
 
 header('Content-Length: ' . $fileSize);
-readfile($fullPath);
+readfile($servePath);
 exit;

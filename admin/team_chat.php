@@ -150,10 +150,10 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
                     <div class="tc-empty-title">Welcome to Graphicafix Team Chat</div>
                     <div class="tc-empty-sub">Real-time channels, direct messages, file sharing, and project discussions.</div>
                 </div>
-                <div class="tc-load-older-wrap" id="tcLoadOlderWrap" style="display:none;">
-                    <button type="button" class="tc-load-older-btn" id="tcLoadOlderBtn">
-                        <i class="fas fa-history"></i> Load earlier messages
-                    </button>
+                <div class="tc-top-sentinel" id="tcTopSentinel" aria-hidden="true"></div>
+                <div class="tc-older-loader" id="tcOlderLoader" style="display:none;">
+                    <span class="tc-spinner" aria-hidden="true"></span>
+                    <span id="tcOlderLoaderText">Loading earlier messages…</span>
                 </div>
                 <div class="tc-messages-list" id="tcMessagesList"></div>
                 <button type="button" class="tc-scroll-bottom-btn" id="tcScrollBottomBtn" style="display:none;">
@@ -348,7 +348,10 @@ $initialMsgId  = isset($_GET['msg']) ? (int)$_GET['msg'] : 0;
 <div class="tc-modal-overlay tc-lightbox" id="tcLightbox">
     <button type="button" class="tc-lightbox-close" data-close-modal>&times;</button>
     <div class="tc-lightbox-inner">
-        <img id="tcLightboxImg" src="" alt="Preview">
+        <div class="tc-lightbox-stage">
+            <img id="tcLightboxImg" src="" alt="Preview">
+            <span class="tc-lightbox-spinner" id="tcLightboxSpinner" style="display:none;" aria-hidden="true"></span>
+        </div>
         <div class="tc-lightbox-bar">
             <span id="tcLightboxCaption"></span>
             <a id="tcLightboxDownload" href="#" download><i class="fas fa-download"></i> Download</a>

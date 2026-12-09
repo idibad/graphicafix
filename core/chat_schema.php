@@ -17,13 +17,13 @@ if (!function_exists('ensure_chat_schema')) {
         }
 
         // Fast path: already verified during this user session — zero DDL or SHOW TABLES queries!
-        if (!empty($_SESSION['gfx_chat_schema_v2'])) {
+        if (!empty($_SESSION['gfx_chat_schema_v3'])) {
             $initialized = true;
             return true;
         }
 
         // Second fast path: check once if the final table (`chat_events`) already exists
-        // and ensure v2 active-conversation columns exist on `chat_presence` (zero DDL on subsequent requests)
+        // and ensure v2/v3 columns exist (zero DDL on subsequent requests)
         try {
             $chk = @$conn->query("SHOW TABLES LIKE 'chat_events'");
             if ($chk && $chk->num_rows > 0) {
@@ -31,9 +31,13 @@ if (!function_exists('ensure_chat_schema')) {
                 if ($colChk && $colChk->num_rows === 0) {
                     @$conn->query("ALTER TABLE `chat_presence` ADD COLUMN `active_conversation_id` INT NULL DEFAULT NULL AFTER `typing_until`, ADD COLUMN `active_until` DATETIME NULL DEFAULT NULL AFTER `active_conversation_id`, ADD KEY `idx_chat_pres_active` (`active_conversation_id`, `active_until`)");
                 }
+                $attColChk = @$conn->query("SHOW COLUMNS FROM `chat_attachments` LIKE 'image_width'");
+                if ($attColChk && $attColChk->num_rows === 0) {
+                    @$conn->query("ALTER TABLE `chat_attachments` ADD COLUMN `image_width` INT NULL DEFAULT NULL AFTER `is_image`, ADD COLUMN `image_height` INT NULL DEFAULT NULL AFTER `image_width`");
+                }
                 $initialized = true;
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['gfx_chat_schema_v2'] = 1;
+                    $_SESSION['gfx_chat_schema_v3'] = 1;
                 }
                 return true;
             }
@@ -116,6 +120,8 @@ if (!function_exists('ensure_chat_schema')) {
                 `mime_type` VARCHAR(120) NOT NULL DEFAULT 'application/octet-stream',
                 `file_size` INT NOT NULL DEFAULT 0,
                 `is_image` TINYINT(1) NOT NULL DEFAULT 0,
+                `image_width` INT NULL DEFAULT NULL,
+                `image_height` INT NULL DEFAULT NULL,
                 `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 KEY `idx_chat_att_msg` (`message_id`),
                 KEY `idx_chat_att_conv` (`conversation_id`, `id`)
@@ -214,7 +220,7 @@ if (!function_exists('ensure_chat_schema')) {
             }
 
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['gfx_chat_schema_v2'] = 1;
+                $_SESSION['gfx_chat_schema_v3'] = 1;
             }
 
             return true;
