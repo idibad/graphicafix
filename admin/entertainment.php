@@ -551,6 +551,14 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                                 <div class="c4-rooms-empty">Checking for open rooms…</div>
                             </div>
                         </div>
+
+                        <div class="c4-rooms-box" id="c4LiveMatchesBox" style="display:none;">
+                            <div class="c4-rooms-head">
+                                <span><i class="fas fa-eye" style="margin-right:4px;color:var(--ent-primary);"></i> Live Matches · Spectate</span>
+                                <span id="c4LiveMatchesCount">0 playing</span>
+                            </div>
+                            <div class="c4-rooms-list" id="c4LiveMatchesList"></div>
+                        </div>
                     </div>
                 </div>
 
@@ -658,6 +666,14 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                     <div class="ent-tip-row">
                         <span class="ent-tip-dot"><i class="fas fa-globe"></i></span>
                         <span><strong>Online 1v1</strong> updates your team rating (+25 win, +5 draw, -15 loss).</span>
+                    </div>
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-clock"></i></span>
+                        <span><strong>30s Turn Timer</strong> — inactive turns drop a random disc automatically so matches never stall.</span>
+                    </div>
+                    <div class="ent-tip-row">
+                        <span class="ent-tip-dot"><i class="fas fa-eye"></i></span>
+                        <span><strong>Live Spectate</strong> — watch teammates play live from the Online Lobby in real time.</span>
                     </div>
                     <div class="ent-tip-row">
                         <span class="ent-tip-dot"><i class="fas fa-robot"></i></span>
@@ -896,11 +912,14 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
     const c4ResultBanner   = document.getElementById('c4ResultBanner');
     const c4PlayersStrip   = document.getElementById('c4PlayersStrip');
     const c4SubRight       = document.getElementById('c4SubRight');
-    const c4RoomsList      = document.getElementById('c4RoomsList');
-    const c4RoomsCount     = document.getElementById('c4RoomsCount');
-    const c4HubLiveBadge   = document.getElementById('c4HubLiveBadge');
-    const c4HubLiveText    = document.getElementById('c4HubLiveText');
-    const c4LobbyErr       = document.getElementById('c4LobbyErr');
+    const c4RoomsList        = document.getElementById('c4RoomsList');
+    const c4RoomsCount       = document.getElementById('c4RoomsCount');
+    const c4LiveMatchesBox   = document.getElementById('c4LiveMatchesBox');
+    const c4LiveMatchesList  = document.getElementById('c4LiveMatchesList');
+    const c4LiveMatchesCount = document.getElementById('c4LiveMatchesCount');
+    const c4HubLiveBadge     = document.getElementById('c4HubLiveBadge');
+    const c4HubLiveText      = document.getElementById('c4HubLiveText');
+    const c4LobbyErr         = document.getElementById('c4LobbyErr');
     const c4RejoinAlert    = document.getElementById('c4RejoinAlert');
     const c4RejoinText     = document.getElementById('c4RejoinText');
     const c4RejoinBtn      = document.getElementById('c4RejoinBtn');
@@ -934,6 +953,35 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
         }, 2550);
     }
 
+    function showAutoDropToast({ col, playerName, isMine }) {
+        if (!c4ReactionLayer) return;
+        const toast = document.createElement('div');
+        toast.className = 'c4-reaction-toast is-system';
+        toast.innerHTML = `<i class="fas fa-clock"></i><span>${esc(isMine ? 'Time\'s up' : playerName + ' timed out')} — random drop in col ${col + 1}</span>`;
+        c4ReactionLayer.appendChild(toast);
+        while (c4ReactionLayer.children.length > 3) {
+            c4ReactionLayer.removeChild(c4ReactionLayer.firstChild);
+        }
+        setTimeout(() => {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 2600);
+    }
+
+    let lastTimerSec = null;
+    function updateTimerPill(sec) {
+        lastTimerSec = sec;
+        const pill = document.getElementById('c4TimerPill');
+        if (!pill) return;
+        if (sec === null || sec === undefined) {
+            pill.classList.add('hidden');
+            return;
+        }
+        pill.classList.remove('hidden', 'warn', 'urgent');
+        if (sec <= 6) pill.classList.add('urgent');
+        else if (sec <= 10) pill.classList.add('warn');
+        pill.innerHTML = `<i class="fas fa-clock"></i> ${sec}s`;
+    }
+
     function copyRoomCode(code, feedbackBtn) {
         if (!code) return;
         const done = () => {
@@ -962,17 +1010,25 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
         me: ME,
         onLeaderboards: renderLeaderboards,
         onReaction: showReactionToast,
+        onAutoDrop: showAutoDropToast,
+        onTimerTick(sec) {
+            updateTimerPill(sec);
+        },
         onStateChange(st) {
-            // Show reaction bar during active or finished matches (both Online 1v1 and vs AI)
+            // Show reaction bar during active or finished matches for players (hidden for spectators)
             if (c4ReactBar) {
-                const canReact = (st.status === 'playing' || st.status === 'finished');
+                const canReact = !st.isSpectator && (st.status === 'playing' || st.status === 'finished');
                 c4ReactBar.classList.toggle('hidden', !canReact);
             }
-            // Update live room pill on Connect Four hub cover card
+            // Update live pill on Connect Four hub cover card (open rooms + live matches)
             const openCount = (st.openRooms || []).length;
+            const liveCount = (st.liveMatches || []).length;
             if (c4HubLiveBadge && c4HubLiveText) {
-                if (openCount > 0) {
-                    c4HubLiveText.textContent = openCount === 1 ? '1 open room' : `${openCount} open rooms`;
+                if (openCount > 0 || liveCount > 0) {
+                    const parts = [];
+                    if (openCount > 0) parts.push(openCount === 1 ? '1 open' : `${openCount} open`);
+                    if (liveCount > 0) parts.push(liveCount === 1 ? '1 live' : `${liveCount} live`);
+                    c4HubLiveText.textContent = parts.join(' · ');
                     c4HubLiveBadge.classList.remove('hidden');
                 } else {
                     c4HubLiveBadge.classList.add('hidden');
@@ -1002,12 +1058,14 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 `;
 
                 c4SubRight.innerHTML = `
+                    <span class="c4-timer-pill ${lastTimerSec === null ? 'hidden' : ''}" id="c4TimerPill"></span>
                     <div class="c4-diff-pills">
                         ${['easy', 'medium', 'hard', 'master'].map((d) =>
                             `<button type="button" class="c4-diff-btn ${st.aiDifficulty === d ? 'active' : ''}" data-diff="${d}">${d.charAt(0).toUpperCase() + d.slice(1)}</button>`
                         ).join('')}
                     </div>
                 `;
+                updateTimerPill(st.status === 'playing' && !st.aiThinking && st.currentTurn === st.mySlot ? lastTimerSec : null);
                 c4SubRight.querySelectorAll('.c4-diff-btn').forEach((b) => {
                     b.addEventListener('click', () => c4Game.setAiDifficulty(b.dataset.diff));
                 });
@@ -1095,6 +1153,35 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                     });
                 }
 
+                // Render Live Matches for Spectating
+                const liveMatches = st.liveMatches || [];
+                if (c4LiveMatchesBox && c4LiveMatchesList && c4LiveMatchesCount) {
+                    if (liveMatches.length === 0) {
+                        c4LiveMatchesBox.style.display = 'none';
+                    } else {
+                        c4LiveMatchesBox.style.display = 'block';
+                        c4LiveMatchesCount.textContent = `${liveMatches.length} playing`;
+                        c4LiveMatchesList.innerHTML = liveMatches.map((lm) => `
+                            <div class="c4-room-item">
+                                <div>
+                                    <div class="c4-room-name">${esc(lm.host_name)} vs ${esc(lm.guest_name)}</div>
+                                    <div class="c4-room-meta">Move ${lm.move_count} · ${lm.spectators_count > 0 ? `👁 ${lm.spectators_count} watching` : 'Live now'}</div>
+                                </div>
+                                <button type="button" class="ent-btn ${lm.is_participant ? 'ent-btn-primary' : 'ent-btn-ghost'} ent-btn-sm" data-spectate-id="${lm.id}">
+                                    <i class="fas ${lm.is_participant ? 'fa-play' : 'fa-eye'}"></i> ${lm.is_participant ? 'Rejoin' : 'Watch'}
+                                </button>
+                            </div>
+                        `).join('');
+                        c4LiveMatchesList.querySelectorAll('[data-spectate-id]').forEach((btn) => {
+                            btn.addEventListener('click', async () => {
+                                c4LobbyErr.textContent = '';
+                                const res = await c4Game.spectateRoom({ matchId: Number(btn.dataset.spectateId) });
+                                if (!res.ok) c4LobbyErr.textContent = res.message || 'Could not spectate match.';
+                            });
+                        });
+                    }
+                }
+
                 c4FootHint.textContent = 'Online 1v1 matches count toward Connect Four Rankings.';
                 c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4RefreshLobbyBtn2"><i class="fas fa-sync-alt"></i> Refresh Lobby</button>`;
                 document.getElementById('c4RefreshLobbyBtn2').addEventListener('click', () => c4Game.fetchLobby(true));
@@ -1126,11 +1213,12 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 c4WaitingOverlay.classList.add('hidden');
 
                 const m = st.match;
+                const isSpec    = !!st.isSpectator;
                 const hostName  = m.host ? m.host.name : 'Host';
                 const guestName = m.guest ? m.guest.name : 'Guest';
                 const p1Turn = m.status === 'playing' && m.current_turn === 1 ? 'active-turn' : '';
                 const p2Turn = m.status === 'playing' && m.current_turn === 2 ? 'active-turn' : '';
-                const myTurn = m.status === 'playing' && m.current_turn === m.my_slot;
+                const myTurn = !isSpec && m.status === 'playing' && m.current_turn === m.my_slot;
 
                 c4PlayersStrip.innerHTML = `
                     <span class="c4-player-tag ${p1Turn}">
@@ -1149,54 +1237,87 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 const turnLabel = m.status === 'finished'
                     ? 'Match Over'
                     : (myTurn ? 'Your Turn' : `${esc(m.current_turn === 1 ? hostName : guestName)}'s Turn`);
+                const specCount = m.spectators_count || 0;
+                const specTitle = (m.spectators || []).length ? `Watching: ${m.spectators.join(', ')}` : 'Live spectators';
 
                 c4SubRight.innerHTML = `
+                    ${isSpec ? `<span class="c4-status-pill spectating"><i class="fas fa-eye"></i> Spectating</span>` : ''}
                     <span class="c4-status-pill ${myTurn ? 'my-turn' : ''}">${turnLabel}</span>
+                    <span class="c4-timer-pill ${m.status !== 'playing' || lastTimerSec === null ? 'hidden' : ''}" id="c4TimerPill"></span>
+                    ${specCount > 0 ? `<span class="c4-spec-chip" title="${esc(specTitle)}"><i class="fas fa-eye"></i> ${specCount}</span>` : ''}
                     <button type="button" class="c4-code-chip" id="c4CopyInlineCode" title="Copy Room Code">#${esc(m.room_code)}</button>
                 `;
+                updateTimerPill(m.status === 'playing' ? lastTimerSec : null);
                 document.getElementById('c4CopyInlineCode').addEventListener('click', (e) => copyRoomCode(m.room_code, e.currentTarget));
 
-                c4FootHint.textContent = myTurn
-                    ? 'Your turn — tap or click any column to drop your disc.'
-                    : (m.status === 'playing' ? 'Waiting for opponent\'s move…' : 'Match finished.');
-                c4FootActions.innerHTML = `
-                    <button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4LeaveBtn">
-                        <i class="fas fa-sign-out-alt"></i> ${m.status === 'playing' ? 'Forfeit' : 'Back to Lobby'}
-                    </button>
-                `;
-                document.getElementById('c4LeaveBtn').addEventListener('click', () => {
-                    if (m.status === 'playing' && !confirm('Forfeit this match and award the win to your opponent?')) return;
-                    c4Game.leaveRoom();
-                });
+                if (isSpec) {
+                    c4FootHint.textContent = m.status === 'playing'
+                        ? 'Spectating live · Moves, timer & reactions update automatically.'
+                        : 'Match finished — stay here to watch if they rematch!';
+                    c4FootActions.innerHTML = `
+                        <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4LeaveBtn">
+                            <i class="fas fa-arrow-left"></i> Exit Spectate
+                        </button>
+                    `;
+                    document.getElementById('c4LeaveBtn').addEventListener('click', () => c4Game.leaveRoom());
+                } else {
+                    c4FootHint.textContent = myTurn
+                        ? 'Your turn — drop within 30s or a random disc drops automatically.'
+                        : (m.status === 'playing' ? 'Waiting for opponent\'s move…' : 'Match finished.');
+                    c4FootActions.innerHTML = `
+                        <button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4LeaveBtn">
+                            <i class="fas fa-sign-out-alt"></i> ${m.status === 'playing' ? 'Forfeit' : 'Back to Lobby'}
+                        </button>
+                    `;
+                    document.getElementById('c4LeaveBtn').addEventListener('click', () => {
+                        if (m.status === 'playing' && !confirm('Forfeit this match and award the win to your opponent?')) return;
+                        c4Game.leaveRoom();
+                    });
+                }
 
                 if (m.status === 'finished') {
                     c4ResultBanner.classList.remove('hidden');
-                    if (m.winner === m.my_slot) {
-                        c4ResultTitle.textContent = 'Victory (+25 pts)';
-                        c4ResultSub.textContent   = 'You won the match';
-                    } else if (m.winner === 0) {
-                        c4ResultTitle.textContent = 'Draw (+5 pts)';
-                        c4ResultSub.textContent   = 'Board full — well played';
+                    if (isSpec) {
+                        if (m.winner === 0) {
+                            c4ResultTitle.textContent = 'Draw Match';
+                            c4ResultSub.textContent   = 'Board full — waiting to see if they rematch';
+                        } else {
+                            const winName = m.winner === 1 ? hostName : guestName;
+                            c4ResultTitle.textContent = `${winName} wins!`;
+                            c4ResultSub.textContent   = 'Stay tuned if players start a rematch';
+                        }
+                        c4ResultActions.innerHTML = `
+                            <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4BackLobbyBtn">Back to Lobby</button>
+                        `;
+                        document.getElementById('c4BackLobbyBtn').addEventListener('click', () => c4Game.leaveRoom());
                     } else {
-                        const winName = m.winner === 1 ? hostName : guestName;
-                        c4ResultTitle.textContent = `${winName} wins`;
-                        c4ResultSub.textContent   = 'Ready for a rematch?';
+                        if (m.winner === m.my_slot) {
+                            c4ResultTitle.textContent = 'Victory (+25 pts)';
+                            c4ResultSub.textContent   = 'You won the match';
+                        } else if (m.winner === 0) {
+                            c4ResultTitle.textContent = 'Draw (+5 pts)';
+                            c4ResultSub.textContent   = 'Board full — well played';
+                        } else {
+                            const winName = m.winner === 1 ? hostName : guestName;
+                            c4ResultTitle.textContent = `${winName} wins`;
+                            c4ResultSub.textContent   = 'Ready for a rematch?';
+                        }
+
+                        const iWant    = m.my_slot === 1 ? m.rematch_host : m.rematch_guest;
+                        const oppWants = m.my_slot === 1 ? m.rematch_guest : m.rematch_host;
+                        const rematchLabel = iWant
+                            ? 'Waiting…'
+                            : (oppWants ? 'Accept Rematch' : 'Rematch');
+
+                        c4ResultActions.innerHTML = `
+                            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4RematchBtn" ${iWant ? 'disabled' : ''}>
+                                <i class="fas fa-redo"></i> ${rematchLabel}
+                            </button>
+                            <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4BackLobbyBtn">Lobby</button>
+                        `;
+                        document.getElementById('c4RematchBtn').addEventListener('click', () => c4Game.requestRematch());
+                        document.getElementById('c4BackLobbyBtn').addEventListener('click', () => c4Game.leaveRoom());
                     }
-
-                    const iWant    = m.my_slot === 1 ? m.rematch_host : m.rematch_guest;
-                    const oppWants = m.my_slot === 1 ? m.rematch_guest : m.rematch_host;
-                    const rematchLabel = iWant
-                        ? 'Waiting…'
-                        : (oppWants ? 'Accept Rematch' : 'Rematch');
-
-                    c4ResultActions.innerHTML = `
-                        <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4RematchBtn" ${iWant ? 'disabled' : ''}>
-                            <i class="fas fa-redo"></i> ${rematchLabel}
-                        </button>
-                        <button type="button" class="ent-btn ent-btn-ghost ent-btn-sm" id="c4BackLobbyBtn">Lobby</button>
-                    `;
-                    document.getElementById('c4RematchBtn').addEventListener('click', () => c4Game.requestRematch());
-                    document.getElementById('c4BackLobbyBtn').addEventListener('click', () => c4Game.leaveRoom());
                 } else {
                     c4ResultBanner.classList.add('hidden');
                 }

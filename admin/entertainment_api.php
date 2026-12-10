@@ -197,7 +197,155 @@ function c4RecordMatchStats(mysqli $conn, array $match, int $winnerSlot): void {
     }
 }
 
-function c4FormatMatch(array $row, int $viewerId): array {
+const C4_TURN_SECONDS = 30;
+
+function c4TouchSpectator(mysqli $conn, int $matchId, int $userId, string $username, string $displayName): void {
+    $st = $conn->prepare("INSERT INTO game_match_spectators (match_id, user_id, username, display_name, seen_at)
+                          VALUES (?, ?, ?, ?, NOW())
+                          ON DUPLICATE KEY UPDATE username = VALUES(username), display_name = VALUES(display_name), seen_at = NOW()");
+    if ($st) {
+        $st->bind_param('iiss', $matchId, $userId, $username, $displayName);
+        $st->execute();
+        $st->close();
+    }
+}
+
+function c4RemoveSpectator(mysqli $conn, int $matchId, int $userId): void {
+    $st = $conn->prepare("DELETE FROM game_match_spectators WHERE match_id = ? AND user_id = ?");
+    if ($st) {
+        $st->bind_param('ii', $matchId, $userId);
+        $st->execute();
+        $st->close();
+    }
+}
+
+function c4GetSpectators(mysqli $conn, int $matchId): array {
+    $names = [];
+    $st = $conn->prepare("SELECT display_name, username FROM game_match_spectators
+                          WHERE match_id = ? AND seen_at >= (NOW() - INTERVAL 18 SECOND)
+                          ORDER BY seen_at DESC LIMIT 20");
+    if ($st) {
+        $st->bind_param('i', $matchId);
+        $st->execute();
+        $res = $st->get_result();
+        while ($r = $res->fetch_assoc()) {
+            $names[] = (string)($r['display_name'] ?: $r['username']);
+        }
+        $st->close();
+    }
+    return $names;
+}
+
+function c4ExecuteMove(mysqli $conn, array $row, int $playerSlot, int $col, bool $isAuto = false): ?array {
+    $board = json_decode((string)$row['board_json'], true);
+    if (!is_array($board) || count($board) !== 6) {
+        $board = c4EmptyBoard();
+    }
+
+    $dropRow = -1;
+    for ($r = 5; $r >= 0; $r--) {
+        if ((int)$board[$r][$col] === 0) {
+            $dropRow = $r;
+            break;
+        }
+    }
+    if ($dropRow === -1) {
+        return null;
+    }
+
+    $board[$dropRow][$col] = $playerSlot;
+    $prevMoveCount = (int)$row['move_count'];
+    $newMoveCount  = $prevMoveCount + 1;
+
+    $winCells  = c4CheckWin($board, $dropRow, $col, $playerSlot);
+    $newStatus = 'playing';
+    $winner    = null;
+    $winJson   = null;
+    $nextTurn  = ($playerSlot === 1) ? 2 : 1;
+
+    if ($winCells !== null) {
+        $newStatus = 'finished';
+        $winner    = $playerSlot;
+        $winJson   = json_encode($winCells);
+    } elseif ($newMoveCount >= 42) {
+        $newStatus = 'finished';
+        $winner    = 0;
+    }
+
+    $boardJson = json_encode($board);
+    $autoFlag  = $isAuto ? 1 : 0;
+    $matchId   = (int)$row['id'];
+    $seenSql   = $isAuto ? '' : (($playerSlot === 1) ? ', host_seen_at = NOW()' : ', guest_seen_at = NOW()');
+
+    $upd = $conn->prepare("UPDATE game_matches
+                           SET board_json = ?, current_turn = ?, move_count = ?, last_move_row = ?, last_move_col = ?,
+                               last_move_auto = ?, winning_cells_json = ?, status = ?, winner = ?, turn_started_at = NOW(){$seenSql}
+                           WHERE id = ? AND status = 'playing' AND current_turn = ? AND move_count = ?");
+    $upd->bind_param('siiiiissiiii', $boardJson, $nextTurn, $newMoveCount, $dropRow, $col, $autoFlag, $winJson, $newStatus, $winner, $matchId, $playerSlot, $prevMoveCount);
+    $upd->execute();
+    $affected = $upd->affected_rows;
+    $upd->close();
+
+    if ($affected <= 0) {
+        return null;
+    }
+
+    if ($newStatus === 'finished') {
+        c4RecordMatchStats($conn, $row, (int)$winner);
+    }
+
+    $re = $conn->prepare("SELECT * FROM game_matches WHERE id = ? LIMIT 1");
+    $re->bind_param('i', $matchId);
+    $re->execute();
+    $updated = $re->get_result()->fetch_assoc();
+    $re->close();
+    return $updated ?: null;
+}
+
+function c4MaybeAutoDrop(mysqli $conn, array $row): array {
+    if (($row['status'] ?? '') !== 'playing') {
+        return $row;
+    }
+    $turnStartStr = $row['turn_started_at'] ?? $row['updated_at'] ?? null;
+    if (!$turnStartStr) {
+        return $row;
+    }
+    $elapsed = time() - strtotime((string)$turnStartStr);
+    if ($elapsed < C4_TURN_SECONDS) {
+        return $row;
+    }
+
+    $board = json_decode((string)$row['board_json'], true);
+    if (!is_array($board) || count($board) !== 6) {
+        $board = c4EmptyBoard();
+    }
+    $validCols = [];
+    for ($c = 0; $c < 7; $c++) {
+        if ((int)$board[0][$c] === 0) {
+            $validCols[] = $c;
+        }
+    }
+    if (empty($validCols)) {
+        return $row;
+    }
+
+    $randCol = $validCols[random_int(0, count($validCols) - 1)];
+    $updated = c4ExecuteMove($conn, $row, (int)$row['current_turn'], $randCol, true);
+    if ($updated) {
+        return $updated;
+    }
+
+    // Another concurrent poller may have already performed the auto-drop — re-read latest row
+    $matchId = (int)$row['id'];
+    $re = $conn->prepare("SELECT * FROM game_matches WHERE id = ? LIMIT 1");
+    $re->bind_param('i', $matchId);
+    $re->execute();
+    $fresh = $re->get_result()->fetch_assoc();
+    $re->close();
+    return $fresh ?: $row;
+}
+
+function c4FormatMatch(array $row, int $viewerId, ?mysqli $conn = null): array {
     $board = json_decode((string)$row['board_json'], true);
     if (!is_array($board) || count($board) !== 6) {
         $board = c4EmptyBoard();
@@ -214,6 +362,16 @@ function c4FormatMatch(array $row, int $viewerId): array {
     $hostSeen  = !empty($row['host_seen_at'])  ? strtotime((string)$row['host_seen_at'])  : 0;
     $guestSeen = !empty($row['guest_seen_at']) ? strtotime((string)$row['guest_seen_at']) : 0;
 
+    $turnRemaining = null;
+    if ($row['status'] === 'playing') {
+        $turnStartTs = !empty($row['turn_started_at'])
+            ? strtotime((string)$row['turn_started_at'])
+            : (!empty($row['updated_at']) ? strtotime((string)$row['updated_at']) : $now);
+        $turnRemaining = max(0, C4_TURN_SECONDS - max(0, $now - $turnStartTs));
+    }
+
+    $spectators = $conn ? c4GetSpectators($conn, (int)$row['id']) : [];
+
     $reaction = null;
     if (!empty($row['last_reaction_id']) && !empty($row['last_reaction_emoji'])) {
         $reactTs = !empty($row['last_reaction_at']) ? strtotime((string)$row['last_reaction_at']) : 0;
@@ -226,34 +384,40 @@ function c4FormatMatch(array $row, int $viewerId): array {
     }
 
     return [
-        'id'            => (int)$row['id'],
-        'room_code'     => (string)$row['room_code'],
-        'status'        => (string)$row['status'],
-        'my_slot'       => $mySlot,
-        'host'          => [
+        'id'               => (int)$row['id'],
+        'room_code'        => (string)$row['room_code'],
+        'status'           => (string)$row['status'],
+        'my_slot'          => $mySlot,
+        'is_spectator'     => ($mySlot === 0),
+        'host'             => [
             'user_id'  => (int)$row['host_user_id'],
             'username' => (string)$row['host_username'],
             'name'     => (string)$row['host_name'],
             'online'   => ($now - $hostSeen) <= 15,
         ],
-        'guest'         => !empty($row['guest_user_id']) ? [
+        'guest'            => !empty($row['guest_user_id']) ? [
             'user_id'  => (int)$row['guest_user_id'],
             'username' => (string)$row['guest_username'],
             'name'     => (string)$row['guest_name'],
             'online'   => ($now - $guestSeen) <= 15,
         ] : null,
-        'board'         => $board,
-        'current_turn'  => (int)$row['current_turn'],
-        'move_count'    => (int)$row['move_count'],
-        'last_move'     => ($row['last_move_row'] !== null && $row['last_move_col'] !== null)
+        'board'            => $board,
+        'current_turn'     => (int)$row['current_turn'],
+        'move_count'       => (int)$row['move_count'],
+        'last_move'        => ($row['last_move_row'] !== null && $row['last_move_col'] !== null)
             ? ['row' => (int)$row['last_move_row'], 'col' => (int)$row['last_move_col']]
             : null,
-        'winner'        => $row['winner'] !== null ? (int)$row['winner'] : null,
-        'winning_cells' => is_array($winningCells) ? $winningCells : [],
-        'rematch_host'  => (bool)$row['rematch_host'],
-        'rematch_guest' => (bool)$row['rematch_guest'],
-        'last_reaction' => $reaction,
-        'updated_at'    => (string)$row['updated_at'],
+        'last_move_auto'   => !empty($row['last_move_auto']),
+        'turn_limit'       => C4_TURN_SECONDS,
+        'turn_remaining'   => $turnRemaining,
+        'spectators_count' => count($spectators),
+        'spectators'       => array_slice($spectators, 0, 6),
+        'winner'           => $row['winner'] !== null ? (int)$row['winner'] : null,
+        'winning_cells'    => is_array($winningCells) ? $winningCells : [],
+        'rematch_host'     => (bool)$row['rematch_host'],
+        'rematch_guest'    => (bool)$row['rematch_guest'],
+        'last_reaction'    => $reaction,
+        'updated_at'       => (string)$row['updated_at'],
     ];
 }
 
@@ -408,6 +572,27 @@ switch ($action) {
             }
         }
 
+        // Live matches in progress (for Spectating!)
+        $liveMatches = [];
+        $lRes = $conn->query("SELECT m.id, m.room_code, m.host_user_id, m.host_name, m.guest_user_id, m.guest_name, m.move_count, m.updated_at,
+                                     (SELECT COUNT(*) FROM game_match_spectators s WHERE s.match_id = m.id AND s.seen_at >= (NOW() - INTERVAL 18 SECOND)) AS spec_count
+                              FROM game_matches m
+                              WHERE m.game = 'connect_four' AND m.status = 'playing'
+                              ORDER BY m.updated_at DESC LIMIT 12");
+        if ($lRes) {
+            while ($lm = $lRes->fetch_assoc()) {
+                $liveMatches[] = [
+                    'id'               => (int)$lm['id'],
+                    'room_code'        => (string)$lm['room_code'],
+                    'host_name'        => (string)$lm['host_name'],
+                    'guest_name'       => (string)($lm['guest_name'] ?: 'Guest'),
+                    'move_count'       => (int)$lm['move_count'],
+                    'spectators_count' => (int)$lm['spec_count'],
+                    'is_participant'   => ((int)$lm['host_user_id'] === $userId || (int)$lm['guest_user_id'] === $userId),
+                ];
+            }
+        }
+
         // Check if current user already has an active waiting/playing match
         $activeMatch = null;
         $aStmt = $conn->prepare("SELECT * FROM game_matches
@@ -419,7 +604,7 @@ switch ($action) {
             $aStmt->bind_param('ii', $userId, $userId);
             $aStmt->execute();
             if ($row = $aStmt->get_result()->fetch_assoc()) {
-                $activeMatch = c4FormatMatch($row, $userId);
+                $activeMatch = c4FormatMatch($row, $userId, $conn);
             }
             $aStmt->close();
         }
@@ -427,6 +612,7 @@ switch ($action) {
         entJson([
             'ok'           => true,
             'rooms'        => $rooms,
+            'live_matches' => $liveMatches,
             'active_match' => $activeMatch,
         ]);
         break;
@@ -502,8 +688,11 @@ switch ($action) {
             entJson(['ok' => true, 'match' => c4FormatMatch($row, $userId)]);
         }
 
+        if ($row['status'] === 'playing') {
+            entJson(['ok' => false, 'can_spectate' => true, 'match_id' => (int)$row['id'], 'message' => 'Match is already in progress.'], 409);
+        }
         if ($row['status'] !== 'waiting') {
-            entJson(['ok' => false, 'message' => 'Room is already full or closed.'], 409);
+            entJson(['ok' => false, 'message' => 'Room is closed or expired.'], 409);
         }
 
         // Close any waiting room this joining user was hosting
@@ -514,7 +703,8 @@ switch ($action) {
 
         $id = (int)$row['id'];
         $upd = $conn->prepare("UPDATE game_matches
-                               SET guest_user_id = ?, guest_username = ?, guest_name = ?, status = 'playing', guest_seen_at = NOW()
+                               SET guest_user_id = ?, guest_username = ?, guest_name = ?, status = 'playing',
+                                   turn_started_at = NOW(), last_move_auto = 0, guest_seen_at = NOW()
                                WHERE id = ? AND status = 'waiting' AND host_user_id != ?");
         $upd->bind_param('issii', $userId, $sessionUsername, $displayName, $id, $userId);
         $upd->execute();
@@ -531,7 +721,41 @@ switch ($action) {
         $updated = $re->get_result()->fetch_assoc();
         $re->close();
 
-        entJson(['ok' => true, 'match' => c4FormatMatch($updated, $userId)]);
+        entJson(['ok' => true, 'match' => c4FormatMatch($updated, $userId, $conn)]);
+        break;
+    }
+
+    case 'spectate_room': {
+        $matchId  = (int)($input['match_id'] ?? 0);
+        $roomCode = strtoupper(trim((string)($input['room_code'] ?? '')));
+
+        if ($matchId > 0) {
+            $sel = $conn->prepare("SELECT * FROM game_matches WHERE id = ? AND game = 'connect_four' LIMIT 1");
+            $sel->bind_param('i', $matchId);
+        } elseif ($roomCode !== '') {
+            $sel = $conn->prepare("SELECT * FROM game_matches WHERE room_code = ? AND game = 'connect_four' LIMIT 1");
+            $sel->bind_param('s', $roomCode);
+        } else {
+            entJson(['ok' => false, 'message' => 'Select a live match to spectate.'], 400);
+        }
+        $sel->execute();
+        $row = $sel->get_result()->fetch_assoc();
+        $sel->close();
+
+        if (!$row) {
+            entJson(['ok' => false, 'message' => 'Match not found.'], 404);
+        }
+        if ($row['status'] === 'abandoned') {
+            entJson(['ok' => false, 'message' => 'This match has ended.'], 410);
+        }
+
+        $isParticipant = ((int)$row['host_user_id'] === $userId || (int)($row['guest_user_id'] ?? 0) === $userId);
+        if (!$isParticipant) {
+            c4TouchSpectator($conn, (int)$row['id'], $userId, $sessionUsername, $displayName);
+        }
+
+        $row = c4MaybeAutoDrop($conn, $row);
+        entJson(['ok' => true, 'match' => c4FormatMatch($row, $userId, $conn)]);
         break;
     }
 
@@ -551,7 +775,7 @@ switch ($action) {
             entJson(['ok' => false, 'message' => 'Match not found.'], 404);
         }
 
-        // Update viewer heartbeat
+        // Update player or spectator heartbeat
         if ((int)$row['host_user_id'] === $userId) {
             $hb = $conn->prepare("UPDATE game_matches SET host_seen_at = NOW() WHERE id = ?");
             $hb->bind_param('i', $matchId);
@@ -565,10 +789,13 @@ switch ($action) {
             $hb->close();
             $row['guest_seen_at'] = date('Y-m-d H:i:s');
         } else {
-            entJson(['ok' => false, 'message' => 'You are not a player in this match.'], 403);
+            c4TouchSpectator($conn, $matchId, $userId, $sessionUsername, $displayName);
         }
 
-        $resp = ['ok' => true, 'match' => c4FormatMatch($row, $userId)];
+        // Authoritative inactivity timeout check -> auto-drop random disc if turn expired!
+        $row = c4MaybeAutoDrop($conn, $row);
+
+        $resp = ['ok' => true, 'match' => c4FormatMatch($row, $userId, $conn)];
         if ($row['status'] === 'finished') {
             $resp['leaderboards'] = fetchLeaderboards($conn, $userId);
         }
@@ -597,7 +824,7 @@ switch ($action) {
             entJson(['ok' => false, 'message' => 'Match not found.'], 404);
         }
         if ($row['status'] !== 'playing') {
-            entJson(['ok' => false, 'message' => 'Match is not currently active.', 'match' => c4FormatMatch($row, $userId)], 409);
+            entJson(['ok' => false, 'message' => 'Match is not currently active.', 'match' => c4FormatMatch($row, $userId, $conn)], 409);
         }
 
         $mySlot = 0;
@@ -610,73 +837,16 @@ switch ($action) {
             entJson(['ok' => false, 'message' => 'Not a participant.'], 403);
         }
         if ((int)$row['current_turn'] !== $mySlot) {
-            entJson(['ok' => false, 'message' => 'Not your turn yet.', 'match' => c4FormatMatch($row, $userId)], 409);
+            entJson(['ok' => false, 'message' => 'Not your turn yet.', 'match' => c4FormatMatch($row, $userId, $conn)], 409);
         }
 
-        $board = json_decode((string)$row['board_json'], true);
-        if (!is_array($board) || count($board) !== 6) {
-            $board = c4EmptyBoard();
+        $updated = c4ExecuteMove($conn, $row, $mySlot, $col, false);
+        if (!$updated) {
+            entJson(['ok' => false, 'message' => 'Column is full or move already processed.'], 409);
         }
 
-        // Find lowest open row in selected column
-        $dropRow = -1;
-        for ($r = 5; $r >= 0; $r--) {
-            if ((int)$board[$r][$col] === 0) {
-                $dropRow = $r;
-                break;
-            }
-        }
-        if ($dropRow === -1) {
-            entJson(['ok' => false, 'message' => 'Column is full.'], 400);
-        }
-
-        $board[$dropRow][$col] = $mySlot;
-        $prevMoveCount = (int)$row['move_count'];
-        $newMoveCount  = $prevMoveCount + 1;
-
-        $winCells    = c4CheckWin($board, $dropRow, $col, $mySlot);
-        $newStatus   = 'playing';
-        $winner      = null;
-        $winJson     = null;
-        $nextTurn    = ($mySlot === 1) ? 2 : 1;
-
-        if ($winCells !== null) {
-            $newStatus = 'finished';
-            $winner    = $mySlot;
-            $winJson   = json_encode($winCells);
-        } elseif ($newMoveCount >= 42) {
-            $newStatus = 'finished';
-            $winner    = 0; // draw
-        }
-
-        $boardJson = json_encode($board);
-        $seenCol   = ($mySlot === 1) ? 'host_seen_at' : 'guest_seen_at';
-
-        $upd = $conn->prepare("UPDATE game_matches
-                               SET board_json = ?, current_turn = ?, move_count = ?, last_move_row = ?, last_move_col = ?,
-                                   winning_cells_json = ?, status = ?, winner = ?, {$seenCol} = NOW()
-                               WHERE id = ? AND status = 'playing' AND current_turn = ? AND move_count = ?");
-        $upd->bind_param('siiiissiiii', $boardJson, $nextTurn, $newMoveCount, $dropRow, $col, $winJson, $newStatus, $winner, $matchId, $mySlot, $prevMoveCount);
-        $upd->execute();
-        $affected = $upd->affected_rows;
-        $upd->close();
-
-        if ($affected <= 0) {
-            entJson(['ok' => false, 'message' => 'Move already processed.'], 409);
-        }
-
-        if ($newStatus === 'finished') {
-            c4RecordMatchStats($conn, $row, (int)$winner);
-        }
-
-        $re = $conn->prepare("SELECT * FROM game_matches WHERE id = ? LIMIT 1");
-        $re->bind_param('i', $matchId);
-        $re->execute();
-        $updated = $re->get_result()->fetch_assoc();
-        $re->close();
-
-        $resp = ['ok' => true, 'match' => c4FormatMatch($updated, $userId)];
-        if ($newStatus === 'finished') {
+        $resp = ['ok' => true, 'match' => c4FormatMatch($updated, $userId, $conn)];
+        if ($updated['status'] === 'finished') {
             $resp['leaderboards'] = fetchLeaderboards($conn, $userId);
         }
         entJson($resp);
@@ -717,9 +887,9 @@ switch ($action) {
             $emptyBoard  = json_encode(c4EmptyBoard());
             $upd = $conn->prepare("UPDATE game_matches
                                    SET board_json = ?, starter_slot = ?, current_turn = ?, move_count = 0,
-                                       last_move_row = NULL, last_move_col = NULL, winning_cells_json = NULL,
+                                       last_move_row = NULL, last_move_col = NULL, last_move_auto = 0, winning_cells_json = NULL,
                                        status = 'playing', winner = NULL, rematch_host = 0, rematch_guest = 0,
-                                       host_seen_at = NOW(), guest_seen_at = NOW()
+                                       turn_started_at = NOW(), host_seen_at = NOW(), guest_seen_at = NOW()
                                    WHERE id = ? AND status = 'finished'");
             $upd->bind_param('siii', $emptyBoard, $nextStarter, $nextStarter, $matchId);
             $upd->execute();
@@ -739,7 +909,7 @@ switch ($action) {
         $updated = $re->get_result()->fetch_assoc();
         $re->close();
 
-        entJson(['ok' => true, 'match' => c4FormatMatch($updated, $userId)]);
+        entJson(['ok' => true, 'match' => c4FormatMatch($updated, $userId, $conn)]);
         break;
     }
 
@@ -833,7 +1003,9 @@ switch ($action) {
         $isHost  = ((int)$row['host_user_id'] === $userId);
         $isGuest = ((int)($row['guest_user_id'] ?? 0) === $userId);
         if (!$isHost && !$isGuest) {
-            entJson(['ok' => false, 'message' => 'Not a participant.'], 403);
+            // Spectator leaving cleanly — never forfeits the players' match!
+            c4RemoveSpectator($conn, $matchId, $userId);
+            entJson(['ok' => true]);
         }
 
         if ($row['status'] === 'waiting') {

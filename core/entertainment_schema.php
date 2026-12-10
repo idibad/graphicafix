@@ -61,6 +61,7 @@ if (!function_exists('ensure_entertainment_schema')) {
                 `move_count` INT(11) NOT NULL DEFAULT 0,
                 `last_move_row` TINYINT(4) DEFAULT NULL,
                 `last_move_col` TINYINT(4) DEFAULT NULL,
+                `last_move_auto` TINYINT(1) NOT NULL DEFAULT 0,
                 `winning_cells_json` VARCHAR(255) DEFAULT NULL,
                 `status` ENUM('waiting','playing','finished','abandoned') NOT NULL DEFAULT 'waiting',
                 `winner` TINYINT(1) DEFAULT NULL,
@@ -70,6 +71,7 @@ if (!function_exists('ensure_entertainment_schema')) {
                 `last_reaction_slot` TINYINT(1) DEFAULT NULL,
                 `last_reaction_emoji` VARCHAR(16) DEFAULT NULL,
                 `last_reaction_at` TIMESTAMP NULL DEFAULT NULL,
+                `turn_started_at` TIMESTAMP NULL DEFAULT NULL,
                 `host_seen_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
                 `guest_seen_at` TIMESTAMP NULL DEFAULT NULL,
                 `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -80,7 +82,7 @@ if (!function_exists('ensure_entertainment_schema')) {
                 KEY `idx_guest` (`guest_user_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
-            // Patch existing `game_matches` installations with live reaction columns
+            // Patch existing `game_matches` installations with live reaction & turn-timer columns
             $mCols = [];
             $mColRes = @$conn->query("SHOW COLUMNS FROM `game_matches`");
             if ($mColRes) {
@@ -95,8 +97,28 @@ if (!function_exists('ensure_entertainment_schema')) {
                     ADD COLUMN `last_reaction_emoji` VARCHAR(16) DEFAULT NULL AFTER `last_reaction_slot`,
                     ADD COLUMN `last_reaction_at` TIMESTAMP NULL DEFAULT NULL AFTER `last_reaction_emoji`");
             }
+            if (!isset($mCols['turn_started_at'])) {
+                @$conn->query("ALTER TABLE `game_matches`
+                    ADD COLUMN `turn_started_at` TIMESTAMP NULL DEFAULT NULL AFTER `last_reaction_at`,
+                    ADD COLUMN `last_move_auto` TINYINT(1) NOT NULL DEFAULT 0 AFTER `last_move_col`");
+            }
         } catch (Throwable $e) {
             error_log('entertainment_schema game_matches: ' . $e->getMessage());
+        }
+
+        // 2b. Create `game_match_spectators` for live spectator tracking
+        try {
+            $conn->query("CREATE TABLE IF NOT EXISTS `game_match_spectators` (
+                `match_id` INT(11) NOT NULL,
+                `user_id` INT(11) NOT NULL,
+                `username` VARCHAR(100) NOT NULL,
+                `display_name` VARCHAR(100) NOT NULL,
+                `seen_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`match_id`, `user_id`),
+                KEY `idx_match_seen` (`match_id`, `seen_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        } catch (Throwable $e) {
+            error_log('entertainment_schema game_match_spectators: ' . $e->getMessage());
         }
 
         // 3. Create `game_mp_stats` for Connect Four multiplayer rankings

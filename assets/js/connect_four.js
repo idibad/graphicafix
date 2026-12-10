@@ -500,6 +500,8 @@
             this.onLeaderboards = opts.onLeaderboards || function () {};
             this.onStateChange = opts.onStateChange || function () {};
             this.onReaction = opts.onReaction || function () {};
+            this.onTimerTick = opts.onTimerTick || function () {};
+            this.onAutoDrop = opts.onAutoDrop || function () {};
 
             this.W = 460;
             this.H = 432;
@@ -528,13 +530,22 @@
             this.lastMove = null;
             this.match = null;
             this.openRooms = [];
+            this.liveMatches = [];
             this.activeLobbyMatch = null;
+            this.isSpectator = false;
             this.submittingMove = false;
             this.aiThinking = false;
             this.aiRunId = 0;
             this.lastSeenReactionId = 0;
             this.lastReactionMatchId = 0;
             this.lastReactionSentAt = 0;
+
+            // Turn inactivity timer (30s)
+            this.TURN_SECONDS = 30;
+            this.turnDeadlineMs = 0;
+            this.lastRenderedSec = null;
+            this.timeoutPollFired = false;
+            this.clockTimer = null;
 
             this.hoverCol = -1;
             this.fallingDisc = null;
@@ -614,10 +625,14 @@
                 if (this.mode === 'online') {
                     if (this.status === 'lobby') this.startLobbyPolling();
                     else this.startMatchPolling();
+                } else if (this.mode === 'ai' && this.status === 'playing' && this.currentTurn === this.mySlot) {
+                    this.syncTurnClock(this.TURN_SECONDS);
                 }
                 this.notifyUI();
             } else {
-                if (!(this.mode === 'online' && (this.status === 'waiting' || this.status === 'playing'))) {
+                if (this.mode === 'ai') {
+                    this.stopTurnClock();
+                } else if (!(this.mode === 'online' && (this.status === 'waiting' || this.status === 'playing'))) {
                     this.stopTimers();
                 }
             }
@@ -645,6 +660,62 @@
         stopTimers() {
             if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
             if (this.matchTimer) { clearInterval(this.matchTimer); this.matchTimer = null; }
+            this.stopTurnClock();
+        }
+
+        stopTurnClock() {
+            if (this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = null; }
+            this.turnDeadlineMs = 0;
+            this.lastRenderedSec = null;
+            this.timeoutPollFired = false;
+            this.onTimerTick(null, false);
+        }
+
+        syncTurnClock(secondsRemaining) {
+            if (secondsRemaining === null || secondsRemaining === undefined || this.status !== 'playing') {
+                this.stopTurnClock();
+                return;
+            }
+            const clamped = Math.max(0, Math.min(this.TURN_SECONDS, Number(secondsRemaining)));
+            this.turnDeadlineMs = Date.now() + clamped * 1000;
+            this.timeoutPollFired = false;
+            this.emitTurnClock();
+            if (!this.clockTimer) {
+                this.clockTimer = setInterval(() => this.emitTurnClock(), 250);
+            }
+        }
+
+        emitTurnClock() {
+            if (this.status !== 'playing' || !this.turnDeadlineMs) {
+                this.stopTurnClock();
+                return;
+            }
+            const remMs = this.turnDeadlineMs - Date.now();
+            const sec = Math.max(0, Math.ceil(remMs / 1000));
+            if (sec !== this.lastRenderedSec) {
+                this.lastRenderedSec = sec;
+                this.onTimerTick(sec, sec <= 6);
+            }
+
+            if (remMs <= 0 && !this.timeoutPollFired) {
+                this.timeoutPollFired = true;
+                if (this.mode === 'online' && this.match) {
+                    // Prompt server to execute authoritative random drop immediately
+                    this.pollMatchState();
+                } else if (this.mode === 'ai' && this.isActiveTab && this.canInteract()) {
+                    // Drop a random legal disc for the inactive player in vs AI mode
+                    const valid = [];
+                    for (let c = 0; c < COLS; c++) {
+                        if (getDropRow(this.board, c) !== -1) valid.push(c);
+                    }
+                    if (valid.length > 0) {
+                        const randCol = valid[Math.floor(Math.random() * valid.length)];
+                        const row = getDropRow(this.board, randCol);
+                        this.onAutoDrop({ col: randCol, slot: this.mySlot, playerName: this.me.name || 'You', isMine: true });
+                        this.executeLocalMove(row, randCol, this.mySlot);
+                    }
+                }
+            }
         }
 
         setMode(newMode) {
@@ -701,13 +772,17 @@
             this.notifyUI();
 
             if (this.aiGoesFirst) {
+                this.stopTurnClock();
                 this.scheduleAiTurn();
+            } else if (this.isActiveTab) {
+                this.syncTurnClock(this.TURN_SECONDS);
             }
         }
 
         scheduleAiTurn() {
             const runId = this.aiRunId;
             const aiSlot = this.mySlot === 1 ? 2 : 1;
+            this.stopTurnClock();
             this.aiThinking = true;
             this.notifyUI();
 
@@ -752,6 +827,7 @@
                 const data = await this.apiGet('lobby_list');
                 if (data.ok) {
                     this.openRooms = data.rooms || [];
+                    this.liveMatches = data.live_matches || [];
                     this.activeLobbyMatch = data.active_match || null;
                     this.notifyUI();
                 }
@@ -765,8 +841,22 @@
         }
 
         startMatchPolling() {
-            this.stopTimers();
+            if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
+            if (this.matchTimer) { clearInterval(this.matchTimer); this.matchTimer = null; }
             this.matchTimer = setInterval(() => this.pollMatchState(), 1100);
+        }
+
+        async spectateRoom({ matchId = 0, roomCode = '' }) {
+            try {
+                const data = await this.apiGet('spectate_room', { match_id: matchId, room_code: roomCode });
+                if (!data.ok) return { ok: false, message: data.message };
+                this.mode = 'online';
+                this.applyOnlineMatch(data.match, false);
+                this.startMatchPolling();
+                return { ok: true, match: data.match };
+            } catch (_) {
+                return { ok: false, message: 'Network error opening spectate view.' };
+            }
         }
 
         async createRoom() {
@@ -785,7 +875,12 @@
         async joinRoom({ matchId = 0, roomCode = '' }) {
             try {
                 const data = await this.apiPost('join_room', { match_id: matchId, room_code: roomCode });
-                if (!data.ok) return { ok: false, message: data.message };
+                if (!data.ok) {
+                    if (data.can_spectate && data.match_id) {
+                        return this.spectateRoom({ matchId: data.match_id });
+                    }
+                    return { ok: false, message: data.message };
+                }
                 this.mode = 'online';
                 this.applyOnlineMatch(data.match, false);
                 this.startMatchPolling();
@@ -818,6 +913,7 @@
             const matchId = this.match ? this.match.id : 0;
             this.stopTimers();
             this.match = null;
+            this.isSpectator = false;
             this.lastSeenReactionId = 0;
             this.lastReactionMatchId = 0;
             this.status = 'lobby';
@@ -843,12 +939,20 @@
             const prevStatus = prev ? prev.status : '';
 
             this.match = m;
-            this.mySlot = m.my_slot || 1;
+            this.mySlot = m.my_slot || 0;
+            this.isSpectator = !!m.is_spectator || this.mySlot === 0;
             this.status = m.status === 'abandoned' ? 'lobby' : m.status;
             this.currentTurn = m.current_turn;
             this.winner = m.winner;
             this.winningCells = m.winning_cells || [];
             this.lastMove = m.last_move || null;
+
+            // Sync authoritative turn countdown timer
+            if (m.status === 'playing' && m.turn_remaining !== null && m.turn_remaining !== undefined) {
+                this.syncTurnClock(m.turn_remaining);
+            } else {
+                this.stopTurnClock();
+            }
 
             if (prevStatus === 'finished' && m.status === 'playing' && m.move_count === 0) {
                 this.confetti = [];
@@ -859,14 +963,15 @@
                 return;
             }
 
-            // Detect new incoming opponent reaction
+            // Detect new incoming reaction (players see opponent; spectators see both players!)
             const isNewMatch = this.lastReactionMatchId !== m.id;
             if (isNewMatch) {
                 this.lastReactionMatchId = m.id;
                 this.lastSeenReactionId = m.last_reaction ? m.last_reaction.id : 0;
             } else if (m.last_reaction && m.last_reaction.id > this.lastSeenReactionId) {
                 this.lastSeenReactionId = m.last_reaction.id;
-                if (m.last_reaction.slot !== this.mySlot && (m.last_reaction.age_seconds ?? 0) <= 12) {
+                const shouldShow = (this.isSpectator || m.last_reaction.slot !== this.mySlot) && (m.last_reaction.age_seconds ?? 0) <= 12;
+                if (shouldShow) {
                     const senderName = m.last_reaction.slot === 1
                         ? (m.host ? m.host.name : 'Host')
                         : (m.guest ? m.guest.name : 'Guest');
@@ -883,6 +988,10 @@
             if (animateNewMove && m.move_count > prevMoves && m.last_move) {
                 const { row, col } = m.last_move;
                 const player = m.board[row][col];
+                if (m.last_move_auto) {
+                    const autoName = player === 1 ? (m.host ? m.host.name : 'Host') : (m.guest ? m.guest.name : 'Guest');
+                    this.onAutoDrop({ col, slot: player, playerName: autoName, isMine: player === this.mySlot });
+                }
                 const tempBoard = cloneBoard(m.board);
                 tempBoard[row][col] = 0;
                 this.board = tempBoard;
@@ -890,7 +999,7 @@
                     this.board = m.board;
                     if (m.status === 'finished') {
                         this.handleFinishedEffects(m.winner, this.mySlot);
-                    } else if (m.current_turn === this.mySlot) {
+                    } else if (!this.isSpectator && m.current_turn === this.mySlot) {
                         if (global.ArcadeSFX) global.ArcadeSFX.turnPing();
                     }
                 });
@@ -907,6 +1016,15 @@
         }
 
         handleFinishedEffects(winner, mySlot) {
+            if (this.isSpectator && this.mode === 'online') {
+                if (winner === 0) {
+                    if (global.ArcadeSFX) global.ArcadeSFX.draw();
+                } else {
+                    if (global.ArcadeSFX) global.ArcadeSFX.win();
+                    this.spawnConfetti();
+                }
+                return;
+            }
             if (winner === mySlot) {
                 if (global.ArcadeSFX) global.ArcadeSFX.win();
                 this.spawnConfetti();
@@ -937,6 +1055,7 @@
         }
 
         async sendReaction(emoji) {
+            if (this.isSpectator) return false;
             const now = Date.now();
             if (now - this.lastReactionSentAt < 1200) return false;
             if (this.status !== 'playing' && this.status !== 'finished') return false;
@@ -983,7 +1102,7 @@
         }
 
         canInteract() {
-            if (this.status !== 'playing' || this.fallingDisc || this.submittingMove || this.aiThinking) {
+            if (this.isSpectator || this.mySlot === 0 || this.status !== 'playing' || this.fallingDisc || this.submittingMove || this.aiThinking) {
                 return false;
             }
             return this.currentTurn === this.mySlot;
@@ -993,6 +1112,8 @@
             if (!this.canInteract()) return;
             const row = getDropRow(this.board, col);
             if (row === -1) return;
+
+            this.stopTurnClock();
 
             if (this.mode === 'ai') {
                 this.executeLocalMove(row, col, this.mySlot);
@@ -1010,7 +1131,10 @@
                     this.winningCells = serverMatch.winning_cells || [];
                     this.lastMove = serverMatch.last_move;
                     if (serverMatch.status === 'finished') {
+                        this.stopTurnClock();
                         this.handleFinishedEffects(serverMatch.winner, this.mySlot);
+                    } else if (serverMatch.turn_remaining !== null && serverMatch.turn_remaining !== undefined) {
+                        this.syncTurnClock(serverMatch.turn_remaining);
                     }
                     if (serverLeaderboards) this.onLeaderboards(serverLeaderboards);
                     this.notifyUI();
@@ -1051,6 +1175,7 @@
                     this.status = 'finished';
                     this.winner = player;
                     this.winningCells = winCells;
+                    this.stopTurnClock();
                     this.handleFinishedEffects(player, this.mySlot);
                     this.notifyUI();
                     return;
@@ -1058,6 +1183,7 @@
                 if (isBoardFull(this.board)) {
                     this.status = 'finished';
                     this.winner = 0;
+                    this.stopTurnClock();
                     this.handleFinishedEffects(0, this.mySlot);
                     this.notifyUI();
                     return;
@@ -1068,6 +1194,8 @@
 
                 if (this.currentTurn !== this.mySlot) {
                     this.scheduleAiTurn();
+                } else if (this.isActiveTab) {
+                    this.syncTurnClock(this.TURN_SECONDS);
                 }
             });
         }
@@ -1108,9 +1236,11 @@
                 status: this.status,
                 currentTurn: this.currentTurn,
                 mySlot: this.mySlot,
+                isSpectator: this.isSpectator,
                 winner: this.winner,
                 match: this.match,
                 openRooms: this.openRooms,
+                liveMatches: this.liveMatches,
                 activeLobbyMatch: this.activeLobbyMatch,
                 aiDifficulty: this.aiDifficulty,
                 aiGoesFirst: this.aiGoesFirst,
