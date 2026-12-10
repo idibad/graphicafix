@@ -499,6 +499,7 @@
             this.me = opts.me || { userId: 0, username: 'Player', name: 'Player' };
             this.onLeaderboards = opts.onLeaderboards || function () {};
             this.onStateChange = opts.onStateChange || function () {};
+            this.onReaction = opts.onReaction || function () {};
 
             this.W = 460;
             this.H = 432;
@@ -531,6 +532,9 @@
             this.submittingMove = false;
             this.aiThinking = false;
             this.aiRunId = 0;
+            this.lastSeenReactionId = 0;
+            this.lastReactionMatchId = 0;
+            this.lastReactionSentAt = 0;
 
             this.hoverCol = -1;
             this.fallingDisc = null;
@@ -734,6 +738,9 @@
                     const aiRow = getDropRow(this.board, res.col);
                     if (aiRow !== -1) {
                         this.executeLocalMove(aiRow, res.col, aiSlot);
+                        if (res.tactical === 'block' && Math.random() < 0.35) {
+                            this.emitAiReaction(Math.random() < 0.5 ? '😎' : '🔥', 260);
+                        }
                     }
                 }, remaining);
             }, 45);
@@ -811,6 +818,8 @@
             const matchId = this.match ? this.match.id : 0;
             this.stopTimers();
             this.match = null;
+            this.lastSeenReactionId = 0;
+            this.lastReactionMatchId = 0;
             this.status = 'lobby';
             this.board = emptyBoard();
             this.winningCells = [];
@@ -850,6 +859,27 @@
                 return;
             }
 
+            // Detect new incoming opponent reaction
+            const isNewMatch = this.lastReactionMatchId !== m.id;
+            if (isNewMatch) {
+                this.lastReactionMatchId = m.id;
+                this.lastSeenReactionId = m.last_reaction ? m.last_reaction.id : 0;
+            } else if (m.last_reaction && m.last_reaction.id > this.lastSeenReactionId) {
+                this.lastSeenReactionId = m.last_reaction.id;
+                if (m.last_reaction.slot !== this.mySlot && (m.last_reaction.age_seconds ?? 0) <= 12) {
+                    const senderName = m.last_reaction.slot === 1
+                        ? (m.host ? m.host.name : 'Host')
+                        : (m.guest ? m.guest.name : 'Guest');
+                    if (global.ArcadeSFX) global.ArcadeSFX.react();
+                    this.onReaction({
+                        emoji: m.last_reaction.emoji,
+                        slot: m.last_reaction.slot,
+                        senderName,
+                        isMine: false,
+                    });
+                }
+            }
+
             if (animateNewMove && m.move_count > prevMoves && m.last_move) {
                 const { row, col } = m.last_move;
                 const player = m.board[row][col];
@@ -880,11 +910,76 @@
             if (winner === mySlot) {
                 if (global.ArcadeSFX) global.ArcadeSFX.win();
                 this.spawnConfetti();
+                if (this.mode === 'ai') this.emitAiReaction(Math.random() < 0.5 ? '😱' : '👏', 450);
             } else if (winner === 0) {
                 if (global.ArcadeSFX) global.ArcadeSFX.draw();
+                if (this.mode === 'ai') this.emitAiReaction('🤝', 450);
             } else {
                 if (global.ArcadeSFX) global.ArcadeSFX.lose();
+                if (this.mode === 'ai') this.emitAiReaction(Math.random() < 0.5 ? '😎' : '🔥', 450);
             }
+        }
+
+        emitAiReaction(emoji, delayMs = 600) {
+            const runId = this.aiRunId;
+            const aiSlot = this.mySlot === 1 ? 2 : 1;
+            const diffName = this.aiDifficulty.charAt(0).toUpperCase() + this.aiDifficulty.slice(1);
+            setTimeout(() => {
+                if (this.mode !== 'ai' || runId !== this.aiRunId) return;
+                if (global.ArcadeSFX) global.ArcadeSFX.react();
+                this.onReaction({
+                    emoji,
+                    slot: aiSlot,
+                    senderName: `AI (${diffName})`,
+                    isMine: false,
+                });
+            }, delayMs);
+        }
+
+        async sendReaction(emoji) {
+            const now = Date.now();
+            if (now - this.lastReactionSentAt < 1200) return false;
+            if (this.status !== 'playing' && this.status !== 'finished') return false;
+            this.lastReactionSentAt = now;
+
+            if (global.ArcadeSFX) global.ArcadeSFX.swap();
+            this.onReaction({
+                emoji,
+                slot: this.mySlot,
+                senderName: this.me.name || this.me.username || 'You',
+                isMine: true,
+            });
+
+            if (this.mode === 'ai') {
+                const replyMap = {
+                    '👏': ['😎', '🤝'],
+                    '😂': ['😤', '😎'],
+                    '🔥': ['🔥', '😎'],
+                    '😱': ['😎', '😂'],
+                    '🤔': ['🤔', '😎'],
+                    '😎': ['😤', '🔥'],
+                    '😤': ['😎', '🔥'],
+                    '🤝': ['🤝', '👏'],
+                };
+                if (Math.random() < 0.65) {
+                    const pool = replyMap[emoji] || ['😎', '👏'];
+                    this.emitAiReaction(pool[Math.floor(Math.random() * pool.length)], 650 + Math.random() * 450);
+                }
+                return true;
+            }
+
+            if (this.match) {
+                try {
+                    const data = await this.apiPost('send_reaction', { match_id: this.match.id, emoji });
+                    if (data.ok && data.reaction && data.reaction.id > this.lastSeenReactionId) {
+                        this.lastSeenReactionId = data.reaction.id;
+                    }
+                    return !!data.ok;
+                } catch (_) {
+                    return false;
+                }
+            }
+            return false;
         }
 
         canInteract() {

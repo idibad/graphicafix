@@ -109,6 +109,10 @@
             tone(440, 0.12, 'sine', 0.08);
             tone(440, 0.14, 'sine', 0.08, null, 0.14);
         },
+        react() {
+            tone(587.33, 0.07, 'sine', 0.085, 783.99);
+            tone(880, 0.09, 'triangle', 0.07, 1046.5, 0.055);
+        },
     };
 
     global.ArcadeSFX = SFX;

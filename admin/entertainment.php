@@ -514,6 +514,9 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
             <div class="ent-stage">
                 <canvas id="c4Canvas"></canvas>
 
+                <!-- Floating Live Emoji Reactions Layer -->
+                <div class="c4-reaction-layer" id="c4ReactionLayer" aria-live="polite"></div>
+
                 <!-- Online Lobby Overlay -->
                 <div class="ent-overlay light" id="c4LobbyOverlay">
                     <div class="c4-lobby-card">
@@ -576,6 +579,21 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                         <div class="c4-result-sub" id="c4ResultSub">4 in a row</div>
                     </div>
                     <div class="c4-result-actions" id="c4ResultActions"></div>
+                </div>
+            </div>
+
+            <!-- Live Emoji Reaction Bar (shown during active / finished matches) -->
+            <div class="c4-react-bar hidden" id="c4ReactBar" aria-label="Send reaction to opponent">
+                <span class="c4-react-label"><i class="far fa-smile"></i> React</span>
+                <div class="c4-react-btns">
+                    <button type="button" class="c4-react-btn" data-c4-react="👏" title="Nice move">👏</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="😂" title="Haha">😂</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="🔥" title="On fire">🔥</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="😱" title="Whoa!">😱</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="🤔" title="Thinking">🤔</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="😎" title="Smooth">😎</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="😤" title="Intense">😤</button>
+                    <button type="button" class="c4-react-btn" data-c4-react="🤝" title="Good game">🤝</button>
                 </div>
             </div>
 
@@ -892,6 +910,29 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
     const c4ResultActions  = document.getElementById('c4ResultActions');
     const c4FootHint       = document.getElementById('c4FootHint');
     const c4FootActions    = document.getElementById('c4FootActions');
+    const c4ReactBar       = document.getElementById('c4ReactBar');
+    const c4ReactionLayer  = document.getElementById('c4ReactionLayer');
+
+    function showReactionToast({ emoji, slot, senderName, isMine }) {
+        if (!c4ReactionLayer) return;
+        const toast = document.createElement('div');
+        toast.className = 'c4-reaction-toast' + (isMine ? ' is-mine' : '');
+        const discClass = slot === 1 ? 'p1' : 'p2';
+        toast.innerHTML = `
+            <span class="c4-reaction-emoji">${esc(emoji)}</span>
+            <span class="c4-reaction-meta">
+                <span class="c4-disc ${discClass}"></span>
+                <span>${esc(isMine ? 'You' : senderName)}</span>
+            </span>
+        `;
+        c4ReactionLayer.appendChild(toast);
+        while (c4ReactionLayer.children.length > 3) {
+            c4ReactionLayer.removeChild(c4ReactionLayer.firstChild);
+        }
+        setTimeout(() => {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 2550);
+    }
 
     function copyRoomCode(code, feedbackBtn) {
         if (!code) return;
@@ -920,7 +961,13 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
         csrfToken: CSRF_TOKEN,
         me: ME,
         onLeaderboards: renderLeaderboards,
+        onReaction: showReactionToast,
         onStateChange(st) {
+            // Show reaction bar during active or finished matches (both Online 1v1 and vs AI)
+            if (c4ReactBar) {
+                const canReact = (st.status === 'playing' || st.status === 'finished');
+                c4ReactBar.classList.toggle('hidden', !canReact);
+            }
             // Update live room pill on Connect Four hub cover card
             const openCount = (st.openRooms || []).length;
             if (c4HubLiveBadge && c4HubLiveText) {
@@ -1185,6 +1232,17 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
     c4WaitingCode.addEventListener('click', () => copyRoomCode(c4WaitingCode.textContent, document.getElementById('c4CopyCodeBtn')));
     document.getElementById('c4CopyCodeBtn').addEventListener('click', (e) => copyRoomCode(c4WaitingCode.textContent, e.currentTarget));
     document.getElementById('c4CancelRoomBtn').addEventListener('click', () => c4Game.leaveRoom());
+
+    // Live Emoji Reaction buttons
+    document.querySelectorAll('[data-c4-react]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            if (!c4ReactBar || c4ReactBar.classList.contains('cooling')) return;
+            const emoji = btn.dataset.c4React;
+            c4ReactBar.classList.add('cooling');
+            await c4Game.sendReaction(emoji);
+            setTimeout(() => c4ReactBar.classList.remove('cooling'), 1250);
+        });
+    });
 
     // ══════════════════════════════════════════════════════════════════════════
     // 3. HUB CARD LAUNCHER & SINGLE-GAME NAVIGATION

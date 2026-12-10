@@ -214,6 +214,17 @@ function c4FormatMatch(array $row, int $viewerId): array {
     $hostSeen  = !empty($row['host_seen_at'])  ? strtotime((string)$row['host_seen_at'])  : 0;
     $guestSeen = !empty($row['guest_seen_at']) ? strtotime((string)$row['guest_seen_at']) : 0;
 
+    $reaction = null;
+    if (!empty($row['last_reaction_id']) && !empty($row['last_reaction_emoji'])) {
+        $reactTs = !empty($row['last_reaction_at']) ? strtotime((string)$row['last_reaction_at']) : 0;
+        $reaction = [
+            'id'          => (int)$row['last_reaction_id'],
+            'slot'        => (int)$row['last_reaction_slot'],
+            'emoji'       => (string)$row['last_reaction_emoji'],
+            'age_seconds' => $reactTs > 0 ? max(0, $now - $reactTs) : 0,
+        ];
+    }
+
     return [
         'id'            => (int)$row['id'],
         'room_code'     => (string)$row['room_code'],
@@ -241,6 +252,7 @@ function c4FormatMatch(array $row, int $viewerId): array {
         'winning_cells' => is_array($winningCells) ? $winningCells : [],
         'rematch_host'  => (bool)$row['rematch_host'],
         'rematch_guest' => (bool)$row['rematch_guest'],
+        'last_reaction' => $reaction,
         'updated_at'    => (string)$row['updated_at'],
     ];
 }
@@ -728,6 +740,74 @@ switch ($action) {
         $re->close();
 
         entJson(['ok' => true, 'match' => c4FormatMatch($updated, $userId)]);
+        break;
+    }
+
+    case 'send_reaction': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            entJson(['ok' => false, 'message' => 'POST required.'], 405);
+        }
+        $matchId = (int)($input['match_id'] ?? 0);
+        $emoji   = trim((string)($input['emoji'] ?? ''));
+        $allowedEmojis = ['👏', '😂', '🔥', '😱', '🤔', '😎', '😤', '🤝'];
+
+        if ($matchId <= 0 || !in_array($emoji, $allowedEmojis, true)) {
+            entJson(['ok' => false, 'message' => 'Invalid reaction.'], 400);
+        }
+
+        $sel = $conn->prepare("SELECT id, host_user_id, guest_user_id, status, last_reaction_id, last_reaction_slot, last_reaction_at FROM game_matches WHERE id = ? LIMIT 1");
+        $sel->bind_param('i', $matchId);
+        $sel->execute();
+        $row = $sel->get_result()->fetch_assoc();
+        $sel->close();
+
+        if (!$row || !in_array($row['status'], ['playing', 'finished'], true)) {
+            entJson(['ok' => false, 'message' => 'Match is not active.'], 409);
+        }
+
+        $mySlot = 0;
+        if ((int)$row['host_user_id'] === $userId) {
+            $mySlot = 1;
+        } elseif ((int)($row['guest_user_id'] ?? 0) === $userId) {
+            $mySlot = 2;
+        }
+        if ($mySlot === 0) {
+            entJson(['ok' => false, 'message' => 'Not a participant.'], 403);
+        }
+
+        // Light anti-spam check if same player just reacted within 1 second
+        $lastTs = !empty($row['last_reaction_at']) ? strtotime((string)$row['last_reaction_at']) : 0;
+        if ((int)$row['last_reaction_slot'] === $mySlot && $lastTs > 0 && (time() - $lastTs) < 1) {
+            entJson(['ok' => false, 'message' => 'Easy there — wait a moment before reacting again!'], 429);
+        }
+
+        $seenCol = ($mySlot === 1) ? 'host_seen_at' : 'guest_seen_at';
+        $upd = $conn->prepare("UPDATE game_matches
+                               SET last_reaction_id = last_reaction_id + 1,
+                                   last_reaction_slot = ?,
+                                   last_reaction_emoji = ?,
+                                   last_reaction_at = NOW(),
+                                   {$seenCol} = NOW()
+                               WHERE id = ?");
+        $upd->bind_param('isi', $mySlot, $emoji, $matchId);
+        $upd->execute();
+        $upd->close();
+
+        $re = $conn->prepare("SELECT last_reaction_id, last_reaction_slot, last_reaction_emoji FROM game_matches WHERE id = ? LIMIT 1");
+        $re->bind_param('i', $matchId);
+        $re->execute();
+        $rRow = $re->get_result()->fetch_assoc();
+        $re->close();
+
+        entJson([
+            'ok'       => true,
+            'reaction' => [
+                'id'          => (int)($rRow['last_reaction_id'] ?? 0),
+                'slot'        => (int)($rRow['last_reaction_slot'] ?? $mySlot),
+                'emoji'       => (string)($rRow['last_reaction_emoji'] ?? $emoji),
+                'age_seconds' => 0,
+            ],
+        ]);
         break;
     }
 

@@ -66,6 +66,10 @@ if (!function_exists('ensure_entertainment_schema')) {
                 `winner` TINYINT(1) DEFAULT NULL,
                 `rematch_host` TINYINT(1) NOT NULL DEFAULT 0,
                 `rematch_guest` TINYINT(1) NOT NULL DEFAULT 0,
+                `last_reaction_id` INT(11) NOT NULL DEFAULT 0,
+                `last_reaction_slot` TINYINT(1) DEFAULT NULL,
+                `last_reaction_emoji` VARCHAR(16) DEFAULT NULL,
+                `last_reaction_at` TIMESTAMP NULL DEFAULT NULL,
                 `host_seen_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
                 `guest_seen_at` TIMESTAMP NULL DEFAULT NULL,
                 `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -75,6 +79,22 @@ if (!function_exists('ensure_entertainment_schema')) {
                 KEY `idx_host` (`host_user_id`),
                 KEY `idx_guest` (`guest_user_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+            // Patch existing `game_matches` installations with live reaction columns
+            $mCols = [];
+            $mColRes = @$conn->query("SHOW COLUMNS FROM `game_matches`");
+            if ($mColRes) {
+                while ($mc = $mColRes->fetch_assoc()) {
+                    $mCols[$mc['Field']] = true;
+                }
+            }
+            if (!isset($mCols['last_reaction_id'])) {
+                @$conn->query("ALTER TABLE `game_matches`
+                    ADD COLUMN `last_reaction_id` INT(11) NOT NULL DEFAULT 0 AFTER `rematch_guest`,
+                    ADD COLUMN `last_reaction_slot` TINYINT(1) DEFAULT NULL AFTER `last_reaction_id`,
+                    ADD COLUMN `last_reaction_emoji` VARCHAR(16) DEFAULT NULL AFTER `last_reaction_slot`,
+                    ADD COLUMN `last_reaction_at` TIMESTAMP NULL DEFAULT NULL AFTER `last_reaction_emoji`");
+            }
         } catch (Throwable $e) {
             error_log('entertainment_schema game_matches: ' . $e->getMessage());
         }
