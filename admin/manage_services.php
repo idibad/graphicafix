@@ -1,7 +1,7 @@
 <?php
 include 'dashboard_header.php';
 
-if (!gfx_can_manage_services($role) && $role !== 'sales') {
+if (!gfx_has_module_access($role, 'services')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

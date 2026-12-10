@@ -7,7 +7,7 @@ if (!isset($_SESSION['user_id'])) {
     header('Location: login.php'); exit;
 }
 
-$is_admin = in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm']);
+$is_admin = gfx_has_module_access($role, 'tasks_manage');
 if (!$is_admin) {
     header('Location: tasks.php'); exit;
 }

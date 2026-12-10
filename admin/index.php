@@ -208,12 +208,14 @@ if (in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sal
         $exec_clients_res = $conn->query("SELECT COUNT(*) as cnt FROM clients");
         $total_clients = $exec_clients_res ? intval($exec_clients_res->fetch_assoc()['cnt']) : 0;
 
-        // C. Invoices & Revenue Snapshot
+        // C. Invoices & Revenue Snapshot (Converted to PKR)
+        $execFxData  = function_exists('gfx_get_pkr_rates') ? gfx_get_pkr_rates($conn) : ['rates' => ['PKR' => 1.0]];
+        $execFxMult  = function_exists('gfx_pkr_sql_multiplier') ? gfx_pkr_sql_multiplier('currency', $execFxData['rates']) : '1.0000';
         $exec_inv_res = $conn->query("
             SELECT 
                 COUNT(*) as total_invoices,
-                SUM(IF(status = 'paid', amount_paid, 0)) as total_paid,
-                SUM(IF(status IN ('sent', 'overdue'), amount_due, 0)) as total_pending_due,
+                SUM(IF(status = 'paid', amount_paid * {$execFxMult}, 0)) as total_paid,
+                SUM(IF(status IN ('sent', 'overdue'), amount_due * {$execFxMult}, 0)) as total_pending_due,
                 COUNT(IF(status = 'paid', 1, NULL)) as paid_count,
                 COUNT(IF(status = 'overdue', 1, NULL)) as overdue_count,
                 COUNT(IF(status = 'sent', 1, NULL)) as sent_count
@@ -221,13 +223,13 @@ if (in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sal
         ");
         $exec_inv = $exec_inv_res ? $exec_inv_res->fetch_assoc() : ['total_invoices' => 0, 'total_paid' => 0, 'total_pending_due' => 0, 'paid_count' => 0, 'overdue_count' => 0, 'sent_count' => 0];
 
-        // D. Quotations & Pipeline
+        // D. Quotations & Pipeline (Converted to PKR)
         $exec_quot_res = $conn->query("
             SELECT 
                 COUNT(*) as total,
                 COUNT(IF(status = 'accepted', 1, NULL)) as accepted_count,
                 COUNT(IF(status = 'sent', 1, NULL)) as pending_count,
-                SUM(IF(status = 'accepted', total_amount, 0)) as accepted_val
+                SUM(IF(status = 'accepted', total_amount * {$execFxMult}, 0)) as accepted_val
             FROM quotations
         ");
         $exec_quot = $exec_quot_res ? $exec_quot_res->fetch_assoc() : ['total' => 0, 'accepted_count' => 0, 'pending_count' => 0, 'accepted_val' => 0];
@@ -1891,7 +1893,63 @@ a.stat-card:active {
     </div>
     <?php endif; ?>
 
-    <div class="main-card" style="margin-bottom:30px;">
+    <?php
+        $active_tasks_initial = 8;
+        $active_tasks_step    = 10;
+    ?>
+    <style>
+        .active-task-row.is-collapsed { display: none !important; }
+        .active-tasks-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 13px 20px;
+            border-top: 1px solid #f1f5f9;
+            background: #fafcff;
+        }
+        .active-tasks-meta {
+            font-size: 12.5px;
+            color: #64748b;
+            font-weight: 600;
+        }
+        .active-tasks-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .active-tasks-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 15px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            border: 1px solid rgba(2, 68, 66, 0.18);
+            background: #ffffff;
+            color: #024442;
+            transition: all 0.18s ease;
+        }
+        .active-tasks-btn:hover {
+            background: #024442;
+            border-color: #024442;
+            color: #ffffff;
+        }
+        .active-tasks-btn--primary {
+            background: #024442;
+            border-color: #024442;
+            color: #ffffff;
+        }
+        .active-tasks-btn--primary:hover {
+            background: #035a57;
+            border-color: #035a57;
+        }
+    </style>
+
+    <div class="main-card" style="margin-bottom:30px;" id="allActiveTasksCard">
         <div class="main-header">
             <h3><i class="fas fa-check-circle"></i> All Active Tasks</h3>
             <span class="badge-count"><?= $task_count ?> Active</span>
@@ -1904,12 +1962,13 @@ a.stat-card:active {
                 <span>Due Date</span>
                 <span>Done</span>
             </div>
-            <?php foreach($dashboard_tasks as $task):
+            <?php foreach($dashboard_tasks as $t_idx => $task):
                 $t_members = $dashboard_assignees_map[intval($task['id'])] ?? [];
                 $t_is_group = count($t_members) > 1;
                 $t_names_title = implode(', ', array_map(function($m) { return $m['name']; }, $t_members));
+                $is_collapsed = ($t_idx >= $active_tasks_initial);
             ?>
-            <div class="table-row" style="grid-template-columns:2.5fr 1fr 1fr 1.2fr 0.5fr;" id="admin-task-<?= $task['id'] ?>">
+            <div class="table-row active-task-row <?= $is_collapsed ? 'is-collapsed' : '' ?>" style="grid-template-columns:2.5fr 1fr 1fr 1.2fr 0.5fr;" id="admin-task-<?= $task['id'] ?>">
                 <div>
                     <a href="task_details.php?id=<?= $task['id'] ?>" class="task-title" style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:inherit;text-decoration:none;margin-bottom:3px;">
                         <?= htmlspecialchars($task['title']) ?>
@@ -1952,6 +2011,65 @@ a.stat-card:active {
             </div>
             <?php endforeach; ?>
         </div>
+        <?php if ($task_count > $active_tasks_initial): ?>
+        <div class="active-tasks-footer" id="activeTasksFooter" data-initial="<?= $active_tasks_initial ?>" data-step="<?= $active_tasks_step ?>">
+            <span class="active-tasks-meta" id="activeTasksMeta">
+                Showing <?= min($active_tasks_initial, $task_count) ?> of <?= $task_count ?> active tasks
+            </span>
+            <div class="active-tasks-actions">
+                <button type="button" class="active-tasks-btn active-tasks-btn--primary" id="activeTasksLoadMore">
+                    <i class="fas fa-chevron-down"></i>
+                    <span id="activeTasksLoadMoreLabel">Load More (+<?= min($active_tasks_step, $task_count - $active_tasks_initial) ?>)</span>
+                </button>
+                <button type="button" class="active-tasks-btn" id="activeTasksToggleAll">Show All</button>
+            </div>
+        </div>
+        <script>
+        (function() {
+            const card    = document.getElementById('allActiveTasksCard');
+            const footer  = document.getElementById('activeTasksFooter');
+            const btnMore = document.getElementById('activeTasksLoadMore');
+            const btnLbl  = document.getElementById('activeTasksLoadMoreLabel');
+            const btnAll  = document.getElementById('activeTasksToggleAll');
+            const meta    = document.getElementById('activeTasksMeta');
+            if (!card || !footer || !btnMore || !btnAll) return;
+
+            const rows    = Array.from(card.querySelectorAll('.active-task-row'));
+            const initial = parseInt(footer.dataset.initial || '8', 10);
+            const step    = parseInt(footer.dataset.step || '10', 10);
+            let visible   = Math.min(initial, rows.length);
+
+            function syncUI() {
+                rows.forEach((r, idx) => r.classList.toggle('is-collapsed', idx >= visible));
+                const remaining = Math.max(0, rows.length - visible);
+                if (meta) meta.textContent = `Showing ${visible} of ${rows.length} active tasks`;
+                if (remaining > 0) {
+                    btnMore.style.display = 'inline-flex';
+                    if (btnLbl) btnLbl.textContent = `Load More (+${Math.min(step, remaining)})`;
+                    btnAll.textContent = 'Show All';
+                } else {
+                    btnMore.style.display = 'none';
+                    btnAll.textContent = 'Show Less';
+                }
+            }
+
+            btnMore.addEventListener('click', function() {
+                visible = Math.min(rows.length, visible + step);
+                syncUI();
+            });
+
+            btnAll.addEventListener('click', function() {
+                if (visible < rows.length) {
+                    visible = rows.length;
+                } else {
+                    visible = Math.min(initial, rows.length);
+                    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                syncUI();
+            });
+        })();
+        </script>
+        <?php endif; ?>
     </div>
 
     <?php if ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin'): ?>
@@ -2322,12 +2440,14 @@ a.stat-card:active {
             WHERE client_id = {$client_id} AND visibility IN ('client', 'public')
         ")->fetch_assoc();
         
+        $clientFxData = function_exists('gfx_get_pkr_rates') ? gfx_get_pkr_rates($conn) : ['rates' => ['PKR' => 1.0]];
+        $clientFxMult = function_exists('gfx_pkr_sql_multiplier') ? gfx_pkr_sql_multiplier('currency', $clientFxData['rates']) : '1.0000';
         $inv_stats = $conn->query("
             SELECT 
                 COUNT(*) as total,
                 SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid,
                 SUM(CASE WHEN status = 'sent' OR status = 'overdue' THEN 1 ELSE 0 END) as pending,
-                SUM(amount_due) as total_due
+                SUM(IF(status IN ('sent', 'overdue'), amount_due * {$clientFxMult}, 0)) as total_due
             FROM invoices 
             WHERE client_id = {$client_id} AND status != 'draft'
         ")->fetch_assoc();

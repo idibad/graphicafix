@@ -1,8 +1,8 @@
 <?php
 include 'dashboard_header.php';
 
-// Admin only
-if ($role !== 'super_admin' && $role !== 'superadmin' && $role !== 'admin') {
+// Module-based access check
+if (!gfx_has_module_access($role, 'teacher_docs')) {
     echo "<script>alert('Access denied');window.location='index.php';</script>";
     exit;
 }

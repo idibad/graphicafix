@@ -18,7 +18,7 @@ $u_st->bind_param("i", $user_id);
 $u_st->execute();
 $user_data = $u_st->get_result()->fetch_assoc();
 $u_st->close();
-if (!$user_data || strtolower(trim($user_data['status'] ?? '')) === 'deactivated' || !gfx_is_internal_staff($user_data['role'] ?? '')) {
+if (!$user_data || strtolower(trim($user_data['status'] ?? '')) === 'deactivated' || !gfx_is_internal_staff($user_data['role'] ?? '') || (function_exists('gfx_has_module_access') && !gfx_has_module_access($user_data['role'] ?? '', 'dpr'))) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Forbidden.']);
     exit;

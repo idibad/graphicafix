@@ -2,8 +2,7 @@
 include 'dashboard_header.php';
 require_once __DIR__ . '/../core/blog_helper.php';
 
-$allowed_roles = ['super_admin', 'superadmin', 'admin', 'manager'];
-if (!in_array($role, $allowed_roles, true)) {
+if (!gfx_has_module_access($role, 'blogs')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

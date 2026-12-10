@@ -101,6 +101,8 @@ require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/activity_logger.php';
 require_once __DIR__ . '/anti_spam.php';
 require_once __DIR__ . '/security_helper.php';
+require_once __DIR__ . '/module_permissions.php';
+require_once __DIR__ . '/currency_helper.php';
 
 // Auto-login via remember_token if not currently logged in
 if (empty($_SESSION['user_id']) && $conn) {

@@ -36,6 +36,12 @@ $_SESSION['user_id'] = $user_id;
 $_SESSION['role']    = $role;
 $_SESSION['name']    = $name;
 
+// Initialize per-user module permission overrides (Role Defaults + Grants/Revokes)
+$user_module_overrides_raw = $data['module_overrides'] ?? null;
+if (function_exists('gfx_set_current_user_permissions')) {
+    gfx_set_current_user_permissions((int)$user_id, $role, $user_module_overrides_raw);
+}
+
 $is_super_admin   = ($role === 'super_admin' || $role === 'superadmin');
 $is_admin_officer = ($role === 'admin');
 $is_admin         = ($is_super_admin || $is_admin_officer);
@@ -114,7 +120,10 @@ if (!function_exists('isMenuItemActive')) {
             }
             return true;
         } else {
-            if (isset($_GET['action']) && $_GET['action'] === 'add' && in_array($link_file, ['manage_users.php', 'manage_clients.php', 'manage_leads.php'])) {
+            if (isset($_GET['action']) && $_GET['action'] === 'add' && in_array($link_file, ['manage_users.php', 'manage_clients.php'])) {
+                return false;
+            }
+            if (isset($_GET['log']) && $_GET['log'] === '1' && $link_file === 'sales_response_unit.php') {
                 return false;
             }
             if (isset($_GET['add_user']) && $_GET['add_user'] === '1' && $link_file === 'manage_users.php') {
@@ -181,12 +190,9 @@ $menus = [
             'link'  => '#',
             'icon'  => 'fas fa-user-tie',
             'submenus' => [
-                ['title' => 'Sales Response Unit',    'link' => 'sales_response_unit.php','icon' => 'fas fa-satellite-dish'],
-                ['title' => 'Client Field Visits',    'link' => 'sales_visits.php',      'icon' => 'fas fa-street-view'],
+                ['title' => 'Field Visits & Response','link' => 'sales_response_unit.php','icon' => 'fas fa-satellite-dish'],
                 ['title' => 'Clients Database',       'link' => 'manage_clients.php',    'icon' => 'fas fa-building'],
                 ['title' => 'Add Client',             'link' => 'manage_clients.php?action=add', 'icon' => 'fas fa-plus-square'],
-                ['title' => 'Pipeline & Leads (CRM)', 'link' => 'manage_leads.php',      'icon' => 'fas fa-filter'],
-                ['title' => 'Add Lead',               'link' => 'manage_leads.php?action=add', 'icon' => 'fas fa-user-tag'],
                 ['title' => 'Client Inquiries',       'link' => 'messages.php',          'icon' => 'fas fa-address-book'],
                 ['title' => 'Client Reviews',         'link' => 'reviews.php',           'icon' => 'fas fa-star'],
                 ['title' => 'Client Questionnaires',  'link' => 'client_questionnaires.php','icon' => 'fas fa-clipboard-check'],
@@ -287,10 +293,7 @@ $menus = [
             'link'  => '#',
             'icon'  => 'fas fa-user-tie',
             'submenus' => [
-                ['title' => 'Sales Response Unit',  'link' => 'sales_response_unit.php', 'icon' => 'fas fa-satellite-dish'],
-                ['title' => 'Client Field Visits',  'link' => 'sales_visits.php',        'icon' => 'fas fa-street-view'],
-                ['title' => 'CRM & Leads',          'link' => 'manage_leads.php',        'icon' => 'fas fa-filter'],
-                ['title' => 'Add Lead',             'link' => 'manage_leads.php?action=add', 'icon' => 'fas fa-user-tag'],
+                ['title' => 'Field Visits & Response','link' => 'sales_response_unit.php', 'icon' => 'fas fa-satellite-dish'],
                 ['title' => 'Customer Reviews',     'link' => 'reviews.php',             'icon' => 'fas fa-star'],
                 ['title' => 'Package Onboardings',  'link' => 'package_onboardings.php', 'icon' => 'fas fa-gift'],
             ]
@@ -598,10 +601,8 @@ $menus = [
             'link'  => '#',
             'icon'  => 'fas fa-user-tie',
             'submenus' => [
-                ['title' => 'Pipeline & Leads (CRM)','link' => 'manage_leads.php',       'icon' => 'fas fa-filter'],
-                ['title' => 'Add Lead',             'link' => 'manage_leads.php?action=add', 'icon' => 'fas fa-user-tag'],
-                ['title' => 'Log Client Visit',     'link' => 'sales_visits.php?log=1',  'icon' => 'fas fa-plus-circle'],
-                ['title' => 'My Field Visits',      'link' => 'sales_visits.php',        'icon' => 'fas fa-list-alt'],
+                ['title' => 'Field Visits & Response','link' => 'sales_response_unit.php',       'icon' => 'fas fa-satellite-dish'],
+                ['title' => 'Log Client Visit',     'link' => 'sales_response_unit.php?log=1',   'icon' => 'fas fa-plus-circle'],
                 ['title' => 'Package Onboardings',  'link' => 'package_onboardings.php', 'icon' => 'fas fa-gift'],
                 ['title' => 'Client Reviews',       'link' => 'reviews.php',             'icon' => 'fas fa-star'],
             ]
@@ -1055,12 +1056,19 @@ $notifications_html = ob_get_clean();
         <?php endif; ?>
 
         <?php if ($role !== 'client' && $role !== 'client_sub' && $role !== 'student'):
-            require_once __DIR__ . '/../core/mail/MailSyncService.php';
-            require_once __DIR__ . '/../core/chat/ChatService.php';
-            $header_mail_unread = ($conn instanceof mysqli) ? MailSyncService::getTotalUnreadForUser($conn, (int)$user_id, (bool)$is_super_admin) : 0;
-            $header_chat_unread = ($conn instanceof mysqli) ? ChatService::getTotalUnreadCount($conn, (int)$user_id, (string)$role) : 0;
-            $is_on_team_chat    = ($current_admin_script === 'team_chat.php');
+            $can_header_chat = !function_exists('gfx_has_module_access') || gfx_has_module_access($role, 'team_chat');
+            $can_header_mail = !function_exists('gfx_has_module_access') || gfx_has_module_access($role, 'mailbox');
+            if ($can_header_mail) {
+                require_once __DIR__ . '/../core/mail/MailSyncService.php';
+                $header_mail_unread = ($conn instanceof mysqli) ? MailSyncService::getTotalUnreadForUser($conn, (int)$user_id, (bool)$is_super_admin) : 0;
+            }
+            if ($can_header_chat) {
+                require_once __DIR__ . '/../core/chat/ChatService.php';
+                $header_chat_unread = ($conn instanceof mysqli) ? ChatService::getTotalUnreadCount($conn, (int)$user_id, (string)$role) : 0;
+            }
+            $is_on_team_chat = ($current_admin_script === 'team_chat.php');
         ?>
+        <?php if ($can_header_chat): ?>
         <a href="team_chat.php" <?= $is_on_team_chat ? '' : 'id="headerChatBtn"' ?> class="notif-bell" title="Team Chat" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
             <i class="fas fa-comments"></i>
             <span id="headerChatUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_chat_unread > 0 ? 'inline-flex' : 'none' ?>;">
@@ -1070,12 +1078,15 @@ $notifications_html = ob_get_clean();
         <?php if (!$is_on_team_chat): ?>
         <script defer src="<?= BASE_URL ?>assets/js/chat_global_badge.js?v=<?= time() ?>"></script>
         <?php endif; ?>
+        <?php endif; ?>
+        <?php if ($can_header_mail): ?>
         <a href="mailbox.php" class="notif-bell" title="Mailbox" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
             <i class="fas fa-envelope"></i>
             <span id="headerMailUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_mail_unread > 0 ? 'inline-flex' : 'none' ?>;">
                 <?= $header_mail_unread > 99 ? '99+' : $header_mail_unread ?>
             </span>
         </a>
+        <?php endif; ?>
         <?php endif; ?>
 
         <?= $notifications_html ?>
@@ -1134,7 +1145,7 @@ $notifications_html = ob_get_clean();
                 <?php if (function_exists('gfx_is_internal_staff') && gfx_is_internal_staff($role)): ?>
                 <a class="header-dropdown-item" href="login_history.php"><i class="fas fa-clock"></i> Login History</a>
                 <?php endif; ?>
-                <?php if (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager) || !empty($is_pm)): ?>
+                <?php if (function_exists('gfx_has_module_access') ? gfx_has_module_access($role, 'activity_logs') : (!empty($is_admin) || !empty($is_super_admin) || !empty($is_manager) || !empty($is_pm))): ?>
                 <a class="header-dropdown-item" href="activity_logs.php"><i class="fas fa-clipboard-list"></i> Activity Logs</a>
                 <?php endif; ?>
                 <a class="header-dropdown-item" href="javascript:void(0)" data-pwa-install data-pwa-display="flex" onclick="triggerGfxPwaInstall()" style="display:none; color:#365314; font-weight:700;">
@@ -1158,7 +1169,11 @@ $notifications_html = ob_get_clean();
                 </span>
             </a>
             <div class="nav_list">
-                <?php foreach ($menus[$role] ?? [] as $menu):
+                <?php
+                $active_sidebar_menus = function_exists('gfx_build_sidebar_menus')
+                    ? gfx_build_sidebar_menus($role, $menus[$role] ?? [], $user_module_overrides_raw ?? null)
+                    : ($menus[$role] ?? []);
+                foreach ($active_sidebar_menus as $menu):
                     if (!empty($menu['submenus'])) {
                         $is_group_active = false;
                         if (isMenuItemActive($menu['link'])) {
@@ -1425,7 +1440,7 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px; padding-top:6px; border-top:1px solid #f1f5f9;">
                 <span style="font-size:11px; color:#94a3b8;">Field visit logged</span>
                 <a href="sales_response_unit.php" style="background:var(--primary, #024442); color:#fff; font-size:11.5px; font-weight:600; padding:4px 12px; border-radius:6px; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
-                    <span>Open Response Radar</span> <i class="fas fa-arrow-right" style="font-size:10px;"></i>
+                    <span>Open Visits &amp; Response</span> <i class="fas fa-arrow-right" style="font-size:10px;"></i>
                 </a>
             </div>
         `;
@@ -1480,16 +1495,14 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
                         });
                     }
 
-                    // Always chime
-                    playGlobalChime();
-
-                    // Notify desktop & render toast (if not on sales_response_unit page)
-                    items.forEach(v => {
-                        triggerGlobalDesktopAlert(v);
-                        if (!isCurrentResponseUnit) {
+                    // Chime, desktop alert & toast only when NOT already on sales_response_unit page (which has its own mute/pause controls)
+                    if (!isCurrentResponseUnit) {
+                        playGlobalChime();
+                        items.forEach(v => {
+                            triggerGlobalDesktopAlert(v);
                             renderGlobalToast(v);
-                        }
-                    });
+                        });
+                    }
 
                     // Update top header bell badge
                     const bellBadge = document.getElementById('notifBadge');

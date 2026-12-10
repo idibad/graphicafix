@@ -279,9 +279,18 @@ try {
             $last_id = max(0, intval($_GET['last_id'] ?? ($_GET['since_id'] ?? 0)));
 
             $new_items = [];
-            $stmt = $conn->prepare("SELECT * FROM sales_visits WHERE id > ? ORDER BY id DESC LIMIT 50");
+            if ($is_admin) {
+                $stmt = $conn->prepare("SELECT * FROM sales_visits WHERE id > ? ORDER BY id DESC LIMIT 50");
+                if ($stmt) {
+                    $stmt->bind_param("i", $last_id);
+                }
+            } else {
+                $stmt = $conn->prepare("SELECT * FROM sales_visits WHERE id > ? AND sales_rep_id = ? ORDER BY id DESC LIMIT 50");
+                if ($stmt) {
+                    $stmt->bind_param("ii", $last_id, $current_user_id);
+                }
+            }
             if ($stmt) {
-                $stmt->bind_param("i", $last_id);
                 $stmt->execute();
                 $res = $stmt->get_result();
                 while ($row = $res->fetch_assoc()) {
@@ -295,7 +304,7 @@ try {
                 $stmt->close();
             }
 
-            $stats = getSalesVisitsStats($conn);
+            $stats = getSalesVisitsStats($conn, $is_admin ? 0 : $current_user_id);
 
             $has_urgent = false;
             foreach ($new_items as $item) {
@@ -422,7 +431,7 @@ try {
             }
             $stmt->close();
 
-            $stats = getSalesVisitsStats($conn);
+            $stats = getSalesVisitsStats($conn, $is_admin ? 0 : $current_user_id);
 
             echo json_encode([
                 'success'   => true,
@@ -470,11 +479,16 @@ try {
                 $outcome = 'followup_needed';
             }
 
-            // Check visit existence
+            // Check visit existence & ownership
             $v_res = $conn->query("SELECT * FROM sales_visits WHERE id = {$visit_id}");
             $v = $v_res ? $v_res->fetch_assoc() : null;
             if (!$v) {
                 echo json_encode(['success' => false, 'message' => 'Visit record not found']);
+                exit;
+            }
+            if (!$is_admin && intval($v['sales_rep_id']) !== $current_user_id) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Permission denied']);
                 exit;
             }
 
@@ -558,20 +572,13 @@ try {
             $stmt_up->execute();
             $stmt_up->close();
 
-            // Auto-convert to CRM Lead if converted
-            $lead_id = null;
-            if ($new_status === 'converted' && empty($v['converted_lead_id'])) {
-                $lead_id = convertVisitToLeadInternal($conn, $v, $current_user_id, $current_user_name);
-            }
-
             echo json_encode([
                 'success'            => true,
                 'message'            => 'Follow-up interaction recorded successfully!',
                 'followup_id'        => $followup_id,
                 'visit_id'           => $visit_id,
                 'status'             => $new_status,
-                'next_followup_date' => $next_followup_date,
-                'lead_id'            => $lead_id
+                'next_followup_date' => $next_followup_date
             ]);
             exit;
 
@@ -589,6 +596,11 @@ try {
             $visit = $v_res ? $v_res->fetch_assoc() : null;
             if (!$visit) {
                 echo json_encode(['success' => false, 'message' => 'Visit record not found']);
+                exit;
+            }
+            if (!$is_admin && intval($visit['sales_rep_id']) !== $current_user_id) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Permission denied']);
                 exit;
             }
 
@@ -853,9 +865,14 @@ try {
                 exit;
             }
 
-            $check = $conn->query("SELECT is_urgent, company_name FROM sales_visits WHERE id = {$visit_id}")->fetch_assoc();
+            $check = $conn->query("SELECT is_urgent, company_name, sales_rep_id FROM sales_visits WHERE id = {$visit_id}")->fetch_assoc();
             if (!$check) {
                 echo json_encode(['success' => false, 'message' => 'Visit not found']);
+                exit;
+            }
+            if (!$is_admin && intval($check['sales_rep_id']) !== $current_user_id) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Permission denied']);
                 exit;
             }
 
@@ -883,6 +900,15 @@ try {
                 exit;
             }
 
+            if (!$is_admin) {
+                $own = $conn->query("SELECT sales_rep_id FROM sales_visits WHERE id = {$visit_id}")->fetch_assoc();
+                if (!$own || intval($own['sales_rep_id']) !== $current_user_id) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'message' => 'Permission denied']);
+                    exit;
+                }
+            }
+
             $stmt = $conn->prepare("UPDATE sales_visits SET 
                 status = ?, 
                 admin_notes = IF(? != '', ?, admin_notes),
@@ -900,53 +926,11 @@ try {
             $exec = $stmt->execute();
             $stmt->close();
 
-            // If marked converted and not yet converted to CRM lead, convert now
-            $lead_id = null;
-            if ($status === 'converted') {
-                $v_res = $conn->query("SELECT * FROM sales_visits WHERE id = {$visit_id}");
-                $v = $v_res ? $v_res->fetch_assoc() : null;
-                if ($v && empty($v['converted_lead_id'])) {
-                    $lead_id = convertVisitToLeadInternal($conn, $v, $current_user_id, $current_user_name);
-                }
-            }
-
             echo json_encode([
                 'success' => (bool)$exec,
                 'status'  => $status,
-                'lead_id' => $lead_id,
                 'message' => 'Status updated successfully'
             ]);
-            exit;
-
-        // ──────────────────────────────────────────────────────────────────────────
-        // 9. CONVERT TO CRM LEAD
-        // ──────────────────────────────────────────────────────────────────────────
-        case 'convert_to_lead':
-            if (!$is_admin && !$is_sales) {
-                echo json_encode(['success' => false, 'message' => 'Permission denied']);
-                exit;
-            }
-
-            $visit_id = intval($_POST['visit_id'] ?? 0);
-            $v_res = $conn->query("SELECT * FROM sales_visits WHERE id = {$visit_id}");
-            $v = $v_res ? $v_res->fetch_assoc() : null;
-
-            if (!$v) {
-                echo json_encode(['success' => false, 'message' => 'Visit record not found']);
-                exit;
-            }
-
-            $lead_id = convertVisitToLeadInternal($conn, $v, $current_user_id, $current_user_name);
-
-            if ($lead_id) {
-                echo json_encode([
-                    'success' => true,
-                    'lead_id' => $lead_id,
-                    'message' => "Successfully converted to CRM Lead #{$lead_id}!"
-                ]);
-            } else {
-                echo json_encode(['success' => false, 'message' => 'Failed to convert to CRM Lead.']);
-            }
             exit;
 
         // ──────────────────────────────────────────────────────────────────────────
@@ -1073,11 +1057,28 @@ try {
         case 'export_sheet':
             $export_type = trim($_GET['export_type'] ?? 'visits');
             $rep_id      = intval($_GET['rep_id'] ?? 0);
+            $preset      = trim($_GET['preset'] ?? '');
             $start_date  = trim($_GET['start_date'] ?? '');
             $end_date    = trim($_GET['end_date'] ?? '');
             $status      = trim($_GET['status'] ?? 'all');
             $interest    = trim($_GET['interest'] ?? 'all');
             $urgent_only = intval($_GET['urgent_only'] ?? 0);
+
+            if (empty($start_date) && empty($end_date) && !empty($preset)) {
+                if ($preset === 'today') {
+                    $start_date = date('Y-m-d');
+                    $end_date   = date('Y-m-d');
+                } elseif ($preset === 'week') {
+                    $start_date = date('Y-m-d', strtotime('-7 days'));
+                    $end_date   = date('Y-m-d');
+                } elseif ($preset === 'month') {
+                    $start_date = date('Y-m-01');
+                    $end_date   = date('Y-m-d');
+                } elseif ($preset === 'last_month') {
+                    $start_date = date('Y-m-01', strtotime('first day of last month'));
+                    $end_date   = date('Y-m-t', strtotime('last day of last month'));
+                }
+            }
 
             while (ob_get_level() > 0) ob_end_clean();
 
@@ -1184,7 +1185,7 @@ try {
                     'WhatsApp Number',
                     'Priority Level',
                     'Urgency',
-                    'Pipeline Status',
+                    'Visit Stage',
                     'Follow-ups Completed',
                     'Last Follow-up Date',
                     'Last Follow-up By',
@@ -1268,7 +1269,7 @@ try {
                         $status_label = match ($r['status']) {
                             'contacted'     => 'Contacted',
                             'in_discussion' => 'In Discussion',
-                            'converted'     => 'Converted to CRM Lead',
+                            'converted'     => 'Converted / Won',
                             'closed'        => 'Closed / Resolved',
                             default         => 'Pending Contact',
                         };
@@ -1363,7 +1364,8 @@ function getFollowupStatus($next_date, $status) {
     }
 }
 
-function getSalesVisitsStats($conn) {
+function getSalesVisitsStats($conn, int $rep_filter_id = 0) {
+    $where_rep = ($rep_filter_id > 0) ? ("WHERE sales_rep_id = " . intval($rep_filter_id)) : "";
     $row = $conn->query("
         SELECT 
             COUNT(*) AS total,
@@ -1380,6 +1382,7 @@ function getSalesVisitsStats($conn) {
             SUM(followup_count) AS total_followups,
             MAX(id) AS latest_id
         FROM sales_visits
+        {$where_rep}
     ")->fetch_assoc();
 
     return [
@@ -1397,50 +1400,4 @@ function getSalesVisitsStats($conn) {
         'followups'     => intval($row['total_followups'] ?? 0),
         'latest_id'     => intval($row['latest_id'] ?? 0),
     ];
-}
-
-function convertVisitToLeadInternal($conn, $v, $current_user_id, $current_user_name) {
-    try {
-        $cat_arr = json_decode($v['categories'] ?? '[]', true) ?: [];
-        $subcat_arr = json_decode($v['subcategories'] ?? '[]', true) ?: [];
-        $all_interests = array_merge($cat_arr, $subcat_arr);
-        $service_interest = implode(', ', array_unique($all_interests));
-
-        $lead_priority = match ($v['interest_level']) {
-            'hot'   => 'high',
-            'cold'  => 'low',
-            default => 'medium',
-        };
-
-        $notes = "Converted from Sales Visit (ID #{$v['id']}).\nLogged by: {$v['sales_rep_name']}.\nAvailability: {$v['contact_availability']}.\nQuick Remark: {$v['quick_remark']}.\nRemarks: {$v['remarks']}\nHistory:\n{$v['admin_notes']}";
-
-        $stmt = $conn->prepare("INSERT INTO leads 
-            (name, company, phone, source, service_interest, pipeline_stage, priority, notes, assigned_to, created_at)
-            VALUES (?, ?, ?, 'walk_in', ?, 'contacted', ?, ?, ?, NOW())");
-        if (!$stmt) {
-            error_log("Failed to prepare leads insertion: " . $conn->error);
-            return null;
-        }
-
-        $stmt->bind_param("ssssssi", 
-            $v['client_name'], 
-            $v['company_name'], 
-            $v['phone'], 
-            $service_interest, 
-            $lead_priority, 
-            $notes, 
-            $v['sales_rep_id']
-        );
-        $exec = $stmt->execute();
-        $lead_id = $conn->insert_id;
-        $stmt->close();
-
-        if ($exec && $lead_id) {
-            $conn->query("UPDATE sales_visits SET status = 'converted', converted_lead_id = {$lead_id} WHERE id = {$v['id']}");
-            return $lead_id;
-        }
-    } catch (\Throwable $e) {
-        error_log("convertVisitToLeadInternal error: " . $e->getMessage());
-    }
-    return null;
 }

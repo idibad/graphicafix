@@ -1,496 +1,1537 @@
 <?php
-error_reporting(0);
-ini_set('display_errors', '0');
-
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'sales'])) {
+if (!gfx_has_module_access($role, 'newsletter')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }
 
-$admin_id   = $_SESSION['user_id'] ?? 0;
-$admin_name = $_SESSION['name'] ?? 'Admin';
+require_once __DIR__ . '/../core/marketing_mailer.php';
+ensure_marketing_schema($conn);
+ensure_mail_schema($conn);
 
-// ══════════════════════════════════════════════════════════════════════════════
-//  DATABASE AUTO-PATCH
-// ══════════════════════════════════════════════════════════════════════════════
-$conn->query("CREATE TABLE IF NOT EXISTS newsletter_subscribers (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    subscribed_at DATETIME DEFAULT CURRENT_TIMESTAMP
-)");
+$canManageSmtp = in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'manager'], true);
 
-$conn->query("CREATE TABLE IF NOT EXISTS newsletter_broadcasts (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    admin_id INT NULL,
-    admin_name VARCHAR(100) NULL,
-    subject VARCHAR(255) NOT NULL,
-    body_content TEXT NOT NULL,
-    recipient_count INT DEFAULT 0,
-    target_audience VARCHAR(50) DEFAULT 'Subscribers',
-    sent_at DATETIME DEFAULT CURRENT_TIMESTAMP
-)");
-
-$check_col = $conn->query("SHOW COLUMNS FROM newsletter_broadcasts LIKE 'target_audience'");
-if ($check_col && $check_col->num_rows == 0) {
-    $conn->query("ALTER TABLE newsletter_broadcasts ADD COLUMN target_audience VARCHAR(50) DEFAULT 'Subscribers' AFTER recipient_count");
-}
-
-$check_cat = $conn->query("SHOW COLUMNS FROM newsletter_broadcasts LIKE 'category'");
-if ($check_cat && $check_cat->num_rows == 0) {
-    $conn->query("ALTER TABLE newsletter_broadcasts ADD COLUMN category VARCHAR(100) DEFAULT 'General Announcement' AFTER subject");
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-//  EMAIL WRAPPER HELPER
-// ══════════════════════════════════════════════════════════════════════════════
-function buildBroadcastEmail($heading, $body_html, $category = 'Announcement') {
-    $siteUrl = defined('BASE_URL') ? rtrim(BASE_URL, '/') : 'https://graphicafix.com';
-    $logoUrl = $siteUrl . '/assets/images/logo.png';
-    return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
-    <body style='margin:0;padding:0;background:#f4f6f8;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif;'>
-    <div style='max-width:600px;margin:36px auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 6px 20px rgba(0,0,0,0.06);'>
-        <div style='background:#024442;padding:32px 36px;text-align:center;'>
-            <div style='margin-bottom:10px;'><img src='{$logoUrl}' alt='Graphicafix' style='max-height:48px;'></div>
-            <div style='display:inline-block;background:rgba(255,255,255,0.15);color:#fff;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;padding:3px 12px;border-radius:12px;margin-bottom:10px;'>".htmlspecialchars($category)."</div>
-            <h1 style='margin:0;color:#fff;font-size:20px;font-weight:700;'>".htmlspecialchars($heading)."</h1>
-        </div>
-        <div style='padding:36px 36px 28px 36px; font-size:15px; color:#334155; line-height:1.7;'>
-            $body_html
-        </div>
-        <div style='background:#f8fafc;padding:18px 36px;text-align:center;border-top:1px solid #e2e8f0;'>
-            <p style='margin:0;font-size:12px;color:#64748b;font-weight:600;'>Graphicafix Announcements &amp; Newsletter</p>
-            <p style='margin:4px 0 0 0;font-size:11.5px;color:#94a3b8;'><a href='$siteUrl' style='color:#024442;text-decoration:none;'>$siteUrl</a></p>
-        </div>
-    </div></body></html>";
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-//  HANDLE BROADCAST SUBMISSION
-// ══════════════════════════════════════════════════════════════════════════════
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    gfx_require_csrf(false, 'newsletter.php');
-}
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_broadcast'])) {
-    $subject = trim($_POST['subject'] ?? '');
-    $category = trim($_POST['category'] ?? 'General Announcement');
-    $message = trim($_POST['message_body'] ?? '');
-    $target_audience = trim($_POST['target_audience'] ?? 'Subscribers');
-
-    if (empty($subject) || empty($message) || $message === '<p><br></p>') {
-        header("Location: newsletter.php?tab=broadcasts&error=empty");
-        exit;
-    }
-
-    $emails = [];
-    if ($target_audience === 'Subscribers') {
-        $subs = $conn->query("SELECT email FROM newsletter_subscribers WHERE email IS NOT NULL AND email != ''");
-        if ($subs) { while ($r = $subs->fetch_assoc()) $emails[] = $r['email']; }
-    } elseif ($target_audience === 'All Users') {
-        $subs = $conn->query("SELECT email FROM users WHERE email IS NOT NULL AND email != '' AND (status = 'active' OR status IS NULL)");
-        if ($subs) { while ($r = $subs->fetch_assoc()) $emails[] = $r['email']; }
-    } elseif ($target_audience === 'All Clients') {
-        $subs = $conn->query("SELECT email FROM clients WHERE email IS NOT NULL AND email != '' UNION SELECT email FROM users WHERE role IN ('client', 'client_sub') AND email IS NOT NULL AND email != '' AND (status = 'active' OR status IS NULL)");
-        if ($subs) { while ($r = $subs->fetch_assoc()) $emails[] = $r['email']; }
-    } elseif ($target_audience === 'Staff & Team') {
-        $subs = $conn->query("SELECT email FROM users WHERE role IN ('super_admin', 'superadmin', 'admin', 'pm', 'user', 'hrm', 'sales', 'manager') AND email IS NOT NULL AND email != '' AND (status = 'active' OR status IS NULL)");
-        if ($subs) { while ($r = $subs->fetch_assoc()) $emails[] = $r['email']; }
-    } else {
-        $role_prefix = 'Role: ';
-        if (strpos($target_audience, $role_prefix) === 0) {
-            $role = substr($target_audience, strlen($role_prefix));
-            $stmt_u = $conn->prepare("SELECT email FROM users WHERE role = ? AND email IS NOT NULL AND email != '' AND (status = 'active' OR status IS NULL)");
-            $stmt_u->bind_param("s", $role);
-            $stmt_u->execute();
-            $res_u = $stmt_u->get_result();
-            while ($r = $res_u->fetch_assoc()) {
-                $emails[] = $r['email'];
-            }
-        }
-    }
-
-    $emails = array_unique(array_filter($emails));
-    
-    if (count($emails) > 0) {
-        $sent_count = 0;
-        $html_content = buildBroadcastEmail($subject, $message, $category);
-        
-        $headers = "MIME-Version: 1.0\r\n";
-        $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
-        $headers .= "From: Graphicafix Announcements <noreply@graphicafix.com>\r\n";
-        $headers .= "Reply-To: info@graphicafix.com\r\n";
-
-        foreach ($emails as $email_addr) {
-            @mail($email_addr, $subject, $html_content, $headers);
-            $sent_count++;
-        }
-
-        // Store History in DB
-        $stmt = $conn->prepare("INSERT INTO newsletter_broadcasts (admin_id, admin_name, subject, category, body_content, recipient_count, target_audience) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        $stmt->bind_param("issssis", $admin_id, $admin_name, $subject, $category, $message, $sent_count, $target_audience);
-        $stmt->execute();
-
-        header("Location: newsletter.php?tab=broadcasts&success=sent");
-        exit;
-    } else {
-        header("Location: newsletter.php?tab=broadcasts&error=nosubs");
-        exit;
-    }
-}
-
-// ── STATE & STATS ──
 $tab = $_GET['tab'] ?? 'broadcasts';
-if (!in_array($tab, ['broadcasts', 'subscribers'])) $tab = 'broadcasts';
-
-$total_subs = (int)($conn->query("SELECT COUNT(*) AS c FROM newsletter_subscribers")->fetch_assoc()['c'] ?? 0);
-$total_broadcasts = (int)($conn->query("SELECT COUNT(*) AS c FROM newsletter_broadcasts")->fetch_assoc()['c'] ?? 0);
-
-$thirty_days_ago = date('Y-m-d H:i:s', strtotime('-30 days'));
-$new_30_days = (int)($conn->query("SELECT COUNT(*) AS c FROM newsletter_subscribers WHERE subscribed_at >= '$thirty_days_ago'")->fetch_assoc()['c'] ?? 0);
-
-$seven_days_ago = date('Y-m-d H:i:s', strtotime('-7 days'));
-$new_7_days = (int)($conn->query("SELECT COUNT(*) AS c FROM newsletter_subscribers WHERE subscribed_at >= '$seven_days_ago'")->fetch_assoc()['c'] ?? 0);
-
-function aColor($n) {
-    $c=['pink','blue','green','orange','purple'];
-    return $c[ord(strtoupper($n[0]??'A'))%5];
+if (!in_array($tab, ['broadcasts', 'compose', 'subscribers', 'settings'], true)) {
+    $tab = 'broadcasts';
+}
+if ($tab === 'settings' && !$canManageSmtp) {
+    $tab = 'broadcasts';
 }
 
-function timeAgo($d) {
-    $s=time()-strtotime($d);
-    if($s<60)   return $s."s ago";
-    if($s<3600) return round($s/60)."m ago";
-    if($s<86400)return round($s/3600)."h ago";
-    if($s<604800)return round($s/86400)."d ago";
-    return date("M j, Y",strtotime($d));
+// ── Stats & Config ──
+$total_subs_active = (int)($conn->query("SELECT COUNT(*) AS c FROM `newsletter_subscribers` WHERE `status` = 'subscribed' OR `status` IS NULL")->fetch_assoc()['c'] ?? 0);
+$total_suppressed  = (int)($conn->query("SELECT COUNT(*) AS c FROM `newsletter_suppressions`")->fetch_assoc()['c'] ?? 0);
+$total_broadcasts  = (int)($conn->query("SELECT COUNT(*) AS c FROM `newsletter_broadcasts`")->fetch_assoc()['c'] ?? 0);
+$quota             = gfx_marketing_get_quota_usage($conn);
+$smtpSettings      = gfx_marketing_get_settings($conn);
+$smtpResolved      = gfx_marketing_resolve_smtp($conn);
+
+// Active mail accounts for dropdown
+$mailAccounts = [];
+$maRes = @$conn->query("SELECT id, email_address, display_name, smtp_host, is_system_sender FROM `mail_accounts` WHERE `is_active` = 1 ORDER BY is_system_sender DESC, email_address ASC");
+if ($maRes instanceof mysqli_result) {
+    $mailAccounts = $maRes->fetch_all(MYSQLI_ASSOC);
 }
+
+$campaigns = [];
+$cRes = @$conn->query("SELECT * FROM `newsletter_broadcasts` ORDER BY `sent_at` DESC, `id` DESC LIMIT 60");
+if ($cRes instanceof mysqli_result) {
+    $campaigns = $cRes->fetch_all(MYSQLI_ASSOC);
+}
+
+$subscribers = [];
+$sRes = @$conn->query("SELECT * FROM `newsletter_subscribers` ORDER BY `subscribed_at` DESC, `id` DESC LIMIT 500");
+if ($sRes instanceof mysqli_result) {
+    $subscribers = $sRes->fetch_all(MYSQLI_ASSOC);
+}
+
+$suppressions = [];
+$supRes = @$conn->query("SELECT * FROM `newsletter_suppressions` ORDER BY `created_at` DESC, `id` DESC LIMIT 300");
+if ($supRes instanceof mysqli_result) {
+    $suppressions = $supRes->fetch_all(MYSQLI_ASSOC);
+}
+
+$siteUrl = defined('BASE_URL') ? rtrim((string)BASE_URL, '/') : 'https://graphicafix.com';
+$previewLogoUrl = (stripos($siteUrl, 'localhost') !== false ? 'https://graphicafix.com' : $siteUrl) . '/assets/images/logo.png';
 ?>
 
 <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
 <style>
-    /* Clean Quill Overrides to match modal */
-    .ql-toolbar.ql-snow { border: 1.5px solid #e0e0e0 !important; border-bottom: none !important; border-radius: 10px 10px 0 0 !important; background: #f9fbfc; padding: 10px 14px !important; }
-    .ql-container.ql-snow { border: 1.5px solid #e0e0e0 !important; border-radius: 0 0 10px 10px !important; font-family: inherit !important; font-size: 14px !important; background: #fff; }
+.em-page { padding-bottom: 40px; }
+.em-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.em-header h2 {
+    margin: 0 0 4px;
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.em-header p { margin: 0; color: #64748b; font-size: 13.5px; }
+.em-header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.em-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+@media (max-width: 960px) { .em-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .em-stats { grid-template-columns: 1fr; } }
+
+.em-stat-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    padding: 16px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+.em-stat-ico {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+}
+.em-stat-val { font-size: 1.3rem; font-weight: 800; color: #0f172a; line-height: 1.2; }
+.em-stat-lbl { font-size: 12px; color: #64748b; font-weight: 600; margin-top: 2px; }
+.em-stat-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+
+.em-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    border-bottom: 1.5px solid #e2e8f0;
+    margin-bottom: 20px;
+    padding-bottom: 0;
+}
+.em-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #64748b;
+    text-decoration: none;
+    border-bottom: 2.5px solid transparent;
+    margin-bottom: -1.5px;
+    transition: all 0.15s;
+}
+.em-tab:hover { color: #024442; }
+.em-tab.active { color: #024442; border-bottom-color: #024442; }
+
+.em-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    margin-bottom: 20px;
+}
+.em-card-head {
+    padding: 15px 20px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: #fafcff;
+}
+.em-card-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.em-card-body { padding: 20px; }
+
+.em-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.14s;
+    line-height: 1.2;
+}
+.em-btn-primary { background: #024442; color: #fff !important; }
+.em-btn-primary:hover { background: #035e5b; }
+.em-btn-secondary { background: #f8fafc; color: #334155 !important; border-color: #cbd5e1; }
+.em-btn-secondary:hover { background: #f1f5f9; border-color: #94a3b8; }
+.em-btn-success { background: #ecfdf5; color: #047857 !important; border-color: #a7f3d0; }
+.em-btn-success:hover { background: #d1fae5; }
+.em-btn-warn { background: #fffbeb; color: #b45309 !important; border-color: #fde68a; }
+.em-btn-warn:hover { background: #fef3c7; }
+.em-btn-danger { background: #fef2f2; color: #b91c1c !important; border-color: #fecaca; }
+.em-btn-danger:hover { background: #fee2e2; }
+.em-btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 7px; }
+.em-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Campaign Table & Badges */
+.em-table-wrap { overflow-x: auto; }
+.em-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.em-table th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #64748b;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+.em-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: middle;
+    color: #334155;
+}
+.em-table tr:last-child td { border-bottom: none; }
+
+.em-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.em-badge.completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.em-badge.sending   { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.em-badge.queued    { background: #f0f9ff; color: #0369a1; border: 1px solid #bae6fd; }
+.em-badge.paused    { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.em-badge.cancelled, .em-badge.failed { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.em-badge.skipped   { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+.em-progress {
+    width: 120px;
+    height: 7px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 4px;
+}
+.em-progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #024442, #10b981);
+    border-radius: 999px;
+    transition: width 0.25s;
+}
+
+/* Composer Grid */
+.em-compose-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 1080px) { .em-compose-grid { grid-template-columns: 1fr; } }
+
+.em-field { margin-bottom: 14px; }
+.em-field label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1e293b;
+    margin-bottom: 6px;
+}
+.em-input, .em-select, .em-textarea {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 9px;
+    font-size: 13.5px;
+    background: #fff;
+    color: #0f172a;
+    outline: none;
+    box-sizing: border-box;
+    font-family: inherit;
+}
+.em-input:focus, .em-select:focus, .em-textarea:focus { border-color: #024442; }
+
+.em-form-2col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (max-width: 600px) { .em-form-2col { grid-template-columns: 1fr; } }
+
+/* CSV Dropzone */
+.em-dropzone {
+    border: 2px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+.em-dropzone:hover, .em-dropzone.dragover {
+    border-color: #024442;
+    background: #f0fdfa;
+}
+.em-csv-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+.em-csv-chip {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+}
+.em-csv-chip.ok   { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.em-csv-chip.warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+
+/* Merge Variable Chips */
+.em-var-bar {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+}
+.em-var-bar-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    color: #475569;
+    font-weight: 700;
+}
+.em-var-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.em-var-chip {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    color: #024442;
+    padding: 4px 9px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    cursor: pointer;
+    transition: all 0.14s;
+}
+.em-var-chip:hover {
+    background: #024442;
+    color: #fff;
+    border-color: #024442;
+}
+
+/* Quill */
+.ql-toolbar.ql-snow { border: 1.5px solid #e2e8f0 !important; border-bottom: none !important; border-radius: 10px 10px 0 0 !important; background: #f8fafc; }
+.ql-container.ql-snow { border: 1.5px solid #e2e8f0 !important; border-radius: 0 0 10px 10px !important; font-family: inherit !important; font-size: 14px !important; min-height: 220px; background: #fff; }
+
+/* Spam Score */
+.em-spam-box {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: #fafcff;
+    margin-top: 14px;
+}
+.em-spam-score {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+.em-spam-score.good { background: #ecfdf5; color: #047857; }
+.em-spam-score.fair { background: #fffbeb; color: #b45309; }
+.em-spam-score.poor { background: #fef2f2; color: #b91c1c; }
+.em-spam-list { margin: 8px 0 0 0; padding-left: 18px; font-size: 12px; color: #475569; }
+.em-spam-list li { margin-bottom: 4px; }
+
+/* Live Preview Pane */
+.em-preview-frame {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f4f6f8;
+    padding: 14px;
+    overflow: hidden;
+}
+.em-preview-meta {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: #475569;
+    line-height: 1.6;
+}
+.em-preview-email {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+.em-preview-email-top {
+    background: #024442;
+    padding: 20px;
+    text-align: center;
+    color: #fff;
+}
+.em-preview-email-body {
+    padding: 20px;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: #334155;
+    word-break: break-word;
+}
+.em-preview-email-foot {
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    padding: 12px 16px;
+    text-align: center;
+    font-size: 11px;
+    color: #64748b;
+}
+
+.em-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.em-dns-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 11px;
+    padding: 14px 16px;
+    font-size: 12.5px;
+    color: #334155;
+}
+.em-code {
+    display: block;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    overflow-x: auto;
+    margin: 6px 0 10px;
+}
+
+#emToastBox {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    z-index: 99999;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
 </style>
 
-<div class="height-100">
+<div class="height-100 em-page">
 
-    <div class="stats-row" style="margin-bottom:24px;">
-        <div class="stat-card">
-            <div class="stat-icon" style="background:#e0f2fe; color:#0284c7;"><i class="fas fa-bullhorn"></i></div>
-            <div class="stat-number" style="color:#0f172a;"><?= number_format($total_broadcasts) ?></div>
-            <div class="stat-label">Broadcasts Sent</div>
+    <!-- Header -->
+    <div class="em-header">
+        <div>
+            <h2><i class="fas fa-paper-plane" style="color:#024442;"></i> Email Marketing &amp; Campaigns</h2>
+            <p>Send personalized CSV &amp; audience campaigns via authenticated SMTP with throttling, spam checks, and one-click unsubscribe.</p>
         </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:#f3e8ff; color:#8b5cf6;"><i class="fas fa-users"></i></div>
-            <div class="stat-number" style="color:#8b5cf6;"><?= number_format($total_subs) ?></div>
-            <div class="stat-label">Total Subscribers</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:#dcfce7; color:#10b981;"><i class="fas fa-chart-line"></i></div>
-            <div class="stat-number" style="color:#10b981;">+<?= number_format($new_30_days) ?></div>
-            <div class="stat-label">New (Last 30 Days)</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:#ffedd5; color:#f59e0b;"><i class="fas fa-fire"></i></div>
-            <div class="stat-number" style="color:#f59e0b;">+<?= number_format($new_7_days) ?></div>
-            <div class="stat-label">New (Last 7 Days)</div>
+        <div class="em-header-actions">
+            <?php if ($quota['pending_total'] > 0): ?>
+                <button type="button" class="em-btn em-btn-success" onclick="processBatchNow(0, this)">
+                    <i class="fas fa-bolt"></i> Send Next Batch (<?= $quota['pending_total'] ?> queued)
+                </button>
+            <?php endif; ?>
+            <a href="newsletter.php?tab=compose" class="em-btn em-btn-primary">
+                <i class="fas fa-plus"></i> New Personalized Campaign
+            </a>
         </div>
     </div>
 
-    <div class="main-card">
-        <div style="display:flex;border-bottom:2px solid #f0f0f0;padding:0 24px;overflow-x:auto;">
-            <?php
-            $tabs = [
-                'broadcasts'  => ['<i class="fas fa-bullhorn"></i>', 'Announcements & Broadcasts', $total_broadcasts],
-                'subscribers' => ['<i class="fas fa-users"></i>', 'Subscribers List', $total_subs],
-            ];
-            foreach ($tabs as $tk => $td): $a = ($tab === $tk); ?>
-            <a href="newsletter.php?tab=<?= $tk ?>"
-               style="display:inline-flex;align-items:center;gap:7px;padding:14px 20px;font-size:13.5px;font-weight:700;text-decoration:none;white-space:nowrap;border-bottom:2px solid <?= $a?'var(--primary)':'transparent' ?>;color:<?= $a?'var(--primary)':'#888' ?>;margin-bottom:-2px;transition:color .2s;">
-                <?= $td[0] ?> <?= $td[1] ?>
-                <span style="background:<?= $a?'var(--primary)':'#f0f0f0' ?>;color:<?= $a?'#fff':'#888' ?>;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:800;"><?= $td[2] ?></span>
-            </a>
-            <?php endforeach; ?>
-        </div>
-
-        <?php if ($tab === 'broadcasts'): ?>
-        <div class="main-header" style="margin-top:4px;">
-            <h3><i class="fas fa-bullhorn"></i> Announcement & Broadcast History</h3>
-            <button class="add-client" onclick="openBroadcastModal()">+ New Announcement</button>
-        </div>
-        <div class="main-table">
-            <div class="table-head" style="grid-template-columns: 2.2fr 1.2fr 1fr 1fr 1fr 0.5fr;">
-                <span>Subject / Content</span>
-                <span>Category</span>
-                <span>Sent By</span>
-                <span>Audience / Recipients</span>
-                <span>Date Sent</span>
-                <span>Actions</span>
+    <!-- Stats -->
+    <div class="em-stats">
+        <div class="em-stat-card">
+            <div class="em-stat-ico" style="background:#ecfdf5;color:#059669;"><i class="fas fa-users"></i></div>
+            <div>
+                <div class="em-stat-val"><?= number_format($total_subs_active) ?></div>
+                <div class="em-stat-lbl">Active Subscribers</div>
+                <div class="em-stat-sub"><?= number_format($total_suppressed) ?> suppressed / opted out</div>
             </div>
-            <?php
-            $broadcasts = $conn->query("SELECT * FROM newsletter_broadcasts ORDER BY sent_at DESC");
-            if ($broadcasts && $broadcasts->num_rows > 0):
-                while ($b = $broadcasts->fetch_assoc()): 
-                    // Create a clean text preview
-                    $preview = strip_tags($b['body_content']);
-                    $preview = strlen($preview) > 60 ? substr($preview, 0, 60) . '...' : $preview;
-            ?>
-            <div class="table-row" style="grid-template-columns: 2.2fr 1.2fr 1fr 1fr 1fr 0.5fr;">
-                <div style="display:flex; flex-direction:column; overflow:hidden;">
-                    <strong style="font-size:14px; color:#333; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= htmlspecialchars($b['subject']) ?></strong>
-                    <small style="color:#888; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= htmlspecialchars($preview) ?></small>
+        </div>
+        <div class="em-stat-card">
+            <div class="em-stat-ico" style="background:#eff6ff;color:#2563eb;"><i class="fas fa-tachometer-alt"></i></div>
+            <div>
+                <div class="em-stat-val"><?= $quota['sent_day'] ?> / <?= $quota['daily_limit'] ?></div>
+                <div class="em-stat-lbl">Sent (Last 24h)</div>
+                <div class="em-stat-sub">Last 1h: <?= $quota['sent_hour'] ?> / <?= $quota['hourly_limit'] ?></div>
+            </div>
+        </div>
+        <div class="em-stat-card">
+            <div class="em-stat-ico" style="background:#fffbeb;color:#d97706;"><i class="fas fa-clock"></i></div>
+            <div>
+                <div class="em-stat-val"><?= number_format($quota['pending_total']) ?></div>
+                <div class="em-stat-lbl">Queued Pending</div>
+                <div class="em-stat-sub"><?= number_format($total_broadcasts) ?> total campaigns</div>
+            </div>
+        </div>
+        <div class="em-stat-card">
+            <div class="em-stat-ico" style="background:<?= $smtpResolved['ready'] ? '#f0fdfa;color:#024442' : '#fef2f2;color:#dc2626' ?>;">
+                <i class="fas <?= $smtpResolved['ready'] ? 'fa-shield-alt' : 'fa-exclamation-triangle' ?>"></i>
+            </div>
+            <div style="min-width:0;">
+                <div class="em-stat-val" style="font-size:1rem;"><?= $smtpResolved['ready'] ? 'SMTP Ready' : 'Not Configured' ?></div>
+                <div class="em-stat-lbl"><?= htmlspecialchars($smtpResolved['ready'] ? $smtpResolved['from_email'] : 'Configure Sender') ?></div>
+                <div class="em-stat-sub" title="<?= htmlspecialchars($smtpResolved['ready'] ? $smtpResolved['source_label'] : $smtpResolved['error']) ?>">
+                    <?= htmlspecialchars($smtpResolved['ready'] ? $smtpResolved['source_label'] : $smtpResolved['error']) ?>
                 </div>
-                <span data-label="Category">
-                    <span style="background:#f1f5f9; color:#334155; padding:3px 10px; border-radius:12px; font-size:11.5px; font-weight:700; border:1px solid #cbd5e1;">
-                        <?= htmlspecialchars($b['category'] ?? 'General') ?>
-                    </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="em-tabs">
+        <a href="newsletter.php?tab=broadcasts" class="em-tab <?= $tab === 'broadcasts' ? 'active' : '' ?>">
+            <i class="fas fa-list-alt"></i> Campaigns &amp; Queue
+        </a>
+        <a href="newsletter.php?tab=compose" class="em-tab <?= $tab === 'compose' ? 'active' : '' ?>">
+            <i class="fas fa-magic"></i> New Personalized Campaign
+        </a>
+        <a href="newsletter.php?tab=subscribers" class="em-tab <?= $tab === 'subscribers' ? 'active' : '' ?>">
+            <i class="fas fa-address-book"></i> Subscribers &amp; Suppressions
+        </a>
+        <?php if ($canManageSmtp): ?>
+        <a href="newsletter.php?tab=settings" class="em-tab <?= $tab === 'settings' ? 'active' : '' ?>">
+            <i class="fas fa-server"></i> Sender &amp; Anti-Spam Settings
+        </a>
+        <?php endif; ?>
+    </div>
+
+    <?php if ($tab === 'broadcasts'): ?>
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 1: CAMPAIGNS & QUEUE                                                -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="em-card">
+        <div class="em-card-head">
+            <h3><i class="fas fa-bullhorn" style="color:#024442;"></i> Campaign History &amp; Live Queue</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <?php if ($quota['pending_total'] > 0): ?>
+                <button type="button" class="em-btn em-btn-success em-btn-sm" onclick="processBatchNow(0, this)">
+                    <i class="fas fa-play"></i> Process Next Batch
+                </button>
+                <?php endif; ?>
+                <a href="newsletter.php?tab=compose" class="em-btn em-btn-primary em-btn-sm">
+                    <i class="fas fa-plus"></i> Create Campaign
+                </a>
+            </div>
+        </div>
+        <div class="em-table-wrap">
+            <table class="em-table">
+                <thead>
+                    <tr>
+                        <th>Campaign</th>
+                        <th>Audience</th>
+                        <th>Status</th>
+                        <th>Delivery Progress</th>
+                        <th>Created</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($campaigns)): ?>
+                    <tr>
+                        <td colspan="6" style="text-align:center;padding:42px 20px;color:#94a3b8;">
+                            <i class="fas fa-envelope-open-text" style="font-size:2rem;display:block;margin-bottom:8px;color:#cbd5e1;"></i>
+                            No campaigns yet. Click <strong>New Personalized Campaign</strong> to upload a CSV or target an audience.
+                        </td>
+                    </tr>
+                    <?php else: ?>
+                    <?php foreach ($campaigns as $c):
+                        $st     = strtolower($c['status'] ?? 'completed');
+                        $total  = max(1, (int)($c['recipient_count'] ?? 0));
+                        $sent   = (int)($c['sent_count'] ?? 0);
+                        $failed = (int)($c['failed_count'] ?? 0);
+                        $skip   = (int)($c['skipped_count'] ?? 0);
+                        $pct    = min(100, round((($sent + $failed + $skip) / $total) * 100));
+                    ?>
+                    <tr>
+                        <td>
+                            <div style="font-weight:700;color:#0f172a;"><?= htmlspecialchars($c['subject']) ?></div>
+                            <div style="font-size:11.5px;color:#64748b;margin-top:2px;">
+                                <?= htmlspecialchars($c['category'] ?: 'Newsletter') ?>
+                                <?php if (!empty($c['from_email'])): ?>
+                                    &middot; From: <?= htmlspecialchars($c['from_email']) ?>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                        <td>
+                            <span style="font-size:12px;font-weight:600;color:#334155;"><?= htmlspecialchars($c['target_audience'] ?: 'Subscribers') ?></span>
+                        </td>
+                        <td>
+                            <span class="em-badge <?= htmlspecialchars($st) ?>"><?= ucfirst(htmlspecialchars($st)) ?></span>
+                        </td>
+                        <td>
+                            <div class="em-progress"><div class="em-progress-bar" style="width:<?= $pct ?>%;"></div></div>
+                            <div style="font-size:11.5px;color:#475569;font-weight:600;">
+                                <?= $sent ?> / <?= (int)$c['recipient_count'] ?> sent
+                                <?php if ($failed > 0): ?><span style="color:#dc2626;"> &middot; <?= $failed ?> failed</span><?php endif; ?>
+                                <?php if ($skip > 0): ?><span style="color:#64748b;"> &middot; <?= $skip ?> skipped</span><?php endif; ?>
+                            </div>
+                        </td>
+                        <td style="font-size:12px;color:#64748b;white-space:nowrap;">
+                            <?= !empty($c['sent_at']) ? date('M d, Y H:i', strtotime($c['sent_at'])) : '—' ?>
+                            <div style="font-size:11px;color:#94a3b8;">by <?= htmlspecialchars($c['admin_name'] ?: 'Admin') ?></div>
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                            <div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                                <?php if (in_array($st, ['queued', 'sending'], true)): ?>
+                                    <button type="button" class="em-btn em-btn-success em-btn-sm" onclick="processBatchNow(<?= (int)$c['id'] ?>, this)" title="Send next batch immediately">
+                                        <i class="fas fa-bolt"></i> Send Batch
+                                    </button>
+                                    <button type="button" class="em-btn em-btn-warn em-btn-sm" onclick="setCampaignStatus(<?= (int)$c['id'] ?>, 'paused')" title="Pause queue">
+                                        <i class="fas fa-pause"></i>
+                                    </button>
+                                <?php elseif ($st === 'paused'): ?>
+                                    <button type="button" class="em-btn em-btn-success em-btn-sm" onclick="setCampaignStatus(<?= (int)$c['id'] ?>, 'queued')" title="Resume queue">
+                                        <i class="fas fa-play"></i> Resume
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($failed > 0): ?>
+                                    <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="retryFailed(<?= (int)$c['id'] ?>)" title="Retry failed recipients">
+                                        <i class="fas fa-redo"></i> Retry
+                                    </button>
+                                <?php endif; ?>
+                                <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="openCampaignLog(<?= (int)$c['id'] ?>, '<?= htmlspecialchars(addslashes($c['subject']), ENT_QUOTES) ?>')" title="View recipient delivery log">
+                                    <i class="fas fa-list"></i> Log
+                                </button>
+                                <?php if (in_array($st, ['queued', 'sending', 'paused'], true)): ?>
+                                    <button type="button" class="em-btn em-btn-danger em-btn-sm" onclick="if(confirm('Cancel remaining queued emails for this campaign?')) setCampaignStatus(<?= (int)$c['id'] ?>, 'cancelled')" title="Cancel remaining">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <?php elseif ($tab === 'compose'): ?>
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 2: PERSONALIZED CAMPAIGN COMPOSER + CSV UPLOAD + LIVE PREVIEW       -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <?php if (!$smtpResolved['ready']): ?>
+    <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:12px 16px;border-radius:11px;margin-bottom:16px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <span><i class="fas fa-exclamation-triangle"></i> <strong>Sender Not Ready:</strong> <?= htmlspecialchars($smtpResolved['error']) ?></span>
+        <?php if ($canManageSmtp): ?>
+        <a href="newsletter.php?tab=settings" class="em-btn em-btn-danger em-btn-sm">Configure Marketing SMTP &rarr;</a>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
+
+    <div class="em-compose-grid">
+        <!-- LEFT: COMPOSER -->
+        <div class="em-card">
+            <div class="em-card-head">
+                <h3><i class="fas fa-edit" style="color:#024442;"></i> Campaign Composer</h3>
+                <span style="font-size:11.5px;color:#64748b;font-weight:600;">
+                    Sending as: <strong><?= htmlspecialchars($smtpResolved['from_email'] ?: 'Unconfigured') ?></strong>
                 </span>
-                <span data-label="Sent By" style="font-size:13px; font-weight:600; color:var(--primary);">
-                    <?= htmlspecialchars($b['admin_name']) ?>
-                </span>
-                <span data-label="Audience / Recipients">
-                    <div style="font-size:12px; color:#666; font-weight:600; margin-bottom:4px;"><?= htmlspecialchars($b['target_audience'] ?? 'Subscribers') ?></div>
-                    <span style="background:#e0f2fe; color:#0284c7; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:700;">
-                        <i class="fas fa-users"></i> <?= number_format($b['recipient_count']) ?>
-                    </span>
-                </span>
-                <span data-label="Date Sent" style="font-size:13px; color:#666;">
-                    <?= date('M j, Y', strtotime($b['sent_at'])) ?><br>
-                    <small style="color:#aaa;"><?= date('g:i A', strtotime($b['sent_at'])) ?></small>
-                </span>
-                <div style="display:flex; gap:6px;">
-                    <div id="html_content_<?= $b['id'] ?>" style="display:none;"><?= htmlspecialchars($b['body_content']) ?></div>
-                    <button class="dots" title="View Broadcast" onclick="openViewModal('<?= htmlspecialchars(addslashes($b['subject'])) ?>', <?= $b['id'] ?>, '<?= htmlspecialchars(addslashes($b['admin_name'])) ?>', <?= $b['recipient_count'] ?>, '<?= date('M j, Y g:i A', strtotime($b['sent_at'])) ?>')">
-                        <i class="fas fa-eye"></i>
+            </div>
+            <div class="em-card-body">
+                <!-- Audience Mode -->
+                <div class="em-form-2col">
+                    <div class="em-field">
+                        <label>Target Audience</label>
+                        <select id="emAudienceMode" class="em-select" onchange="onAudienceChange()">
+                            <option value="csv_upload">CSV Upload (Personalized Columns)</option>
+                            <option value="Subscribers">Newsletter Subscribers</option>
+                            <option value="CRM Leads">CRM Leads</option>
+                            <option value="All Clients">All Clients</option>
+                            <option value="Staff & Team">Staff &amp; Team</option>
+                            <option value="paste_list">Quick Paste (CSV / Emails)</option>
+                        </select>
+                    </div>
+                    <div class="em-field">
+                        <label>Campaign Category</label>
+                        <select id="emCategory" class="em-select" oninput="updateLivePreview()">
+                            <option value="Newsletter">Newsletter</option>
+                            <option value="Special Offer">Special Offer</option>
+                            <option value="Product Update">Product Update</option>
+                            <option value="Agency Announcement">Agency Announcement</option>
+                            <option value="Outreach">Outreach</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- CSV Upload Box -->
+                <div id="emCsvWrap" class="em-field">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                        <label style="margin:0;">Upload Recipients CSV <span style="color:#64748b;font-weight:500;">(every column becomes a merge variable!)</span></label>
+                        <a href="newsletter_api.php?action=sample_csv" class="em-btn em-btn-secondary em-btn-sm">
+                            <i class="fas fa-download"></i> Download Sample CSV
+                        </a>
+                    </div>
+                    <div id="emDropzone" class="em-dropzone" onclick="document.getElementById('emCsvInput').click()">
+                        <input type="file" id="emCsvInput" accept=".csv,text/csv" style="display:none;" onchange="uploadCsvFile(this.files[0])">
+                        <i class="fas fa-file-csv" style="font-size:26px;color:#024442;margin-bottom:6px;display:block;"></i>
+                        <div style="font-size:13px;font-weight:700;color:#0f172a;" id="emDropzoneTitle">Drop your CSV file here or click to browse</div>
+                        <div style="font-size:11.5px;color:#64748b;margin-top:3px;">Include an <code>email</code> column plus any custom fields like <code>name</code>, <code>company</code>, <code>service</code>, <code>offer_code</code> (max 5 MB)</div>
+                    </div>
+                    <div id="emCsvStats" class="em-csv-stats"></div>
+                </div>
+
+                <!-- Paste List Box -->
+                <div id="emPasteWrap" class="em-field" style="display:none;">
+                    <label>Paste CSV Rows or Emails (one per line)</label>
+                    <textarea id="emPasteInput" class="em-textarea" rows="4" placeholder="email,name,company&#10;ahmed@example.com,Ahmed Khan,Apex Builders&#10;sara@example.com,Sara Malik,Nova Studio"></textarea>
+                    <button type="button" class="em-btn em-btn-secondary em-btn-sm" style="margin-top:6px;" onclick="parsePastedCsv()">
+                        <i class="fas fa-check"></i> Parse &amp; Preview Pasted List
+                    </button>
+                    <div id="emPasteStats" class="em-csv-stats"></div>
+                </div>
+
+                <!-- Built-in Audience Count Banner -->
+                <div id="emAudienceSummary" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 13px;font-size:12.5px;color:#334155;margin-bottom:14px;"></div>
+
+                <!-- Personalization Merge Variable Chips -->
+                <div class="em-var-bar">
+                    <div class="em-var-bar-head">
+                        <span><i class="fas fa-code" style="color:#024442;"></i> Click to Insert Personalization Variable <span style="font-weight:500;color:#64748b;">(supports fallback: <code>{{first_name|there}}</code>)</span></span>
+                        <label style="margin:0;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer;">
+                            Target:
+                            <select id="emInsertTarget" style="padding:2px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff;">
+                                <option value="body">Email Body</option>
+                                <option value="subject">Subject Line</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="emVarChips" class="em-var-chips"></div>
+                </div>
+
+                <!-- Subject Line -->
+                <div class="em-field">
+                    <label>Subject Line <span style="color:#ef4444;">*</span></label>
+                    <input type="text" id="emSubject" class="em-input" placeholder="e.g., Quick idea for {{company|your brand}}, {{first_name|there}}" oninput="onComposerInput()">
+                </div>
+
+                <!-- Body Editor -->
+                <div class="em-field">
+                    <label>Email Message Body <span style="color:#ef4444;">*</span></label>
+                    <div id="emQuillEditor"></div>
+                </div>
+
+                <!-- Pre-Send Spam & Deliverability Check -->
+                <div class="em-spam-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                        <strong style="font-size:12.5px;color:#0f172a;"><i class="fas fa-shield-alt" style="color:#024442;"></i> Pre-Send Deliverability &amp; Spam Check</strong>
+                        <span id="emSpamBadge" class="em-spam-score good">Score: 100/100</span>
+                    </div>
+                    <ul id="emSpamList" class="em-spam-list">
+                        <li>RFC 8058 One-Click Unsubscribe header + footer link + plain-text part are added automatically.</li>
+                    </ul>
+                </div>
+
+                <!-- Send Test Email -->
+                <div style="margin-top:16px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="email" id="emTestEmail" class="em-input" style="flex:1 1 200px;padding:7px 11px;font-size:12.5px;" value="<?= htmlspecialchars($email ?? '') ?>" placeholder="Send test email to...">
+                    <button type="button" class="em-btn em-btn-secondary" id="emBtnTest" onclick="sendTestEmail()">
+                        <i class="fas fa-vial"></i> Send Test Email
+                    </button>
+                </div>
+
+                <!-- Launch Campaign -->
+                <div style="margin-top:16px;padding-top:16px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                    <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:#334155;font-weight:600;cursor:pointer;margin:0;">
+                        <input type="checkbox" id="emSendFirstBatch" checked>
+                        Send first batch right away (rest sent in paced batches)
+                    </label>
+                    <button type="button" class="em-btn em-btn-primary" id="emBtnLaunch" onclick="launchCampaign()" style="padding:10px 20px;font-size:13.5px;">
+                        <i class="fas fa-rocket"></i> Launch Queued Campaign
                     </button>
                 </div>
             </div>
-            <?php endwhile; else: ?>
-            <div style="text-align:center;padding:60px 24px;color:#888;">
-                <div style="font-size:2.5rem;margin-bottom:8px;"><i class="fas fa-bullhorn"></i></div>
-                No broadcasts sent yet.
-            </div>
-            <?php endif; ?>
         </div>
 
-        <?php else: // Subscribers Tab ?>
-        <div class="main-header" style="margin-top:4px;">
-            <h3><i class="fas fa-users"></i> Active Subscribers</h3>
-        </div>
-        <div class="main-table">
-            <div class="table-head" style="grid-template-columns: 2fr 1fr 1fr;">
-                <span>Subscriber Email</span>
-                <span>Date Joined</span>
-                <span>Status</span>
+        <!-- RIGHT: LIVE PERSONALIZED PREVIEW -->
+        <div class="em-card" style="position:sticky;top:84px;">
+            <div class="em-card-head">
+                <h3><i class="fas fa-eye" style="color:#024442;"></i> Live Personalized Preview</h3>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="stepPreview(-1)"><i class="fas fa-chevron-left"></i></button>
+                    <span id="emPreviewCounter" style="font-size:11.5px;font-weight:700;color:#475569;min-width:74px;text-align:center;">Sample 1 / 1</span>
+                    <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="stepPreview(1)"><i class="fas fa-chevron-right"></i></button>
+                </div>
             </div>
-            <?php
-            $subsList = $conn->query("SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC");
-            if ($subsList && $subsList->num_rows > 0):
-                while ($sub = $subsList->fetch_assoc()): 
-                    $initial = strtoupper(substr($sub['email'], 0, 1));
-            ?>
-            <div class="table-row" style="grid-template-columns: 2fr 1fr 1fr;">
-                <div class="client">
-                    <div class="avatar <?= aColor($initial) ?>"><?= $initial ?></div>
-                    <div>
-                        <strong style="font-size:14px; color:var(--primary);"><?= htmlspecialchars($sub['email']) ?></strong>
+            <div class="em-card-body" style="padding:14px;">
+                <div class="em-preview-frame">
+                    <div class="em-preview-meta">
+                        <div><strong>To:</strong> <span id="emPrevTo">Ahmed Khan &lt;ahmed@example.com&gt;</span></div>
+                        <div><strong>From:</strong> <?= htmlspecialchars($smtpResolved['from_name']) ?> &lt;<?= htmlspecialchars($smtpResolved['from_email'] ?: 'hello@news.graphicafix.com') ?>&gt;</div>
+                        <div><strong>Subject:</strong> <span id="emPrevSubject" style="color:#0f172a;font-weight:700;">(Type a subject to preview)</span></div>
+                    </div>
+                    <div class="em-preview-email">
+                        <div class="em-preview-email-top">
+                            <img src="<?= htmlspecialchars($previewLogoUrl) ?>" alt="Graphicafix" style="max-height:34px;margin-bottom:8px;">
+                            <div style="margin-bottom:6px;">
+                                <span id="emPrevCat" style="display:inline-block;background:rgba(255,255,255,0.18);color:#fff;font-size:10px;font-weight:700;text-transform:uppercase;padding:2px 9px;border-radius:10px;">Newsletter</span>
+                            </div>
+                            <div id="emPrevHeading" style="font-size:16px;font-weight:700;line-height:1.35;">Your Campaign Heading</div>
+                        </div>
+                        <div id="emPrevBody" class="em-preview-email-body">
+                            <p style="color:#94a3b8;">Start typing your personalized message on the left...</p>
+                        </div>
+                        <div class="em-preview-email-foot">
+                            <div style="font-weight:600;color:#475569;"><?= htmlspecialchars($smtpSettings['company_address']) ?></div>
+                            <div style="margin-top:3px;">graphicafix.com &middot; <span style="text-decoration:underline;">Unsubscribe</span></div>
+                        </div>
                     </div>
                 </div>
-                <span data-label="Date Joined" style="font-size:13px; color:#666;">
-                    <?= date('M j, Y', strtotime($sub['subscribed_at'])) ?> <small style="color:#aaa;">(<?= timeAgo($sub['subscribed_at']) ?>)</small>
-                </span>
-                <span data-label="Status">
-                    <span class="status active">Subscribed</span>
-                </span>
             </div>
-            <?php endwhile; else: ?>
-            <div style="text-align:center;padding:60px 24px;color:#888;">
-                <div style="font-size:2.5rem;margin-bottom:8px;"><i class="fas fa-envelope-open"></i></div>
-                No subscribers yet.
-            </div>
-            <?php endif; ?>
         </div>
-        <?php endif; ?>
-
     </div>
-</div>
 
-<div id="broadcastModal" class="modal-overlay" onclick="if(event.target===this)closeBroadcastModal()">
-    <div class="modal-content" style="max-width:700px;">
-        <div class="modal-header">
-            <h4><div class="modal-header-icon"><i class="fas fa-bullhorn"></i></div> Compose Broadcast</h4>
-            <button type="button" class="modal-close" onclick="closeBroadcastModal()">×</button>
+    <?php elseif ($tab === 'subscribers'): ?>
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 3: SUBSCRIBERS & GLOBAL SUPPRESSION LIST                            -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="em-compose-grid">
+        <div class="em-card">
+            <div class="em-card-head">
+                <h3><i class="fas fa-users" style="color:#024442;"></i> Newsletter Subscribers (<?= count($subscribers) ?>)</h3>
+                <input type="text" id="emSubSearch" class="em-input" style="width:200px;padding:6px 10px;font-size:12px;" placeholder="Search subscribers..." oninput="filterSubTable(this.value)">
+            </div>
+            <div class="em-card-body" style="padding-bottom:12px;">
+                <form onsubmit="addSubscriber(event)" style="display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:8px;margin-bottom:14px;">
+                    <input type="email" id="subNewEmail" class="em-input" placeholder="Email *" required style="padding:7px 10px;font-size:12.5px;">
+                    <input type="text" id="subNewName" class="em-input" placeholder="Name" style="padding:7px 10px;font-size:12.5px;">
+                    <input type="text" id="subNewCompany" class="em-input" placeholder="Company" style="padding:7px 10px;font-size:12.5px;">
+                    <button type="submit" class="em-btn em-btn-primary em-btn-sm"><i class="fas fa-plus"></i> Add</button>
+                </form>
+            </div>
+            <div class="em-table-wrap">
+                <table class="em-table" id="emSubTable">
+                    <thead>
+                        <tr>
+                            <th>Subscriber</th>
+                            <th>Status</th>
+                            <th>Joined</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($subscribers)): ?>
+                        <tr><td colspan="4" style="text-align:center;padding:30px;color:#94a3b8;">No subscribers found.</td></tr>
+                        <?php else: foreach ($subscribers as $s):
+                            $sStat = strtolower($s['status'] ?? 'subscribed');
+                        ?>
+                        <tr data-hay="<?= htmlspecialchars(strtolower(($s['email'] ?? '') . ' ' . ($s['name'] ?? '') . ' ' . ($s['company'] ?? ''))) ?>">
+                            <td>
+                                <div style="font-weight:700;color:#0f172a;"><?= htmlspecialchars($s['email']) ?></div>
+                                <?php if (!empty($s['name']) || !empty($s['company'])): ?>
+                                <div style="font-size:11.5px;color:#64748b;"><?= htmlspecialchars(trim(($s['name'] ?? '') . (!empty($s['company']) ? ' · ' . $s['company'] : ''))) ?></div>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <span class="em-badge <?= $sStat === 'subscribed' ? 'completed' : 'cancelled' ?>">
+                                    <?= ucfirst(htmlspecialchars($sStat)) ?>
+                                </span>
+                            </td>
+                            <td style="font-size:12px;color:#64748b;"><?= !empty($s['subscribed_at']) ? date('M d, Y', strtotime($s['subscribed_at'])) : '—' ?></td>
+                            <td style="text-align:right;white-space:nowrap;">
+                                <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="toggleSubscriber(<?= (int)$s['id'] ?>)">
+                                    <?= $sStat === 'subscribed' ? 'Unsubscribe' : 'Resubscribe' ?>
+                                </button>
+                                <button type="button" class="em-btn em-btn-danger em-btn-sm" onclick="deleteSubscriber(<?= (int)$s['id'] ?>)">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </td>
+                        </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
         </div>
-        <form method="POST" id="broadcastForm" onsubmit="return prepareForm();">
-            <input type="hidden" name="send_broadcast" value="1">
-            <div class="modal-body">
-                <div class="info-grid" style="grid-template-columns: 1fr;">
-                    
-                    <div class="form-group">
-                        <label style="display:block;font-size:13px;font-weight:600;color:#333;margin-bottom:6px;">Target Audience <span style="color:#ef4444;">*</span></label>
-                        <select name="target_audience" id="bAudience" required style="width:100%;padding:10px 14px;border:1.5px solid #e0e0e0;border-radius:10px;font-size:14px;background:#f9fbfc;outline:none;font-family:inherit;">
-                            <option value="Subscribers">Newsletter Subscribers</option>
-                            <option value="All Clients">All Registered Clients</option>
-                            <option value="Staff & Team">Agency Staff & Delivery Team</option>
-                            <option value="Role: student">Enrolled Students Only</option>
-                            <option value="Role: teacher">Course Instructors Only</option>
-                            <option value="All Users">All Registered Users</option>
+
+        <div class="em-card">
+            <div class="em-card-head">
+                <h3><i class="fas fa-ban" style="color:#dc2626;"></i> Global Suppression List (<?= count($suppressions) ?>)</h3>
+            </div>
+            <div class="em-card-body" style="padding-bottom:12px;">
+                <p style="font-size:12px;color:#64748b;margin:0 0 10px;">Addresses here are automatically skipped across all CSV uploads, Leads, Clients, and Subscriber campaigns to protect your sender reputation.</p>
+                <form onsubmit="addSuppression(event)" style="display:flex;gap:8px;margin-bottom:12px;">
+                    <input type="email" id="supNewEmail" class="em-input" placeholder="Email to suppress..." required style="padding:7px 10px;font-size:12.5px;">
+                    <button type="submit" class="em-btn em-btn-danger em-btn-sm"><i class="fas fa-ban"></i> Suppress</button>
+                </form>
+            </div>
+            <div class="em-table-wrap">
+                <table class="em-table">
+                    <thead>
+                        <tr>
+                            <th>Email</th>
+                            <th>Reason</th>
+                            <th style="text-align:right;">Remove</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($suppressions)): ?>
+                        <tr><td colspan="3" style="text-align:center;padding:24px;color:#94a3b8;">No suppressed addresses yet.</td></tr>
+                        <?php else: foreach ($suppressions as $sp): ?>
+                        <tr>
+                            <td>
+                                <div style="font-weight:700;color:#0f172a;font-size:12.5px;"><?= htmlspecialchars($sp['email']) ?></div>
+                                <div style="font-size:11px;color:#94a3b8;"><?= !empty($sp['created_at']) ? date('M d, Y', strtotime($sp['created_at'])) : '' ?></div>
+                            </td>
+                            <td><span class="em-badge cancelled"><?= htmlspecialchars($sp['reason'] ?: 'unsubscribed') ?></span></td>
+                            <td style="text-align:right;">
+                                <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="removeSuppression(<?= (int)$sp['id'] ?>)" title="Allow emailing again">
+                                    <i class="fas fa-undo"></i>
+                                </button>
+                            </td>
+                        </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <?php elseif ($tab === 'settings' && $canManageSmtp): ?>
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 4: SENDER & ANTI-SPAM SETTINGS                                      -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="em-compose-grid">
+        <div class="em-card">
+            <div class="em-card-head">
+                <h3><i class="fas fa-server" style="color:#024442;"></i> Marketing SMTP &amp; Rate-Limit Settings</h3>
+                <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="testSmtpConnection(this)">
+                    <i class="fas fa-plug"></i> Test SMTP Connection
+                </button>
+            </div>
+            <div class="em-card-body">
+                <form id="emSmtpForm" onsubmit="saveSmtpSettings(event)">
+                    <div class="em-field">
+                        <label>Sender Mode</label>
+                        <select name="sender_mode" id="setSenderMode" class="em-select" onchange="toggleSmtpMode()">
+                            <option value="mailbox_account" <?= $smtpSettings['sender_mode'] === 'mailbox_account' ? 'selected' : '' ?>>Use Configured Mailbox (from Mailbox Settings)</option>
+                            <option value="custom_smtp" <?= $smtpSettings['sender_mode'] === 'custom_smtp' ? 'selected' : '' ?>>Custom Marketing SMTP (news.graphicafix.com / Brevo / Amazon SES / Resend)</option>
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label style="display:block;font-size:13px;font-weight:600;color:#333;margin-bottom:6px;">Announcement Category <span style="color:#ef4444;">*</span></label>
-                        <select name="category" id="bCategory" required style="width:100%;padding:10px 14px;border:1.5px solid #e0e0e0;border-radius:10px;font-size:14px;background:#f9fbfc;outline:none;font-family:inherit;">
-                            <option value="General Announcement">General Announcement</option>
-                            <option value="Company & Agency Update">Company & Agency Update</option>
-                            <option value="Service & Feature Launch">Service & Feature Launch</option>
-                            <option value="Operational & Holiday Notice">Operational & Holiday Notice</option>
-                            <option value="Monthly Newsletter">Monthly Newsletter</option>
+                    <div id="setMailboxBox" class="em-field">
+                        <label>Select Mailbox Account</label>
+                        <select name="mailbox_account_id" class="em-select">
+                            <option value="">Auto-select (prefers marketing@ or @news.)</option>
+                            <?php foreach ($mailAccounts as $ma): ?>
+                                <option value="<?= (int)$ma['id'] ?>" <?= ((int)$smtpSettings['mailbox_account_id'] === (int)$ma['id']) ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($ma['email_address']) ?> (<?= htmlspecialchars($ma['display_name'] ?: $ma['smtp_host']) ?>)
+                                </option>
+                            <?php endforeach; ?>
                         </select>
+                        <div style="font-size:11.5px;color:#64748b;margin-top:4px;">From address automatically matches the selected mailbox to preserve strict SPF/DKIM alignment.</div>
                     </div>
 
-                    <div class="form-group">
-                        <label style="display:block;font-size:13px;font-weight:600;color:#333;margin-bottom:6px;">Announcement Subject <span style="color:#ef4444;">*</span></label>
-                        <input type="text" name="subject" id="bSubject" required placeholder="e.g. Schedule Update / New Feature Release"
-                               style="width:100%;padding:10px 14px;border:1.5px solid #e0e0e0;border-radius:10px;font-size:14px;background:#f9fbfc;outline:none;font-family:inherit;">
-                    </div>
+                    <div id="setCustomSmtpBox" style="display:none;">
+                        <div class="em-preset-bar">
+                            <span style="font-size:11.5px;font-weight:700;color:#64748b;align-self:center;">Quick Presets:</span>
+                            <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="applySmtpPreset('hostinger')">Hostinger (465 SSL)</button>
+                            <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="applySmtpPreset('brevo')">Brevo (587 TLS · 300/day free)</button>
+                            <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="applySmtpPreset('ses')">Amazon SES (587 TLS)</button>
+                            <button type="button" class="em-btn em-btn-secondary em-btn-sm" onclick="applySmtpPreset('resend')">Resend (465 SSL)</button>
+                        </div>
 
-                    <div class="form-group">
-                        <label style="display:block;font-size:13px;font-weight:600;color:#333;margin-bottom:6px;">Announcement Content <span style="color:#ef4444;">*</span></label>
-                        <div id="emailEditor" style="height: 250px;"></div>
-                        <input type="hidden" name="message_body" id="message_body">
-                    </div>
+                        <div class="em-form-2col">
+                            <div class="em-field">
+                                <label>SMTP Host</label>
+                                <input type="text" name="smtp_host" id="setSmtpHost" class="em-input" value="<?= htmlspecialchars($smtpSettings['smtp_host']) ?>">
+                            </div>
+                            <div class="em-form-2col">
+                                <div class="em-field">
+                                    <label>Port</label>
+                                    <input type="number" name="smtp_port" id="setSmtpPort" class="em-input" value="<?= (int)$smtpSettings['smtp_port'] ?>">
+                                </div>
+                                <div class="em-field">
+                                    <label>Encryption</label>
+                                    <select name="smtp_encryption" id="setSmtpEnc" class="em-select">
+                                        <option value="ssl" <?= $smtpSettings['smtp_encryption'] === 'ssl' ? 'selected' : '' ?>>SSL (465)</option>
+                                        <option value="tls" <?= $smtpSettings['smtp_encryption'] === 'tls' ? 'selected' : '' ?>>STARTTLS (587)</option>
+                                        <option value="none" <?= $smtpSettings['smtp_encryption'] === 'none' ? 'selected' : '' ?>>None</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
 
-                    <div style="background:#fff4e5; padding:12px 16px; border-radius:10px; border:1px solid #fed7aa; display:flex; gap:10px; align-items:flex-start;">
-                        <span style="font-size:16px; color:#c2410c;"><i class="fas fa-exclamation-triangle"></i></span>
-                        <div>
-                            <strong style="font-size:13px; color:#9a3412; display:block; margin-bottom:2px;">Targeted Email Dispatch</strong>
-                            <span style="font-size:12px; color:#c2410c;">Emails will be delivered strictly to members in the selected target group.</span>
+                        <div class="em-form-2col">
+                            <div class="em-field">
+                                <label>SMTP Username</label>
+                                <input type="text" name="smtp_username" id="setSmtpUser" class="em-input" value="<?= htmlspecialchars($smtpSettings['smtp_username']) ?>" placeholder="hello@news.graphicafix.com or API user">
+                            </div>
+                            <div class="em-field">
+                                <label>SMTP Password / API Key <?= $smtpSettings['has_password'] ? '<span style="color:#059669;">(Saved)</span>' : '' ?></label>
+                                <input type="password" name="smtp_password" class="em-input" placeholder="<?= $smtpSettings['has_password'] ? 'Leave blank to keep saved password' : 'Enter SMTP password / key' ?>">
+                            </div>
+                        </div>
+
+                        <div class="em-field">
+                            <label>From Email Address (must be SPF/DKIM verified on your sending domain)</label>
+                            <input type="email" name="from_email" class="em-input" value="<?= htmlspecialchars($smtpSettings['from_email']) ?>" placeholder="hello@news.graphicafix.com">
                         </div>
                     </div>
 
+                    <div class="em-form-2col">
+                        <div class="em-field">
+                            <label>From Display Name</label>
+                            <input type="text" name="from_name" class="em-input" value="<?= htmlspecialchars($smtpSettings['from_name']) ?>">
+                        </div>
+                        <div class="em-field">
+                            <label>Reply-To Email</label>
+                            <input type="email" name="reply_to" class="em-input" value="<?= htmlspecialchars($smtpSettings['reply_to']) ?>">
+                        </div>
+                    </div>
+
+                    <div class="em-field">
+                        <label>Company Footer Address (CAN-SPAM / Inbox Trust)</label>
+                        <input type="text" name="company_address" class="em-input" value="<?= htmlspecialchars($smtpSettings['company_address']) ?>">
+                    </div>
+
+                    <div class="em-form-2col" style="margin-top:8px;">
+                        <div class="em-field">
+                            <label>Batch Size (emails per cron run)</label>
+                            <input type="number" name="batch_size" class="em-input" min="1" max="100" value="<?= (int)$smtpSettings['batch_size'] ?>">
+                        </div>
+                        <div class="em-field">
+                            <label>Pacing Delay Between Emails (ms)</label>
+                            <input type="number" name="delay_ms" class="em-input" min="100" max="10000" value="<?= (int)$smtpSettings['delay_ms'] ?>">
+                        </div>
+                        <div class="em-field">
+                            <label>Hourly Sending Cap</label>
+                            <input type="number" name="hourly_limit" id="setHourlyLimit" class="em-input" min="1" max="5000" value="<?= (int)$smtpSettings['hourly_limit'] ?>">
+                        </div>
+                        <div class="em-field">
+                            <label>Daily (24h) Sending Cap</label>
+                            <input type="number" name="daily_limit" id="setDailyLimit" class="em-input" min="1" max="50000" value="<?= (int)$smtpSettings['daily_limit'] ?>">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="em-btn em-btn-primary" style="margin-top:6px;">
+                        <i class="fas fa-save"></i> Save Marketing Settings
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="em-card">
+            <div class="em-card-head">
+                <h3><i class="fas fa-shield-alt" style="color:#024442;"></i> Subdomain &amp; Inbox Deliverability Guide</h3>
+            </div>
+            <div class="em-card-body">
+                <div class="em-dns-box">
+                    <div style="font-weight:800;color:#0f172a;margin-bottom:6px;">1. Dedicated Subdomain: <code>news.graphicafix.com</code></div>
+                    <p style="margin:0 0 10px;line-height:1.55;">
+                        <code>news.graphicafix.com</code> is created in Hostinger hPanel. Keep marketing separate from your main <code>@graphicafix.com</code> client/team email reputation:
+                    </p>
+                    <ul style="margin:0 0 12px;padding-left:18px;line-height:1.6;">
+                        <li><strong>Small volume (&le; 90 emails/day):</strong> In Hostinger hPanel &rarr; <em>Emails</em> &rarr; <em>Claim FREE email</em> for <code>news.graphicafix.com</code> and create <code>hello@news.graphicafix.com</code>. Hostinger auto-adds SPF, DKIM, and DMARC records for the subdomain. Keep Daily Cap at <code>90</code> (Hostinger Free limit is 100/24h).</li>
+                        <li><strong>High volume (300–50,000+/day):</strong> Verify <code>news.graphicafix.com</code> inside <strong>Brevo</strong> (free 300/day) or <strong>Amazon SES</strong>, paste their DKIM/SPF/DMARC DNS records into Hostinger DNS Zone for <code>news</code>, select the preset on the left, and raise your Hourly/Daily caps.</li>
+                    </ul>
+
+                    <div style="font-weight:800;color:#0f172a;margin:12px 0 6px;">2. Automatic Queue Cron (Every 5 Minutes)</div>
+                    <code class="em-code">/usr/bin/php /home/u935542951/domains/graphicafix.com/public_html/api/cron_newsletter_queue.php</code>
+
+                    <div style="font-weight:800;color:#0f172a;margin:12px 0 6px;">3. Built-In Anti-Spam Protections Active</div>
+                    <ul style="margin:0;padding-left:18px;line-height:1.6;">
+                        <li>Authenticated SMTP only (never raw PHP <code>mail()</code>)</li>
+                        <li><code>multipart/alternative</code> (plain-text + responsive HTML)</li>
+                        <li>RFC 8058 <code>List-Unsubscribe</code> + <code>List-Unsubscribe-Post: One-Click</code> headers</li>
+                        <li>HMAC-signed <code>unsubscribe.php</code> + permanent Global Suppression List</li>
+                        <li>Paced batch delivery with strict hourly &amp; 24h quota enforcement</li>
+                    </ul>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary-custom" onclick="closeBroadcastModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary-custom" id="bSubmit"><i class="fas fa-paper-plane"></i> Send Announcement</button>
-            </div>
-        </form>
+        </div>
+    </div>
+    <?php endif; ?>
+
+</div>
+
+<!-- Campaign Delivery Log Modal -->
+<div id="emLogModal" class="modal-overlay" onclick="if(event.target===this)closeLogModal()">
+    <div class="modal-content" style="max-width:680px;">
+        <div class="modal-header" style="background:#024442;color:#fff;padding:18px 22px;display:flex;justify-content:space-between;align-items:center;">
+            <h4 style="margin:0;font-size:1.05rem;font-weight:800;color:#fff;" id="emLogTitle">Campaign Delivery Log</h4>
+            <button type="button" onclick="closeLogModal()" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">&times;</button>
+        </div>
+        <div class="modal-body" style="padding:18px 22px;overflow-y:auto;">
+            <div id="emLogBody" style="font-size:13px;color:#475569;">Loading...</div>
+        </div>
     </div>
 </div>
 
-<div id="viewModal" class="modal-overlay" onclick="if(event.target===this)closeViewModal()">
-    <div class="modal-content" style="max-width:650px;">
-        <div class="modal-header">
-            <h4><div class="modal-header-icon"><i class="fas fa-eye"></i></div> View Broadcast</h4>
-            <button type="button" class="modal-close" onclick="closeViewModal()">×</button>
-        </div>
-        <div class="modal-body">
-            <h3 id="vSubject" style="margin: 0 0 8px 0; color: #0f172a; font-size: 1.2rem;"></h3>
-            
-            <div style="display:flex; flex-wrap:wrap; gap:15px; margin-bottom:20px; padding-bottom:15px; border-bottom:1px solid #f0f0f0;">
-                <span style="font-size:12px; color:#666;"><i class="fas fa-user-circle"></i> Sent by: <strong id="vSender" style="color:var(--primary);"></strong></span>
-                <span style="font-size:12px; color:#666;"><i class="fas fa-calendar-alt"></i> Date: <strong id="vDate"></strong></span>
-                <span style="font-size:12px; color:#666;"><i class="fas fa-users"></i> Delivered to: <strong id="vCount"></strong></span>
-            </div>
-
-            <div style="font-size:13px; font-weight:700; color:#888; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">Email Content Preview</div>
-            <div id="vContent" style="background:#f9fbfc; padding:20px; border-radius:10px; border:1px solid #e2e8f0; font-size:14px; line-height:1.7; color:#333; max-height:400px; overflow-y:auto;">
-                </div>
-        </div>
-        <div class="modal-footer">
-            <button type="button" class="btn btn-secondary-custom" onclick="closeViewModal()">Close</button>
-        </div>
-    </div>
-</div>
-
-<div id="toastContainer" style="position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;flex-direction:column;gap:8px;"></div>
+<div id="emToastBox"></div>
 
 <script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
 <script>
-// Initialize Quill
-var quill = new Quill('#emailEditor', {
-    theme: 'snow',
-    placeholder: 'Write your email content here...',
-    modules: {
-        toolbar: [
-            [{ 'header': [1, 2, 3, false] }],
-            ['bold', 'italic', 'underline', 'strike'],
-            [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-            ['link'], ['clean']
-        ]
+const EM_CSRF = window.GFX_CSRF_TOKEN || '';
+let emQuill = null;
+let emCsvToken = '';
+let emCsvFilename = '';
+let emMergeFields = ['first_name', 'name', 'email', 'company'];
+let emSamples = [
+    { email: 'ahmed@example.com', name: 'Ahmed Khan', merge: { email: 'ahmed@example.com', name: 'Ahmed Khan', first_name: 'Ahmed', company: 'Apex Builders', service: 'Brand Identity', offer_code: 'GFX20' } }
+];
+let emSampleIdx = 0;
+let emSpamTimer = null;
+
+function emToast(msg, type = 'success') {
+    const box = document.getElementById('emToastBox');
+    const el = document.createElement('div');
+    const color = type === 'success' ? '#059669' : (type === 'warn' ? '#d97706' : '#dc2626');
+    el.style.cssText = `background:#fff;border:1px solid #e2e8f0;border-left:4px solid ${color};border-radius:10px;padding:11px 16px;font-size:13px;font-weight:600;color:#0f172a;box-shadow:0 10px 25px rgba(15,23,42,.12);max-width:360px;`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3600);
+}
+
+async function emApiPost(action, formDataOrObj) {
+    const fd = (formDataOrObj instanceof FormData) ? formDataOrObj : new FormData();
+    if (!(formDataOrObj instanceof FormData) && formDataOrObj) {
+        Object.entries(formDataOrObj).forEach(([k, v]) => fd.append(k, v));
     }
-});
-
-function openBroadcastModal() {
-    document.getElementById('broadcastForm').reset();
-    quill.root.innerHTML = '';
-    document.getElementById('broadcastModal').classList.add('active');
-    document.body.style.overflow = 'hidden';
-}
-
-function closeBroadcastModal() {
-    document.getElementById('broadcastModal').classList.remove('active');
-    document.body.style.overflow = '';
-}
-
-function openViewModal(subject, id, sender, count, dateStr) {
-    document.getElementById('vSubject').textContent = subject;
-    document.getElementById('vSender').textContent = sender;
-    document.getElementById('vCount').textContent = count;
-    document.getElementById('vDate').textContent = dateStr;
-    
-    // Pull the raw HTML from the hidden div
-    const htmlContent = document.getElementById('html_content_' + id).textContent;
-    document.getElementById('vContent').innerHTML = htmlContent;
-
-    document.getElementById('viewModal').classList.add('active');
-    document.body.style.overflow = 'hidden';
-}
-
-function closeViewModal() {
-    document.getElementById('viewModal').classList.remove('active');
-    document.body.style.overflow = '';
-}
-
-function prepareForm() {
-    var htmlContent = quill.root.innerHTML;
-    if(htmlContent === '<p><br></p>' || htmlContent.trim() === '') {
-        alert('Please write a message before sending.');
-        return false;
+    fd.append('action', action);
+    if (!fd.has('_csrf_token') && EM_CSRF) fd.append('_csrf_token', EM_CSRF);
+    const resp = await fetch('newsletter_api.php', { method: 'POST', body: fd });
+    const raw = await resp.text();
+    try { return JSON.parse(raw.trim()); }
+    catch (_) {
+        const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
+        if (a !== -1 && b > a) return JSON.parse(raw.slice(a, b + 1));
+        return { ok: false, message: 'Unexpected server response.' };
     }
-    
-    document.getElementById('message_body').value = htmlContent;
-    
-    const btn = document.getElementById('bSubmit');
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
-    btn.style.opacity = '0.7';
-    btn.style.pointerEvents = 'none';
-    
-    return true;
 }
 
-// Toasts
-function showToast(msg, type='success') {
-    const color = type === 'success' ? '#10b981' : '#ef4444';
-    const t = document.createElement('div');
-    t.style.cssText = `background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 4px 12px rgba(0,0,0,.1);font-size:13.5px;min-width:220px;border-left:4px solid ${color};z-index:9999;`;
-    t.innerHTML = `<span style="font-weight:700;color:${color}">${type==='success'?'<i class="fas fa-check"></i>':'<i class="fas fa-times"></i>'}</span><span>${msg}</span>`;
-    document.getElementById('toastContainer').appendChild(t);
-    setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),300); }, 3500);
+// ── Campaign Queue Actions ──
+async function processBatchNow(cid, btn) {
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+    const res = await emApiPost('process_batch', { campaign_id: cid });
+    if (res.ok) {
+        emToast(res.message || `Batch complete: ${res.sent || 0} sent, ${res.failed || 0} failed, ${res.skipped || 0} skipped.`, res.quota_reached ? 'warn' : 'success');
+        setTimeout(() => location.reload(), 900);
+    } else {
+        emToast(res.error || res.message || 'Batch failed', 'error');
+        if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+    }
+}
+
+async function setCampaignStatus(cid, status) {
+    const res = await emApiPost('campaign_status', { campaign_id: cid, status });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 650); }
+    else emToast(res.message || 'Failed to update campaign', 'error');
+}
+
+async function retryFailed(cid) {
+    const res = await emApiPost('retry_failed', { campaign_id: cid });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 650); }
+    else emToast(res.message || 'Retry failed', 'error');
+}
+
+async function openCampaignLog(cid, title) {
+    document.getElementById('emLogTitle').textContent = 'Delivery Log: ' + title;
+    document.getElementById('emLogBody').innerHTML = '<div style="text-align:center;padding:30px;color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading delivery log...</div>';
+    document.getElementById('emLogModal').classList.add('active');
+    const r = await fetch('newsletter_api.php?action=campaign_log&campaign_id=' + cid);
+    const data = await r.json();
+    if (!data.ok || !data.rows || !data.rows.length) {
+        document.getElementById('emLogBody').innerHTML = '<div style="text-align:center;padding:24px;color:#94a3b8;">No queued recipient log entries for this campaign.</div>';
+        return;
+    }
+    let html = '<table class="em-table"><thead><tr><th>Recipient</th><th>Status</th><th>Time / Error</th></tr></thead><tbody>';
+    data.rows.forEach(row => {
+        const esc = s => String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        const stCls = row.status === 'sent' ? 'completed' : (row.status === 'failed' ? 'failed' : (row.status === 'pending' ? 'queued' : 'skipped'));
+        html += `<tr>
+            <td><strong>${esc(row.recipient_email)}</strong>${row.recipient_name ? '<div style="font-size:11px;color:#64748b;">' + esc(row.recipient_name) + '</div>' : ''}</td>
+            <td><span class="em-badge ${stCls}">${esc(row.status)}</span></td>
+            <td style="font-size:11.5px;color:${row.last_error ? '#dc2626' : '#64748b'};">${row.last_error ? esc(row.last_error) : esc(row.sent_at || 'Pending')}</td>
+        </tr>`;
+    });
+    html += '</tbody></table>';
+    document.getElementById('emLogBody').innerHTML = html;
+}
+function closeLogModal() { document.getElementById('emLogModal').classList.remove('active'); }
+
+// ── Composer, CSV Upload & Live Personalization ──
+function renderVarChips() {
+    const box = document.getElementById('emVarChips');
+    if (!box) return;
+    box.innerHTML = '';
+    emMergeFields.forEach(f => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'em-var-chip';
+        btn.textContent = '{{' + f + '}}';
+        btn.onclick = () => insertMergeVar(f);
+        box.appendChild(btn);
+    });
+}
+
+function insertMergeVar(key) {
+    const token = '{{' + key + '}}';
+    const target = document.getElementById('emInsertTarget')?.value || 'body';
+    if (target === 'subject') {
+        const inp = document.getElementById('emSubject');
+        const pos = inp.selectionStart ?? inp.value.length;
+        inp.value = inp.value.slice(0, pos) + token + inp.value.slice(pos);
+        inp.focus();
+    } else if (emQuill) {
+        const range = emQuill.getSelection(true);
+        const idx = range ? range.index : emQuill.getLength();
+        emQuill.insertText(idx, token);
+        emQuill.setSelection(idx + token.length);
+    }
+    onComposerInput();
+}
+
+function renderTemplateJS(tpl, mergeObj, escapeHtml) {
+    const norm = {};
+    Object.entries(mergeObj || {}).forEach(([k, v]) => { norm[k.toLowerCase().trim()] = String(v ?? ''); });
+    if (!norm.first_name && norm.name) norm.first_name = norm.name.trim().split(/\s+/)[0] || '';
+    return String(tpl || '').replace(/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^}]*))?\s*\}\}/g, (_, k, fb) => {
+        const key = k.toLowerCase();
+        let val = (norm[key] || '').trim();
+        if (!val) val = (fb && fb.trim()) ? fb.trim() : ((key === 'first_name' || key === 'name') ? 'there' : '');
+        if (!escapeHtml) return val;
+        return val.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    });
+}
+
+function stepPreview(delta) {
+    if (!emSamples.length) return;
+    emSampleIdx = (emSampleIdx + delta + emSamples.length) % emSamples.length;
+    updateLivePreview();
+}
+
+function updateLivePreview() {
+    const prevSub = document.getElementById('emPrevSubject');
+    if (!prevSub) return;
+    const sample = emSamples[emSampleIdx] || { email: 'sample@example.com', name: 'Sample User', merge: { first_name: 'Alex', name: 'Alex', company: 'Graphicafix' } };
+    const merge  = sample.merge || {};
+    const subjRaw = document.getElementById('emSubject')?.value || '';
+    const cat     = document.getElementById('emCategory')?.value || 'Newsletter';
+    const bodyRaw = emQuill ? emQuill.root.innerHTML : '';
+
+    const renderedSub  = renderTemplateJS(subjRaw, merge, false);
+    const renderedBody = renderTemplateJS(bodyRaw, merge, true);
+
+    document.getElementById('emPreviewCounter').textContent = `Sample ${emSampleIdx + 1} / ${emSamples.length}`;
+    document.getElementById('emPrevTo').textContent = (sample.name ? `${sample.name} <${sample.email}>` : sample.email);
+    prevSub.textContent = renderedSub || '(Type a subject to preview)';
+    document.getElementById('emPrevCat').textContent = cat;
+    document.getElementById('emPrevHeading').textContent = renderedSub || 'Your Campaign Heading';
+    document.getElementById('emPrevBody').innerHTML = (renderedBody && renderedBody !== '<p><br></p>')
+        ? renderedBody
+        : '<p style="color:#94a3b8;">Start typing your personalized message on the left...</p>';
+}
+
+function onComposerInput() {
+    updateLivePreview();
+    clearTimeout(emSpamTimer);
+    emSpamTimer = setTimeout(runSpamCheck, 350);
+}
+
+async function runSpamCheck() {
+    const subj = document.getElementById('emSubject')?.value || '';
+    const body = emQuill ? emQuill.root.innerHTML : '';
+    const fd = new FormData();
+    fd.append('subject', subj);
+    fd.append('body_html', body);
+    const res = await emApiPost('spam_check', fd);
+    if (!res.ok || !res.check) return;
+    const badge = document.getElementById('emSpamBadge');
+    const list  = document.getElementById('emSpamList');
+    badge.className = 'em-spam-score ' + res.check.status;
+    badge.textContent = `Score: ${res.check.score}/100`;
+    list.innerHTML = '';
+    if (!res.check.warnings.length) {
+        list.innerHTML = '<li style="color:#047857;font-weight:600;">Looks clean! Authenticated SMTP, plain-text fallback, and RFC 8058 One-Click Unsubscribe are ready.</li>';
+    } else {
+        res.check.warnings.forEach(w => {
+            const li = document.createElement('li');
+            li.style.color = w.level === 'error' ? '#dc2626' : '#b45309';
+            li.textContent = w.msg;
+            list.appendChild(li);
+        });
+    }
+}
+
+async function onAudienceChange() {
+    const mode = document.getElementById('emAudienceMode')?.value || 'csv_upload';
+    document.getElementById('emCsvWrap').style.display       = mode === 'csv_upload' ? 'block' : 'none';
+    document.getElementById('emPasteWrap').style.display     = mode === 'paste_list' ? 'block' : 'none';
+    const sumBox = document.getElementById('emAudienceSummary');
+
+    if (mode !== 'csv_upload' && mode !== 'paste_list') {
+        sumBox.style.display = 'block';
+        sumBox.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading audience...';
+        const r = await fetch('newsletter_api.php?action=preview_audience&audience=' + encodeURIComponent(mode));
+        const d = await r.json();
+        if (d.ok) {
+            sumBox.innerHTML = `<strong>${d.valid_count}</strong> eligible recipient(s) in <strong>${mode}</strong>`
+                + (d.skipped_suppressed > 0 ? ` &middot; <span style="color:#b45309;">${d.skipped_suppressed} suppressed skipped</span>` : '');
+            emMergeFields = d.merge_fields || ['first_name', 'name', 'email', 'company'];
+            if (d.samples && d.samples.length) { emSamples = d.samples; emSampleIdx = 0; }
+            renderVarChips();
+            updateLivePreview();
+        }
+    } else {
+        sumBox.style.display = 'none';
+    }
+}
+
+async function uploadCsvFile(file) {
+    if (!file) return;
+    emCsvFilename = file.name;
+    document.getElementById('emDropzoneTitle').innerHTML = `<i class="fas fa-spinner fa-spin"></i> Parsing ${file.name}...`;
+    const fd = new FormData();
+    fd.append('csv_file', file);
+    const res = await emApiPost('parse_csv', fd);
+    if (!res.ok) {
+        document.getElementById('emDropzoneTitle').textContent = 'Drop your CSV file here or click to browse';
+        emToast(res.message || 'Failed to parse CSV', 'error');
+        return;
+    }
+    emCsvToken = res.csv_token;
+    emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
+    if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
+    document.getElementById('emDropzoneTitle').innerHTML = `<i class="fas fa-check-circle" style="color:#059669;"></i> Loaded: ${file.name}`;
+    renderCsvStats('emCsvStats', res.stats, res.columns);
+    renderVarChips();
+    updateLivePreview();
+    emToast(`CSV ready: ${res.stats.valid_count} valid personalized recipients found.`);
+}
+
+async function parsePastedCsv() {
+    const txt = document.getElementById('emPasteInput')?.value || '';
+    const res = await emApiPost('parse_csv', { csv_text: txt });
+    if (!res.ok) { emToast(res.message || 'Could not parse list', 'error'); return; }
+    emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
+    if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
+    renderCsvStats('emPasteStats', res.stats, res.columns);
+    renderVarChips();
+    updateLivePreview();
+    emToast(`Parsed ${res.stats.valid_count} valid recipient(s).`);
+}
+
+function renderCsvStats(targetId, st, cols) {
+    const box = document.getElementById(targetId);
+    if (!box || !st) return;
+    box.innerHTML = `
+        <span class="em-csv-chip ok"><i class="fas fa-check"></i> ${st.valid_count} Eligible</span>
+        <span class="em-csv-chip">${st.total_rows} Rows</span>
+        ${st.duplicate_count > 0 ? `<span class="em-csv-chip warn">${st.duplicate_count} Duplicates removed</span>` : ''}
+        ${st.suppressed_count > 0 ? `<span class="em-csv-chip warn">${st.suppressed_count} Suppressed skipped</span>` : ''}
+        ${st.invalid_count > 0 ? `<span class="em-csv-chip warn">${st.invalid_count} Invalid skipped</span>` : ''}
+        <span class="em-csv-chip">${(cols || []).length} CSV Columns detected</span>
+    `;
+}
+
+async function sendTestEmail() {
+    const btn = document.getElementById('emBtnTest');
+    const orig = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+    const sample = emSamples[emSampleIdx] || { merge: {} };
+    const res = await emApiPost('send_test', {
+        test_email: document.getElementById('emTestEmail').value,
+        subject: document.getElementById('emSubject').value,
+        category: document.getElementById('emCategory').value,
+        body_html: emQuill ? emQuill.root.innerHTML : '',
+        sample_merge: JSON.stringify(sample.merge || {})
+    });
+    btn.disabled = false; btn.innerHTML = orig;
+    emToast(res.message || (res.ok ? 'Test sent!' : 'Test failed'), res.ok ? 'success' : 'error');
+}
+
+async function launchCampaign() {
+    const mode = document.getElementById('emAudienceMode').value;
+    if (mode === 'csv_upload' && !emCsvToken) {
+        emToast('Please upload a CSV file first.', 'error');
+        return;
+    }
+    if (!confirm('Queue this personalized email campaign for throttled SMTP delivery?')) return;
+
+    const btn = document.getElementById('emBtnLaunch');
+    const orig = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Queuing...';
+
+    const res = await emApiPost('create_campaign', {
+        audience_mode: mode,
+        csv_token: emCsvToken,
+        csv_label: emCsvFilename || 'CSV Upload',
+        paste_list: document.getElementById('emPasteInput')?.value || '',
+        subject: document.getElementById('emSubject').value,
+        category: document.getElementById('emCategory').value,
+        body_html: emQuill ? emQuill.root.innerHTML : '',
+        send_first_batch: document.getElementById('emSendFirstBatch')?.checked ? '1' : ''
+    });
+
+    if (res.ok) {
+        emToast(res.message || 'Campaign queued!');
+        setTimeout(() => { window.location.href = 'newsletter.php?tab=broadcasts'; }, 1000);
+    } else {
+        emToast(res.message || 'Failed to launch campaign', 'error');
+        btn.disabled = false; btn.innerHTML = orig;
+    }
+}
+
+// ── Subscribers & Suppressions ──
+function filterSubTable(q) {
+    const term = (q || '').toLowerCase().trim();
+    document.querySelectorAll('#emSubTable tbody tr[data-hay]').forEach(tr => {
+        tr.style.display = (!term || tr.dataset.hay.includes(term)) ? '' : 'none';
+    });
+}
+async function addSubscriber(e) {
+    e.preventDefault();
+    const res = await emApiPost('add_subscriber', {
+        email: document.getElementById('subNewEmail').value,
+        name: document.getElementById('subNewName').value,
+        company: document.getElementById('subNewCompany').value
+    });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 600); }
+    else emToast(res.message || 'Error', 'error');
+}
+async function toggleSubscriber(id) {
+    const res = await emApiPost('toggle_subscriber', { id });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 600); }
+    else emToast(res.message || 'Error', 'error');
+}
+async function deleteSubscriber(id) {
+    if (!confirm('Delete this subscriber?')) return;
+    const res = await emApiPost('delete_subscriber', { id });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 600); }
+    else emToast(res.message || 'Error', 'error');
+}
+async function addSuppression(e) {
+    e.preventDefault();
+    const res = await emApiPost('add_suppression', { email: document.getElementById('supNewEmail').value });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 600); }
+    else emToast(res.message || 'Error', 'error');
+}
+async function removeSuppression(id) {
+    if (!confirm('Remove from suppression list?')) return;
+    const res = await emApiPost('remove_suppression', { id });
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 600); }
+    else emToast(res.message || 'Error', 'error');
+}
+
+// ── SMTP Settings ──
+function toggleSmtpMode() {
+    const mode = document.getElementById('setSenderMode')?.value || 'mailbox_account';
+    const mb = document.getElementById('setMailboxBox');
+    const cs = document.getElementById('setCustomSmtpBox');
+    if (mb) mb.style.display = mode === 'mailbox_account' ? 'block' : 'none';
+    if (cs) cs.style.display = mode === 'custom_smtp' ? 'block' : 'none';
+}
+function applySmtpPreset(key) {
+    const map = {
+        hostinger: { host: 'smtp.hostinger.com', port: 465, enc: 'ssl', hr: 40, day: 90 },
+        brevo:     { host: 'smtp-relay.brevo.com', port: 587, enc: 'tls', hr: 100, day: 290 },
+        ses:       { host: 'email-smtp.us-east-1.amazonaws.com', port: 587, enc: 'tls', hr: 500, day: 5000 },
+        resend:    { host: 'smtp.resend.com', port: 465, enc: 'ssl', hr: 100, day: 1000 }
+    };
+    const p = map[key];
+    if (!p) return;
+    document.getElementById('setSmtpHost').value = p.host;
+    document.getElementById('setSmtpPort').value = p.port;
+    document.getElementById('setSmtpEnc').value  = p.enc;
+    document.getElementById('setHourlyLimit').value = p.hr;
+    document.getElementById('setDailyLimit').value  = p.day;
+    emToast(`Applied ${key.toUpperCase()} preset — enter your username/key and click Save.`);
+}
+async function saveSmtpSettings(e) {
+    e.preventDefault();
+    const res = await emApiPost('save_smtp', new FormData(e.target));
+    if (res.ok) { emToast(res.message); setTimeout(() => location.reload(), 700); }
+    else emToast(res.message || 'Failed to save', 'error');
+}
+async function testSmtpConnection(btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing...';
+    const res = await emApiPost('test_smtp', {});
+    btn.disabled = false; btn.innerHTML = orig;
+    emToast(res.message || (res.ok ? 'Connected!' : 'Failed'), res.ok ? 'success' : 'error');
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    <?php if (isset($_GET['success'])): ?> showToast('Broadcast sent successfully!'); <?php endif; ?>
-    <?php if (isset($_GET['error']) && $_GET['error'] == 'empty'): ?> showToast('Subject and body cannot be empty.', 'error'); <?php endif; ?>
-    <?php if (isset($_GET['error']) && $_GET['error'] == 'nosubs'): ?> showToast('You have no subscribers yet.', 'error'); <?php endif; ?>
-});
+    toggleSmtpMode();
 
-// Escape key closes modals
-document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeBroadcastModal(); closeViewModal(); }
+    const editorEl = document.getElementById('emQuillEditor');
+    if (editorEl) {
+        emQuill = new Quill('#emQuillEditor', {
+            theme: 'snow',
+            placeholder: 'Hi {{first_name|there}},\n\nWrite your personalized message here...',
+            modules: {
+                toolbar: [
+                    [{ 'header': [2, 3, false] }],
+                    ['bold', 'italic', 'underline'],
+                    [{ 'list': 'ordered' }, { 'list': 'bullet' }],
+                    ['link'],
+                    ['clean']
+                ]
+            }
+        });
+        emQuill.on('text-change', onComposerInput);
+        renderVarChips();
+        updateLivePreview();
+        runSpamCheck();
+
+        // Drag & drop support on CSV dropzone
+        const dz = document.getElementById('emDropzone');
+        if (dz) {
+            ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dragover'); }));
+            ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('dragover'); }));
+            dz.addEventListener('drop', e => {
+                const file = e.dataTransfer?.files?.[0];
+                if (file) uploadCsvFile(file);
+            });
+        }
+    }
 });
 </script>
 

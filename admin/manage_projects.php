@@ -7,7 +7,7 @@ if (in_array($role, ['client', 'client_sub'])) {
     exit;
 }
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sales', 'hrm', 'user'])) {
+if (!gfx_has_module_access($role, 'projects_view') && !gfx_has_module_access($role, 'projects_manage')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

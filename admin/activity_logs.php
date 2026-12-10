@@ -1,8 +1,8 @@
 <?php
 include 'dashboard_header.php';
 
-// Access check: Only administrative and management roles can view system activity logs
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'pm'])) {
+// Access check: Module-based RBAC (Role Defaults + Per-User Overrides)
+if (!gfx_has_module_access($role, 'activity_logs')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

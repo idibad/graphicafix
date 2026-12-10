@@ -8,6 +8,25 @@ if (!gfx_can_manage_invoices($role)) {
     exit;
 }
 
+// ── Currency FX Rate Actions (POST + CSRF + Super Admin) ─────────────────────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['fx_action'])) {
+    gfx_require_csrf(false, 'manage_invoices.php');
+    $fxAct = trim((string)$_POST['fx_action']);
+    if ($fxAct === 'refresh_live') {
+        $ref = gfx_get_pkr_rates($conn, true, true);
+        $_SESSION['toast_msg']  = !empty($ref['live_synced'])
+            ? 'Live FX exchange rates refreshed successfully.'
+            : 'Could not reach live FX API; kept existing cached rates.';
+        $_SESSION['toast_type'] = !empty($ref['live_synced']) ? 'success' : 'error';
+    } elseif ($fxAct === 'save_manual' && isset($_POST['fx_rates']) && is_array($_POST['fx_rates'])) {
+        $cnt = gfx_save_manual_pkr_rates($conn, $_POST['fx_rates']);
+        $_SESSION['toast_msg']  = $cnt > 0 ? "Updated {$cnt} custom PKR exchange rate(s)." : 'No valid rates provided.';
+        $_SESSION['toast_type'] = $cnt > 0 ? 'success' : 'error';
+    }
+    header("Location: manage_invoices.php");
+    exit;
+}
+
 // ── Quick actions (POST + CSRF + Double-Validation ONLY) ─────────────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_action'], $_POST['id'])) {
     gfx_require_csrf(false, 'manage_invoices.php');
@@ -97,40 +116,49 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
 $conn->query("UPDATE invoices SET status='overdue' WHERE due_date < CURDATE() AND status='sent'");
 $conn->query("UPDATE quotations SET status='expired' WHERE valid_until < CURDATE() AND status IN ('draft','sent')");
 
-// ── Stats ─────────────────────────────────────────────────────────────────────
+// ── Currency Conversion Layer (Auto-converts USD/EUR/GBP/AED/etc. -> PKR) ────
+$fxData  = gfx_get_pkr_rates($conn);
+$fxRates = $fxData['rates'];
+$fxMult  = gfx_pkr_sql_multiplier('currency', $fxRates);
+
+// ── Stats (All monetary totals normalized to PKR) ────────────────────────────
 $invStats = $conn->query("
     SELECT
-        COUNT(*)                                        AS total,
-        SUM(total_amount)                               AS total_value,
-        SUM(IF(status='paid',    total_amount, 0))      AS paid_value,
-        SUM(IF(status='overdue', total_amount, 0))      AS overdue_value,
-        SUM(IF(status='sent',    total_amount, 0))      AS pending_value,
-        SUM(amount_due)                                 AS total_due,
-        COUNT(IF(status='paid',    1, NULL))            AS paid_count,
-        COUNT(IF(status='overdue', 1, NULL))            AS overdue_count,
-        COUNT(IF(status='sent',    1, NULL))            AS sent_count,
-        COUNT(IF(status='draft',   1, NULL))            AS draft_count,
-        COUNT(IF(status='cancelled',1,NULL))            AS cancelled_count
+        COUNT(*)                                                                  AS total,
+        SUM(total_amount * {$fxMult})                                             AS total_value,
+        SUM(IF(status='paid',    total_amount * {$fxMult}, 0))                    AS paid_value,
+        SUM(IF(status='overdue', amount_due   * {$fxMult}, 0))                    AS overdue_value,
+        SUM(IF(status='sent',    amount_due   * {$fxMult}, 0))                    AS pending_value,
+        SUM(IF(status IN ('sent','overdue'), amount_due * {$fxMult}, 0))          AS total_due,
+        COUNT(IF(status='paid',      1, NULL))                                    AS paid_count,
+        COUNT(IF(status='overdue',   1, NULL))                                    AS overdue_count,
+        COUNT(IF(status='sent',      1, NULL))                                    AS sent_count,
+        COUNT(IF(status='draft',     1, NULL))                                    AS draft_count,
+        COUNT(IF(status='cancelled', 1, NULL))                                    AS cancelled_count,
+        COUNT(IF(UPPER(TRIM(COALESCE(currency,'PKR'))) <> 'PKR', 1, NULL))        AS fx_invoice_count
     FROM invoices
 ")->fetch_assoc();
 
 $quotStats = $conn->query("
     SELECT
-        COUNT(*)                                           AS total,
-        COUNT(IF(status='draft',    1, NULL))             AS draft_count,
-        COUNT(IF(status='sent',     1, NULL))             AS sent_count,
-        COUNT(IF(status='accepted', 1, NULL))             AS accepted_count,
-        COUNT(IF(status='rejected', 1, NULL))             AS rejected_count,
-        COUNT(IF(status='expired',  1, NULL))             AS expired_count,
-        SUM(total_amount)                                  AS total_value,
-        SUM(IF(status='accepted', total_amount, 0))       AS accepted_value
+        COUNT(*)                                                  AS total,
+        COUNT(IF(status='draft',    1, NULL))                     AS draft_count,
+        COUNT(IF(status='sent',     1, NULL))                     AS sent_count,
+        COUNT(IF(status='accepted', 1, NULL))                     AS accepted_count,
+        COUNT(IF(status='rejected', 1, NULL))                     AS rejected_count,
+        COUNT(IF(status='expired',  1, NULL))                     AS expired_count,
+        SUM(total_amount * {$fxMult})                             AS total_value,
+        SUM(IF(status='accepted', total_amount * {$fxMult}, 0))   AS accepted_value
     FROM quotations
 ")->fetch_assoc();
 
 // ── Active tab & filters (strictly whitelisted — prevents SQLi) ───────────────
-$activeTab  = in_array($_GET['tab'] ?? 'invoices', ['invoices', 'quotations'], true) ? $_GET['tab'] : 'invoices';
-$invFilter  = in_array($_GET['filter'] ?? 'all', ['all', 'draft', 'sent', 'paid', 'overdue', 'cancelled'], true) ? $_GET['filter'] : 'all';
-$quotFilter = in_array($_GET['qfilter'] ?? 'all', ['all', 'draft', 'sent', 'accepted', 'rejected', 'expired'], true) ? $_GET['qfilter'] : 'all';
+$rawTab     = $_GET['tab']     ?? 'invoices';
+$rawFilter  = $_GET['filter']  ?? 'all';
+$rawQFilter = $_GET['qfilter'] ?? 'all';
+$activeTab  = in_array($rawTab, ['invoices', 'quotations'], true) ? $rawTab : 'invoices';
+$invFilter  = in_array($rawFilter, ['all', 'draft', 'sent', 'paid', 'overdue', 'cancelled'], true) ? $rawFilter : 'all';
+$quotFilter = in_array($rawQFilter, ['all', 'draft', 'sent', 'accepted', 'rejected', 'expired'], true) ? $rawQFilter : 'all';
 
 // ── Fetch (parameterized) ─────────────────────────────────────────────────────
 if ($invFilter !== 'all') {
@@ -185,6 +213,27 @@ function quotBadge($s) {
         <a href="create_quotation.php" class="btn btn-secondary"><i class="fas fa-file-alt"></i> New Quotation</a>
         <a href="create_invoice.php"   class="btn btn-primary"><i class="fas fa-plus"></i> New Invoice</a>
         <?php endif; ?>
+    </div>
+</div>
+
+<!-- ── Currency Conversion Bar ────────────────────────────────────────────── -->
+<div class="fx-rate-bar">
+    <div class="fx-rate-items">
+        <span class="fx-rate-title"><i class="fas fa-exchange-alt"></i> Totals Converted to PKR:</span>
+        <?php foreach (['USD', 'EUR', 'GBP', 'AED'] as $fc): ?>
+            <span class="fx-rate-pill">1 <?= $fc ?> = <strong><?= number_format($fxRates[$fc] ?? 1, 2) ?></strong> PKR</span>
+        <?php endforeach; ?>
+        <?php if (!empty($fxData['updated_at'])): ?>
+            <span class="fx-rate-meta">(<?= $fxData['source'] === 'manual' ? 'Manual' : ($fxData['source'] === 'live_api' ? 'Live' : 'Default') ?> &middot; <?= date('M d, H:i', strtotime($fxData['updated_at'])) ?>)</span>
+        <?php endif; ?>
+    </div>
+    <div class="fx-rate-actions">
+        <form method="POST" action="manage_invoices.php" style="display:inline;margin:0;">
+            <?= gfx_csrf_field() ?>
+            <input type="hidden" name="fx_action" value="refresh_live">
+            <button type="submit" class="fx-mini-btn" title="Fetch latest market exchange rates"><i class="fas fa-sync-alt"></i> Refresh Live</button>
+        </form>
+        <button type="button" class="fx-mini-btn" onclick="openFxModal()"><i class="fas fa-sliders-h"></i> Edit Rates</button>
     </div>
 </div>
 
@@ -319,10 +368,27 @@ function quotBadge($s) {
                             <div class="overdue-days"><?= ceil((time()-strtotime($inv['due_date']))/86400) ?>d late</div>
                         <?php endif; ?>
                     </td>
-                    <td><strong><?= $inv['currency'] ?> <?= number_format($inv['total_amount'],0) ?></strong></td>
-                    <td style="color:#22c55e;"><?= $inv['currency'] ?> <?= number_format($inv['amount_paid'],0) ?></td>
+                    <?php
+                        $rowCurr = strtoupper(trim((string)($inv['currency'] ?? 'PKR')));
+                        $isFxRow = ($rowCurr !== '' && $rowCurr !== 'PKR');
+                    ?>
+                    <td>
+                        <strong><?= htmlspecialchars($rowCurr) ?> <?= number_format($inv['total_amount'], 0) ?></strong>
+                        <?php if ($isFxRow): ?>
+                            <div class="fx-equiv">&approx; PKR <?= number_format(gfx_to_pkr((float)$inv['total_amount'], $rowCurr, $fxRates), 0) ?></div>
+                        <?php endif; ?>
+                    </td>
+                    <td style="color:#22c55e;">
+                        <?= htmlspecialchars($rowCurr) ?> <?= number_format($inv['amount_paid'], 0) ?>
+                        <?php if ($isFxRow && (float)$inv['amount_paid'] > 0): ?>
+                            <div class="fx-equiv">&approx; PKR <?= number_format(gfx_to_pkr((float)$inv['amount_paid'], $rowCurr, $fxRates), 0) ?></div>
+                        <?php endif; ?>
+                    </td>
                     <td style="color:<?= $inv['amount_due']>0 ? '#e53e3e' : '#22c55e' ?>;">
-                        <?= $inv['currency'] ?> <?= number_format($inv['amount_due'],0) ?>
+                        <?= htmlspecialchars($rowCurr) ?> <?= number_format($inv['amount_due'], 0) ?>
+                        <?php if ($isFxRow && (float)$inv['amount_due'] > 0): ?>
+                            <div class="fx-equiv">&approx; PKR <?= number_format(gfx_to_pkr((float)$inv['amount_due'], $rowCurr, $fxRates), 0) ?></div>
+                        <?php endif; ?>
                     </td>
                     <td><span class="badge <?= invBadge($inv['status']) ?>"><?= ucfirst($inv['status']) ?></span></td>
                     <td>
@@ -440,7 +506,16 @@ function quotBadge($s) {
                             <div style="font-size:11px;color:#22c55e;"><?= ceil((strtotime($q['valid_until'])-time())/86400) ?>d left</div>
                         <?php endif; ?>
                     </td>
-                    <td><strong><?= $q['currency'] ?> <?= number_format($q['total_amount'],0) ?></strong></td>
+                    <?php
+                        $qCurr = strtoupper(trim((string)($q['currency'] ?? 'PKR')));
+                        $isQFx = ($qCurr !== '' && $qCurr !== 'PKR');
+                    ?>
+                    <td>
+                        <strong><?= htmlspecialchars($qCurr) ?> <?= number_format($q['total_amount'], 0) ?></strong>
+                        <?php if ($isQFx): ?>
+                            <div class="fx-equiv">&approx; PKR <?= number_format(gfx_to_pkr((float)$q['total_amount'], $qCurr, $fxRates), 0) ?></div>
+                        <?php endif; ?>
+                    </td>
                     <td><span class="badge <?= quotBadge($q['status']) ?>"><?= ucfirst($q['status']) ?></span></td>
                     <td>
                         <?php if ($q['converted_invoice_id']): ?>
@@ -526,6 +601,33 @@ function quotBadge($s) {
 .action-btn { width:28px; height:28px; border-radius:6px; border:1px solid #e5e7eb; background:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; text-decoration:none; transition:all .15s; }
 .action-btn:hover { background:#f0f5f4; border-color:#024442; }
 .action-danger:hover { background:#fff5f5; border-color:#e53e3e; }
+
+/* FX Conversion Bar & Equivalents */
+.fx-rate-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 11px;
+    padding: 9px 14px;
+    margin-bottom: 14px;
+    font-size: 12px;
+}
+.fx-rate-items { display:flex; align-items:center; flex-wrap:wrap; gap:7px; color:#475569; }
+.fx-rate-title { font-weight:700; color:#024442; display:inline-flex; align-items:center; gap:5px; }
+.fx-rate-pill { background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:2px 9px; font-size:11.5px; color:#334155; }
+.fx-rate-meta { font-size:11px; color:#94a3b8; }
+.fx-rate-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.fx-mini-btn {
+    display:inline-flex; align-items:center; gap:5px; padding:4px 10px;
+    border-radius:7px; border:1px solid #cbd5e1; background:#fff; color:#334155;
+    font-size:11.5px; font-weight:700; cursor:pointer; transition:all .15s;
+}
+.fx-mini-btn:hover { border-color:#024442; color:#024442; background:#f0fdfa; }
+.fx-equiv { font-size:11px; color:#64748b; font-weight:500; margin-top:2px; white-space:nowrap; }
 </style>
 
 <form id="financeActionForm" method="POST" action="manage_invoices.php" style="display:none;">
@@ -564,7 +666,47 @@ function showScreenshot(src) {
 function closeScreenshotModal() {
     document.getElementById('screenshotModal').style.display = 'none';
 }
+function openFxModal() {
+    const m = document.getElementById('fxRatesModal');
+    if (m) { m.classList.add('active'); m.style.display = 'flex'; }
+}
+function closeFxModal() {
+    const m = document.getElementById('fxRatesModal');
+    if (m) { m.classList.remove('active'); m.style.display = 'none'; }
+}
 </script>
+
+<!-- Edit Exchange Rates Modal -->
+<div id="fxRatesModal" class="modal-overlay" onclick="if(event.target===this)closeFxModal()" style="display:none;">
+    <div class="modal-content" style="max-width:480px;">
+        <div class="modal-header" style="background:#024442;color:#fff;padding:18px 22px;display:flex;justify-content:space-between;align-items:center;">
+            <h4 style="margin:0;font-size:1.05rem;font-weight:800;color:#fff;"><i class="fas fa-exchange-alt"></i> PKR Exchange Rates</h4>
+            <button type="button" onclick="closeFxModal()" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">&times;</button>
+        </div>
+        <form method="POST" action="manage_invoices.php">
+            <?= gfx_csrf_field() ?>
+            <input type="hidden" name="fx_action" value="save_manual">
+            <div class="modal-body" style="padding:20px 22px;">
+                <p style="margin:0 0 14px;font-size:12.5px;color:#64748b;">
+                    Enter how many <strong>PKR</strong> equal <strong>1 unit</strong> of each foreign currency. Custom rates stay pinned until you click <em>Refresh Live</em>.
+                </p>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                    <?php foreach (['USD', 'EUR', 'GBP', 'AED', 'SAR', 'CAD', 'AUD'] as $fc): ?>
+                    <div>
+                        <label style="display:block;font-size:12px;font-weight:700;color:#1e293b;margin-bottom:4px;">1 <?= $fc ?> in PKR</label>
+                        <input type="number" step="0.01" min="0.01" name="fx_rates[<?= $fc ?>]" value="<?= htmlspecialchars(number_format((float)($fxRates[$fc] ?? 1), 2, '.', '')) ?>" required
+                            style="width:100%;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13.5px;box-sizing:border-box;">
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <div class="modal-footer" style="padding:14px 22px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;justify-content:flex-end;gap:8px;">
+                <button type="button" class="btn btn-secondary" onclick="closeFxModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Rates</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <!-- Screenshot Preview Modal -->
 <div id="screenshotModal" class="modal-overlay" onclick="if(event.target===this)closeScreenshotModal()" style="display:none;">

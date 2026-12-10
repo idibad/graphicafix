@@ -13,7 +13,7 @@ $u_stmt->execute();
 $u_row = $u_stmt->get_result()->fetch_assoc();
 $role = strtolower($u_row['role'] ?? '');
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager'])) {
+if (!gfx_can_manage_projects($role)) {
     http_response_code(403);
     die('Access Denied. Insufficient permissions to export project data.');
 }

@@ -18,7 +18,7 @@ $username = $_SESSION['username'] ?? '';
 $user_id  = $_SESSION['user_id'] ?? 0;
 $role     = strtolower($_SESSION['role'] ?? 'user');
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'sales'])) {
+if (!gfx_can_access_procurement($role)) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

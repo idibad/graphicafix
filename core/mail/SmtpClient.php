@@ -230,7 +230,19 @@ class SmtpClient {
         }
 
         $baseHeaders[] = 'MIME-Version: 1.0';
-        $baseHeaders[] = 'X-Mailer: Graphicafix Mailbox';
+        $baseHeaders[] = 'X-Mailer: ' . self::sanitizeHeaderValue((string)($params['x_mailer'] ?? 'Graphicafix Mailbox'));
+
+        if (!empty($params['extra_headers']) && is_array($params['extra_headers'])) {
+            $blocked = ['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'mime-version', 'content-type', 'content-transfer-encoding'];
+            foreach ($params['extra_headers'] as $hName => $hVal) {
+                $cleanName = preg_replace('/[^A-Za-z0-9-]/', '', (string)$hName);
+                $cleanVal  = self::sanitizeHeaderValue((string)$hVal);
+                if ($cleanName === '' || $cleanVal === '' || in_array(strtolower($cleanName), $blocked, true)) {
+                    continue;
+                }
+                $baseHeaders[] = "{$cleanName}: {$cleanVal}";
+            }
+        }
 
         $altBoundary = 'gfx_alt_' . bin2hex(random_bytes(10));
         $altBody  = "--{$altBoundary}\r\n";

@@ -31,9 +31,8 @@ $stmt->close();
 
 $role = strtolower((string)($u['role'] ?? ''));
 $status = strtolower(trim((string)($u['status'] ?? 'active')));
-$allowed_roles = ['super_admin', 'superadmin', 'admin', 'manager'];
 
-if (!$u || $status !== 'active' || !in_array($role, $allowed_roles, true)) {
+if (!$u || $status !== 'active' || !gfx_has_module_access($role, 'blogs')) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'You do not have permission to upload blog images.']);
     exit;

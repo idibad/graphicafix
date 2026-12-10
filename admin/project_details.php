@@ -6,7 +6,7 @@ require_once __DIR__ . '/../core/task_assignees_helper.php';
 ensureTaskUserSchema($conn);
 
 // Check permissions
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'teacher', 'user', 'manager', 'sales'])) {
+if (!gfx_has_module_access($role, 'projects_view') && !gfx_has_module_access($role, 'projects_manage')) {
     header('location:index.php');
     exit;
 }

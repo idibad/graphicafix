@@ -24,8 +24,8 @@ if (empty($_SESSION['user_id']) || empty($_SESSION['username'])) {
 $userId = (int)$_SESSION['user_id'];
 $role   = strtolower(trim((string)($_SESSION['role'] ?? '')));
 
-if (!MailSyncService::isInternalStaffRole($role)) {
-    mailJson(['ok' => false, 'message' => 'Access denied. Internal staff only.'], 403);
+if (!MailSyncService::isInternalStaffRole($role) || (function_exists('gfx_has_module_access') && !gfx_has_module_access($role, 'mailbox'))) {
+    mailJson(['ok' => false, 'message' => 'Access denied. Mailbox access is disabled for your account.'], 403);
 }
 
 if (!$conn || !($conn instanceof mysqli)) {

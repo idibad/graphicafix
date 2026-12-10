@@ -141,13 +141,11 @@ function fetchUser($conn) {
     if (!in_array('work_mode', $cols)) {
         $conn->query("ALTER TABLE users ADD COLUMN work_mode VARCHAR(20) NOT NULL DEFAULT 'remote' AFTER job_title");
     }
+    if (function_exists('gfx_ensure_module_overrides_column')) {
+        gfx_ensure_module_overrides_column($conn);
+    }
 
-
-    $has_status = in_array('status', $cols);
-    
-    $query = $has_status ? 
-        "SELECT user_id, name, gender, work_mode, email, username, role, status, client_id FROM users WHERE user_id = ?" : 
-        "SELECT user_id, name, gender, work_mode, email, username, role, client_id FROM users WHERE user_id = ?";
+    $query = "SELECT user_id, name, gender, work_mode, email, username, role, status, client_id, module_overrides FROM users WHERE user_id = ?";
         
     $stmt = $conn->prepare($query);
     if (!$stmt) {
@@ -166,6 +164,12 @@ function fetchUser($conn) {
         }
         $user['gender'] = !empty($user['gender']) ? ucfirst(strtolower(trim($user['gender']))) : 'Male';
         $user['work_mode'] = (!empty($user['work_mode']) && strtolower(trim($user['work_mode'])) === 'onsite') ? 'onsite' : 'remote';
+        $user['module_overrides'] = function_exists('gfx_parse_module_overrides')
+            ? gfx_parse_module_overrides($user['module_overrides'] ?? null)
+            : ['grant' => [], 'revoke' => []];
+        $user['effective_modules'] = function_exists('gfx_effective_modules')
+            ? gfx_effective_modules($user['role'] ?? 'user', $user['module_overrides'])
+            : [];
         // Add success flag to the response
         $user['success'] = true;
         echo json_encode($user);
@@ -219,6 +223,18 @@ function saveUser($conn) {
     if (!in_array('work_mode', $cols)) {
         $conn->query("ALTER TABLE users ADD COLUMN work_mode VARCHAR(20) NOT NULL DEFAULT 'remote' AFTER job_title");
     }
+    if (function_exists('gfx_ensure_module_overrides_column')) {
+        gfx_ensure_module_overrides_column($conn);
+    }
+
+    // Compute clean minimal module override deltas (classified modules & super_admin automatically protected)
+    $module_access_submitted = (isset($_POST['module_access_submitted']) && $_POST['module_access_submitted'] === '1');
+    $submitted_modules = (isset($_POST['modules']) && is_array($_POST['modules'])) ? $_POST['modules'] : [];
+    $computed_deltas = null;
+    if ($module_access_submitted && function_exists('gfx_compute_override_deltas')) {
+        $computed_deltas = gfx_compute_override_deltas($role, $submitted_modules);
+    }
+    $module_overrides_json = ($computed_deltas !== null) ? json_encode($computed_deltas) : null;
     
     if ($user_id > 0) {
         // UPDATE existing user
@@ -227,6 +243,24 @@ function saveUser($conn) {
         if ($user_id == $_SESSION['user_id'] && strtolower($status) === 'deactivated') {
             echo json_encode(['success' => false, 'message' => 'You cannot deactivate your own account']);
             return;
+        }
+
+        // Preserve existing overrides only if the form did not submit module controls at all
+        $prev_overrides_raw = null;
+        $prev_stmt = $conn->prepare("SELECT username, role, module_overrides FROM users WHERE user_id = ? LIMIT 1");
+        if ($prev_stmt) {
+            $prev_stmt->bind_param("i", $user_id);
+            $prev_stmt->execute();
+            $prev_row = $prev_stmt->get_result()->fetch_assoc();
+            $prev_stmt->close();
+            if ($prev_row) {
+                $prev_overrides_raw = $prev_row['module_overrides'] ?? null;
+                if (!$module_access_submitted) {
+                    $module_overrides_json = (strtolower($role) === 'super_admin' || in_array(strtolower($role), ['student', 'client', 'client_sub'], true))
+                        ? null
+                        : $prev_overrides_raw;
+                }
+            }
         }
 
         // Check if email is already taken by another user
@@ -251,14 +285,22 @@ function saveUser($conn) {
             }
             
             $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $conn->prepare("UPDATE users SET name = ?, gender = ?, work_mode = ?, email = ?, role = ?, status = ?, password = ?, client_id = ? WHERE user_id = ?");
-            $stmt->bind_param("sssssssii", $name, $gender, $work_mode, $email, $role, $status, $hashed_password, $client_id, $user_id);
+            $stmt = $conn->prepare("UPDATE users SET name = ?, gender = ?, work_mode = ?, email = ?, role = ?, status = ?, password = ?, client_id = ?, module_overrides = ? WHERE user_id = ?");
+            $stmt->bind_param("sssssssisi", $name, $gender, $work_mode, $email, $role, $status, $hashed_password, $client_id, $module_overrides_json, $user_id);
         } else {
-            $stmt = $conn->prepare("UPDATE users SET name = ?, gender = ?, work_mode = ?, email = ?, role = ?, status = ?, client_id = ? WHERE user_id = ?");
-            $stmt->bind_param("ssssssii", $name, $gender, $work_mode, $email, $role, $status, $client_id, $user_id);
+            $stmt = $conn->prepare("UPDATE users SET name = ?, gender = ?, work_mode = ?, email = ?, role = ?, status = ?, client_id = ?, module_overrides = ? WHERE user_id = ?");
+            $stmt->bind_param("ssssssisi", $name, $gender, $work_mode, $email, $role, $status, $client_id, $module_overrides_json, $user_id);
         }
         
         if ($stmt->execute()) {
+            if ($module_access_submitted && $prev_overrides_raw !== $module_overrides_json && function_exists('logActivity')) {
+                $g_list = $computed_deltas['grant'] ?? [];
+                $r_list = $computed_deltas['revoke'] ?? [];
+                $desc = ($computed_deltas === null)
+                    ? "Reset custom module access for user '{$name}' (#{$user_id}) to '{$role}' defaults."
+                    : "Updated module overrides for '{$name}' (#{$user_id}, role: {$role}): +[" . implode(', ', $g_list) . "] -[" . implode(', ', $r_list) . "]";
+                logActivity($conn, 'update_user_modules', $desc, 'user', $user_id);
+            }
             echo json_encode(['success' => true, 'message' => 'User updated successfully']);
         } else {
             echo json_encode(['success' => false, 'message' => 'Failed to update user: ' . $stmt->error]);
@@ -314,10 +356,22 @@ function saveUser($conn) {
         
         // Hash password and insert
         $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $conn->prepare("INSERT INTO users (name, gender, work_mode, email, username, role, status, password, client_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
-        $stmt->bind_param("ssssssssi", $name, $gender, $work_mode, $email, $username, $role, $status, $hashed_password, $client_id);
+        $stmt = $conn->prepare("INSERT INTO users (name, gender, work_mode, email, username, role, status, password, client_id, module_overrides, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+        $stmt->bind_param("ssssssssis", $name, $gender, $work_mode, $email, $username, $role, $status, $hashed_password, $client_id, $module_overrides_json);
         
         if ($stmt->execute()) {
+            $new_uid = (int)$stmt->insert_id;
+            if ($computed_deltas !== null && function_exists('logActivity')) {
+                $g_list = $computed_deltas['grant'] ?? [];
+                $r_list = $computed_deltas['revoke'] ?? [];
+                logActivity(
+                    $conn,
+                    'update_user_modules',
+                    "Created user '{$name}' (#{$new_uid}, role: {$role}) with module overrides: +[" . implode(', ', $g_list) . "] -[" . implode(', ', $r_list) . "]",
+                    'user',
+                    $new_uid
+                );
+            }
             // Send welcome email
             require_once __DIR__ . '/../core/task_email_helper.php';
             $heading = "Welcome to Graphicafix!";

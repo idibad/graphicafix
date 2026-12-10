@@ -54,13 +54,16 @@ if ($preset === 'today') {
 // Determine active quick preset for UI highlight
 $active_preset = $preset;
 if ($active_preset === '') {
-    $today_d = date('Y-m-d');
-    $week_d  = date('Y-m-d', strtotime('monday this week'));
-    $month_d = date('Y-m-01');
+    $today_d     = date('Y-m-d');
+    $yesterday_d = date('Y-m-d', strtotime('-1 day'));
+    $week_d      = date('Y-m-d', strtotime('monday this week'));
+    $month_d     = date('Y-m-01');
     if ($filter_start_date === '' && $filter_end_date === '' && $filter_date === '') {
         $active_preset = 'all';
     } elseif ($filter_start_date === $today_d && $filter_end_date === $today_d) {
         $active_preset = 'today';
+    } elseif ($filter_start_date === $yesterday_d && $filter_end_date === $yesterday_d) {
+        $active_preset = 'yesterday';
     } elseif ($filter_start_date === $week_d && $filter_end_date === $today_d) {
         $active_preset = 'week';
     } elseif ($filter_start_date === $month_d && $filter_end_date === $today_d) {
@@ -174,6 +177,14 @@ $reports_sql = "
     LIMIT $limit OFFSET $offset
 ";
 $reports_result = $conn->query($reports_sql);
+$reports_rows   = [];
+$reports_by_id  = [];
+if ($reports_result) {
+    while ($r_item = $reports_result->fetch_assoc()) {
+        $reports_rows[] = $r_item;
+        $reports_by_id[(int)$r_item['id']] = $r_item;
+    }
+}
 $total_pages    = (int)ceil($total_records / $limit);
 
 // Check if current user already submitted today (with project details)
@@ -187,10 +198,15 @@ $stmt = $conn->prepare("
 $stmt->bind_param("is", $user_id, $today_str);
 $stmt->execute();
 $today_report = $stmt->get_result()->fetch_assoc();
+if ($today_report) {
+    $reports_by_id[(int)$today_report['id']] = $today_report;
+}
 
 // Build URL query strings for exports, blockers shortcut, and pagination
 $current_params = $_GET;
 unset($current_params['page']);
+$export_csv_url = 'dpr_export.php?' . http_build_query(array_merge($current_params, ['format' => 'csv']));
+$export_pdf_url = 'dpr_export.php?' . http_build_query(array_merge($current_params, ['format' => 'pdf', 'preview' => 1]));
 
 $blocker_toggle_params = $current_params;
 if ($filter_blockers === 1) {
@@ -998,6 +1014,62 @@ textarea.dpr-input {
 }
 
 /* Modal Form Layout */
+.dpr-date-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 9px;
+    background: var(--dpr-brand-soft);
+    border: 1px solid #ccece2;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+.dpr-date-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    color: var(--dpr-ink);
+    font-weight: 700;
+}
+.dpr-date-banner-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dpr-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    display: block;
+    line-height: 1.2;
+}
+.dpr-date-lock-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dpr-brand);
+    background: #ffffff;
+    border: 1px solid #ccece2;
+    padding: 3px 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.dpr-form-group-block {
+    padding: 14px;
+    border: 1px solid var(--dpr-line);
+    border-radius: 10px;
+    background: var(--dpr-bg-soft);
+    margin-bottom: 14px;
+}
+.dpr-group-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    color: var(--dpr-muted);
+    margin-bottom: 10px;
+}
 .dpr-form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1019,6 +1091,11 @@ textarea.dpr-input {
     font-weight: 600;
     color: var(--dpr-ink);
     margin-bottom: 5px;
+}
+.dpr-field-opt {
+    font-weight: 500;
+    color: var(--dpr-muted);
+    font-size: 11.5px;
 }
 .dpr-field-head .dpr-field-label {
     margin-bottom: 0;
@@ -1081,16 +1158,19 @@ textarea.dpr-input {
 /* Rating & Severity Segmented Pickers */
 .dpr-choice-group {
     display: flex;
-    gap: 5px;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 .dpr-choice {
     flex: 1;
+    min-width: 78px;
     height: 34px;
+    padding: 0 8px;
     border: 1px solid var(--dpr-line);
     border-radius: 7px;
     background: #ffffff;
     color: var(--dpr-text);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     display: inline-flex;
@@ -1098,6 +1178,7 @@ textarea.dpr-input {
     justify-content: center;
     gap: 5px;
     transition: all 0.14s ease;
+    white-space: nowrap;
 }
 .dpr-choice:hover {
     border-color: #94a3b8;
@@ -1121,35 +1202,6 @@ textarea.dpr-input {
     background: #fef2f2;
     border-color: #ef4444;
     color: #b91c1c;
-}
-
-/* Progressive Disclosure Panels */
-.dpr-subpanel {
-    display: none;
-    background: var(--dpr-bg-soft);
-    border: 1px solid var(--dpr-line);
-    border-radius: 10px;
-    padding: 13px 14px;
-    margin-bottom: 14px;
-}
-.dpr-subpanel.is-open {
-    display: block;
-}
-.dpr-toggle-extra {
-    border: none;
-    background: transparent;
-    color: var(--dpr-muted);
-    font-size: 12.5px;
-    font-weight: 600;
-    padding: 4px 0;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 8px;
-}
-.dpr-toggle-extra:hover {
-    color: var(--dpr-brand);
 }
 
 /* View Dossier Modal Clean Sections */
@@ -1299,7 +1351,7 @@ textarea.dpr-input {
                         <span>Submit Today's Report</span>
                     </button>
                 <?php else: ?>
-                    <button type="button" class="dpr-btn dpr-btn-primary" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                    <button type="button" class="dpr-btn dpr-btn-primary" onclick="openDprModal(true)">
                         <i class="fas fa-pen"></i>
                         <span>Edit Today's Report</span>
                     </button>
@@ -1375,10 +1427,13 @@ textarea.dpr-input {
                     <span class="dpr-today-detail"><?= htmlspecialchars($today_report['project_name'] ?? 'General') ?></span>
                 </div>
                 <div class="dpr-today-actions">
-                    <button type="button" class="dpr-btn-link" onclick="openViewModalFromObj(<?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                    <button type="button" class="dpr-btn-link" onclick="openViewModalById(<?= (int)$today_report['id'] ?>)">
                         View
                     </button>
-                    <button type="button" class="dpr-btn-link" onclick="openDprModal(true, <?= htmlspecialchars(json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8') ?>)">
+                    <a href="dpr_export.php?format=pdf&id=<?= (int)$today_report['id'] ?>&preview=1" target="_blank" class="dpr-btn-link">
+                        PDF
+                    </a>
+                    <button type="button" class="dpr-btn-link" onclick="openDprModal(true)">
                         Edit
                     </button>
                 </div>
@@ -1417,6 +1472,7 @@ textarea.dpr-input {
                         <div class="dpr-seg" role="group" aria-label="Date range">
                             <button type="button" class="dpr-seg-btn <?= $active_preset === 'all' ? 'active' : '' ?>" onclick="setPreset('')">All</button>
                             <button type="button" class="dpr-seg-btn <?= $active_preset === 'today' ? 'active' : '' ?>" onclick="setPreset('today')">Today</button>
+                            <button type="button" class="dpr-seg-btn <?= $active_preset === 'yesterday' ? 'active' : '' ?>" onclick="setPreset('yesterday')">Yesterday</button>
                             <button type="button" class="dpr-seg-btn <?= $active_preset === 'week' ? 'active' : '' ?>" onclick="setPreset('week')">Week</button>
                             <button type="button" class="dpr-seg-btn <?= $active_preset === 'month' ? 'active' : '' ?>" onclick="setPreset('month')">Month</button>
                         </div>
@@ -1508,9 +1564,10 @@ textarea.dpr-input {
                         </tr>
                     </thead>
                     <tbody>
-                        <?php if ($reports_result && $reports_result->num_rows > 0): ?>
-                            <?php while ($row = $reports_result->fetch_assoc()): ?>
+                        <?php if (!empty($reports_rows)): ?>
+                            <?php foreach ($reports_rows as $row): ?>
                                 <?php
+                                    $row_id         = (int)$row['id'];
                                     $report_date_ts = strtotime($row['report_date']);
                                     $is_today       = ($row['report_date'] === date('Y-m-d'));
                                     $is_yesterday   = ($row['report_date'] === date('Y-m-d', strtotime('-1 day')));
@@ -1521,9 +1578,8 @@ textarea.dpr-input {
                                     $severity       = $row['blocker_severity'] ?? 'none';
                                     $can_delete     = ($is_manager || $row['user_id'] == $user_id);
                                     $can_edit_row   = ($is_manager || $row['user_id'] == $user_id);
-                                    $row_json       = htmlspecialchars(json_encode($row, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG), ENT_QUOTES, 'UTF-8');
                                 ?>
-                                <tr id="dpr-row-<?= $row['id'] ?>" onclick="openViewModalFromObj(<?= $row_json ?>)">
+                                <tr id="dpr-row-<?= $row_id ?>" onclick="openViewModalById(<?= $row_id ?>)">
                                     <?php if ($is_manager): ?>
                                     <td>
                                         <div class="dpr-member">
@@ -1600,36 +1656,37 @@ textarea.dpr-input {
 
                                         <?php if ($has_challenges): ?>
                                             <div class="dpr-blocker-snippet"><?= htmlspecialchars($row['challenges']) ?></div>
-                                        <?php elseif ($has_waiting): ?>
-                                            <div class="dpr-blocker-snippet">Waiting: <?= htmlspecialchars($row['waiting_on']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ($has_waiting): ?>
+                                            <div class="dpr-blocker-snippet" style="color:#b45309;">Waiting: <?= htmlspecialchars($row['waiting_on']) ?></div>
                                         <?php endif; ?>
                                     </td>
 
                                     <td style="text-align:right;" onclick="event.stopPropagation()">
                                         <div class="dpr-row-actions">
-                                            <button type="button" class="dpr-icon-btn" title="View details" onclick="openViewModalFromObj(<?= $row_json ?>)">
+                                            <button type="button" class="dpr-icon-btn" title="View details" onclick="openViewModalById(<?= $row_id ?>)">
                                                 <i class="far fa-eye"></i>
                                             </button>
 
-                                            <a href="dpr_export.php?format=pdf&id=<?= $row['id'] ?>&preview=1" target="_blank" class="dpr-icon-btn" title="PDF Dossier">
+                                            <a href="dpr_export.php?format=pdf&id=<?= $row_id ?>&preview=1" target="_blank" class="dpr-icon-btn" title="PDF Dossier">
                                                 <i class="far fa-file-pdf"></i>
                                             </a>
 
                                             <?php if ($can_edit_row): ?>
-                                                <button type="button" class="dpr-icon-btn" title="Edit report" onclick="openDprModal(true, <?= $row_json ?>)">
+                                                <button type="button" class="dpr-icon-btn" title="Edit report" onclick="openDprModalById(<?= $row_id ?>)">
                                                     <i class="fas fa-pen" style="font-size:12px;"></i>
                                                 </button>
                                             <?php endif; ?>
 
                                             <?php if ($can_delete): ?>
-                                                <button type="button" class="dpr-icon-btn is-danger" title="Delete report" onclick="deleteReport(<?= $row['id'] ?>, '<?= date('M j, Y', $report_date_ts) ?>')">
+                                                <button type="button" class="dpr-icon-btn is-danger" title="Delete report" onclick="deleteReport(<?= $row_id ?>, '<?= date('M j, Y', $report_date_ts) ?>')">
                                                     <i class="far fa-trash-alt"></i>
                                                 </button>
                                             <?php endif; ?>
                                         </div>
                                     </td>
                                 </tr>
-                            <?php endwhile; ?>
+                            <?php endforeach; ?>
                         <?php else: ?>
                             <tr>
                                 <td colspan="<?= $is_manager ? 5 : 4 ?>" style="cursor:default;">
@@ -1659,8 +1716,15 @@ textarea.dpr-input {
             <!-- Table Footer & Pagination -->
             <?php if ($total_records > 0): ?>
                 <div class="dpr-table-foot">
-                    <div>
-                        Showing <strong><?= min($offset + 1, $total_records) ?>–<?= min($offset + $limit, $total_records) ?></strong> of <strong><?= $total_records ?></strong> reports
+                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <span>Showing <strong><?= min($offset + 1, $total_records) ?>–<?= min($offset + $limit, $total_records) ?></strong> of <strong><?= $total_records ?></strong> reports</span>
+                        <span style="color:#cbd5e1;">|</span>
+                        <a href="<?= htmlspecialchars($export_csv_url) ?>" style="color:var(--dpr-muted); text-decoration:none; font-weight:600;" title="Export current filtered view as CSV">
+                            <i class="far fa-file-excel" style="margin-right:3px;"></i>CSV
+                        </a>
+                        <a href="<?= htmlspecialchars($export_pdf_url) ?>" target="_blank" style="color:var(--dpr-muted); text-decoration:none; font-weight:600;" title="Preview current filtered view as PDF">
+                            <i class="far fa-file-pdf" style="margin-right:3px;"></i>PDF
+                        </a>
                     </div>
 
                     <?php if ($total_pages > 1): ?>
@@ -1696,15 +1760,12 @@ textarea.dpr-input {
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- MODAL 1: Submit / Edit Daily Progress Report                                -->
+<!-- MODAL 1: Submit / Edit Daily Progress Report (Full Original Form, Clean UI) -->
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
 <div id="dprModal" class="dpr-modal-overlay" onclick="if(event.target===this)closeDprModal()">
-    <div class="dpr-modal">
+    <div class="dpr-modal" style="max-width:700px;">
         <div class="dpr-modal-head">
-            <div class="dpr-modal-head-left">
-                <h3 id="modalTitle">Submit Today's Report</h3>
-                <span class="dpr-date-chip" id="modalHumanDate"><?= date('D, M j, Y') ?></span>
-            </div>
+            <h3 id="modalTitle">Submit Today's Daily Progress Report</h3>
             <button type="button" class="dpr-modal-close" onclick="closeDprModal()" aria-label="Close">
                 <i class="fas fa-times"></i>
             </button>
@@ -1717,113 +1778,122 @@ textarea.dpr-input {
             <input type="hidden" name="blocker_severity" id="f_blocker_severity" value="none">
 
             <div class="dpr-modal-body">
-                <!-- Hours & Project -->
-                <div class="dpr-form-row">
-                    <div>
-                        <label class="dpr-field-label" for="f_hours_worked">Hours Worked <span class="dpr-req">*</span></label>
-                        <div class="dpr-hours-row">
-                            <input type="number" step="0.5" min="0.5" max="24" name="hours_worked" id="f_hours_worked" value="8.0" required class="dpr-input" oninput="syncHourPills(this.value)">
-                            <div class="dpr-hour-pills">
-                                <button type="button" class="dpr-hour-pill" data-hrs="4" onclick="setHours(4.0)">4h</button>
-                                <button type="button" class="dpr-hour-pill" data-hrs="6" onclick="setHours(6.0)">6h</button>
-                                <button type="button" class="dpr-hour-pill active" data-hrs="8" onclick="setHours(8.0)">8h</button>
-                                <button type="button" class="dpr-hour-pill" data-hrs="10" onclick="setHours(10.0)">10h</button>
+                <!-- Clean Reporting Date Bar -->
+                <div class="dpr-date-banner">
+                    <div class="dpr-date-banner-left">
+                        <i class="far fa-calendar-check" style="color:var(--dpr-brand); font-size:16px;"></i>
+                        <div>
+                            <span class="dpr-date-banner-label">Reporting For</span>
+                            <span id="modalHumanDate"><?= date('l, F j, Y') ?></span>
+                        </div>
+                    </div>
+                    <span class="dpr-date-lock-tag" id="modalLockedTag">
+                        <i class="fas fa-lock" style="font-size:10px;"></i> Today Only
+                    </span>
+                </div>
+
+                <!-- Section 1: Time Allocation, Project & Productivity -->
+                <div class="dpr-form-group-block">
+                    <div class="dpr-group-title">Time Allocation &amp; Project Focus</div>
+                    <div class="dpr-form-row">
+                        <div>
+                            <label class="dpr-field-label" for="f_hours_worked">Hours Worked <span class="dpr-req">*</span></label>
+                            <div class="dpr-hours-row">
+                                <input type="number" step="0.5" min="0.5" max="24" name="hours_worked" id="f_hours_worked" value="8.0" required class="dpr-input" oninput="syncHourPills(this.value)">
+                                <div class="dpr-hour-pills">
+                                    <button type="button" class="dpr-hour-pill" data-hrs="4" onclick="setHours(4.0)">4h</button>
+                                    <button type="button" class="dpr-hour-pill" data-hrs="6" onclick="setHours(6.0)">6h</button>
+                                    <button type="button" class="dpr-hour-pill active" data-hrs="8" onclick="setHours(8.0)">8h</button>
+                                    <button type="button" class="dpr-hour-pill" data-hrs="10" onclick="setHours(10.0)">10h</button>
+                                </div>
                             </div>
                         </div>
+
+                        <div>
+                            <label class="dpr-field-label" for="f_project_id">Project Engagement</label>
+                            <select name="project_id" id="f_project_id" class="dpr-input">
+                                <option value="">General / Internal / Multiple</option>
+                                <?php foreach ($projects as $p): ?>
+                                    <option value="<?= $p['id'] ?>"><?= htmlspecialchars($p['project_name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
                     </div>
 
                     <div>
-                        <label class="dpr-field-label" for="f_project_id">Project</label>
-                        <select name="project_id" id="f_project_id" class="dpr-input">
-                            <option value="">General / Internal</option>
-                            <?php foreach ($projects as $p): ?>
-                                <option value="<?= $p['id'] ?>"><?= htmlspecialchars($p['project_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label class="dpr-field-label">Productivity &amp; Morale Self-Assessment</label>
+                        <div class="dpr-choice-group">
+                            <button type="button" class="dpr-choice" id="rate-1" onclick="setRating(1)">1 &middot; Blocked</button>
+                            <button type="button" class="dpr-choice" id="rate-2" onclick="setRating(2)">2 &middot; Low</button>
+                            <button type="button" class="dpr-choice" id="rate-3" onclick="setRating(3)">3 &middot; Normal</button>
+                            <button type="button" class="dpr-choice" id="rate-4" onclick="setRating(4)">4 &middot; High</button>
+                            <button type="button" class="dpr-choice active-rate" id="rate-5" onclick="setRating(5)">5 &middot; Peak &#9733;</button>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Tasks Completed -->
+                <!-- Section 2: Key Accomplishments & Deliverables -->
                 <div class="dpr-field">
                     <div class="dpr-field-head">
-                        <label class="dpr-field-label" for="f_tasks">Accomplishments Today <span class="dpr-req">*</span></label>
+                        <label class="dpr-field-label" for="f_tasks">Key Accomplishments &amp; Deliverables <span class="dpr-req">*</span></label>
                         <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_tasks')">+ Bullet</button>
                     </div>
-                    <textarea name="tasks_completed" id="f_tasks" rows="3" required class="dpr-input" placeholder="• What did you complete today?"></textarea>
+                    <textarea name="tasks_completed" id="f_tasks" rows="3" required class="dpr-input" placeholder="• Completed UI revamp for DPR&#10;• Implemented CSV and PDF export&#10;• Verified responsive layout on staging"></textarea>
                 </div>
 
-                <!-- Tomorrow's Plan -->
+                <!-- Section 3: In-Progress / Ongoing Work -->
                 <div class="dpr-field">
                     <div class="dpr-field-head">
-                        <label class="dpr-field-label" for="f_plan">Plan for Tomorrow <span class="dpr-req">*</span></label>
+                        <label class="dpr-field-label" for="f_inprogress">In-Progress &amp; Continuing Objectives <span class="dpr-field-opt">(Optional)</span></label>
+                        <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_inprogress')">+ Bullet</button>
+                    </div>
+                    <textarea name="tasks_in_progress" id="f_inprogress" rows="2" class="dpr-input" placeholder="• Ongoing tasks carrying over into tomorrow..."></textarea>
+                </div>
+
+                <!-- Section 4: Roadblocks, Obstacles & Dependencies -->
+                <div class="dpr-form-group-block">
+                    <div class="dpr-group-title">Roadblocks, Obstacles &amp; Dependencies</div>
+
+                    <div class="dpr-field">
+                        <label class="dpr-field-label">Blocker Severity</label>
+                        <div class="dpr-choice-group">
+                            <button type="button" class="dpr-choice active-none" id="sev-none" onclick="setSeverity('none')">On Track / None</button>
+                            <button type="button" class="dpr-choice" id="sev-minor" onclick="setSeverity('minor')">Minor Delay</button>
+                            <button type="button" class="dpr-choice" id="sev-critical" onclick="setSeverity('critical')">Critical Impediment</button>
+                        </div>
+                    </div>
+
+                    <div class="dpr-field">
+                        <label class="dpr-field-label" for="f_challenges">Obstacles / Issues Encountered <span class="dpr-field-opt">(Optional)</span></label>
+                        <textarea name="challenges" id="f_challenges" rows="2" class="dpr-input" placeholder="Describe what is causing friction, delays, or blocking delivery..."></textarea>
+                    </div>
+
+                    <div>
+                        <label class="dpr-field-label" for="f_waiting_on">Waiting On / Dependency Owner <span class="dpr-field-opt">(Optional)</span></label>
+                        <input type="text" name="waiting_on" id="f_waiting_on" class="dpr-input" placeholder="e.g. Client logo assets, API keys, or PR review">
+                    </div>
+                </div>
+
+                <!-- Section 5: Deliverables & Work Proof Links -->
+                <div class="dpr-field">
+                    <label class="dpr-field-label" for="f_links">Deliverables &amp; Work Proof Links <span class="dpr-field-opt">(Optional)</span></label>
+                    <textarea name="deliverable_links" id="f_links" rows="2" class="dpr-input" placeholder="Paste URLs to GitHub PRs, Figma files, staging URLs, or Docs (one per line)"></textarea>
+                </div>
+
+                <!-- Section 6: Tomorrow's Action Plan -->
+                <div class="dpr-field" style="margin-bottom:0;">
+                    <div class="dpr-field-head">
+                        <label class="dpr-field-label" for="f_plan">Tomorrow's Action Plan &amp; Priorities <span class="dpr-req">*</span></label>
                         <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_plan')">+ Bullet</button>
                     </div>
-                    <textarea name="plan_tomorrow" id="f_plan" rows="2" required class="dpr-input" placeholder="• Top priorities for your next workday"></textarea>
-                </div>
-
-                <!-- Productivity & Blockers -->
-                <div class="dpr-form-row">
-                    <div>
-                        <div class="dpr-field-head">
-                            <label class="dpr-field-label">Productivity</label>
-                            <span id="ratingHint" style="font-size:11.5px; color:var(--dpr-muted); font-weight:600;">Peak</span>
-                        </div>
-                        <div class="dpr-choice-group">
-                            <button type="button" class="dpr-choice" id="rate-1" onclick="setRating(1)">1</button>
-                            <button type="button" class="dpr-choice" id="rate-2" onclick="setRating(2)">2</button>
-                            <button type="button" class="dpr-choice" id="rate-3" onclick="setRating(3)">3</button>
-                            <button type="button" class="dpr-choice" id="rate-4" onclick="setRating(4)">4</button>
-                            <button type="button" class="dpr-choice active-rate" id="rate-5" onclick="setRating(5)">5</button>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="dpr-field-label">Roadblocks</label>
-                        <div class="dpr-choice-group">
-                            <button type="button" class="dpr-choice active-none" id="sev-none" onclick="setSeverity('none')">None</button>
-                            <button type="button" class="dpr-choice" id="sev-minor" onclick="setSeverity('minor')">Minor</button>
-                            <button type="button" class="dpr-choice" id="sev-critical" onclick="setSeverity('critical')">Critical</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Blocker Details (auto-shown when Minor / Critical) -->
-                <div class="dpr-subpanel" id="blockerDetailsPanel">
-                    <div class="dpr-field">
-                        <label class="dpr-field-label" for="f_challenges">Blocker Details</label>
-                        <textarea name="challenges" id="f_challenges" rows="2" class="dpr-input" placeholder="Describe what is slowing down or blocking delivery..."></textarea>
-                    </div>
-                    <div>
-                        <label class="dpr-field-label" for="f_waiting_on">Waiting On (Optional)</label>
-                        <input type="text" name="waiting_on" id="f_waiting_on" class="dpr-input" placeholder="e.g. Client feedback, API keys, PR review">
-                    </div>
-                </div>
-
-                <!-- Collapsible Optional Fields (WIP & Links) -->
-                <button type="button" class="dpr-toggle-extra" id="toggleExtrasBtn" onclick="toggleExtrasPanel()">
-                    <i class="fas fa-plus" id="toggleExtrasIcon" style="font-size:11px;"></i>
-                    <span>Add in-progress work or deliverable links</span>
-                </button>
-
-                <div class="dpr-subpanel" id="extrasPanel" style="margin-bottom:0;">
-                    <div class="dpr-field">
-                        <div class="dpr-field-head">
-                            <label class="dpr-field-label" for="f_inprogress">In-Progress Work</label>
-                            <button type="button" class="dpr-bullet-btn" onclick="addBullet('f_inprogress')">+ Bullet</button>
-                        </div>
-                        <textarea name="tasks_in_progress" id="f_inprogress" rows="2" class="dpr-input" placeholder="• Ongoing tasks carrying over..."></textarea>
-                    </div>
-                    <div>
-                        <label class="dpr-field-label" for="f_links">Deliverable Links</label>
-                        <textarea name="deliverable_links" id="f_links" rows="2" class="dpr-input" placeholder="Paste PRs, Figma files, docs, or staging URLs (one per line)"></textarea>
-                    </div>
+                    <textarea name="plan_tomorrow" id="f_plan" rows="3" required class="dpr-input" placeholder="• Top priorities and action items for your next workday"></textarea>
                 </div>
             </div>
 
             <div class="dpr-modal-foot">
                 <button type="button" class="dpr-btn dpr-btn-ghost" onclick="closeDprModal()">Cancel</button>
                 <button type="submit" class="dpr-btn dpr-btn-primary" id="dprSubmitBtn">
-                    <span id="dprBtnText">Submit Report</span>
+                    <span id="dprBtnText">Submit Today's Report</span>
                 </button>
             </div>
         </form>
@@ -2001,8 +2071,8 @@ textarea.dpr-input {
 <div id="toastContainer" style="position:fixed;bottom:24px;right:24px;z-index:99999;display:flex;flex-direction:column;gap:8px;"></div>
 
 <script>
-const existingTodayReport = <?= json_encode($today_report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG) ?>;
-const ratingLabels = { 1: 'Blocked', 2: 'Low', 3: 'Normal', 4: 'High', 5: 'Peak' };
+const existingTodayReport = <?= json_encode($today_report, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+const dprRowMap = <?= json_encode($reports_by_id, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 let activeModalData = null;
 
 function escapeHtml(str) {
@@ -2033,6 +2103,11 @@ function setPreset(preset) {
     if (preset === 'today') {
         document.getElementById('inputStartDate').value = fmt(today);
         document.getElementById('inputEndDate').value = fmt(today);
+    } else if (preset === 'yesterday') {
+        const y = new Date(today);
+        y.setDate(y.getDate() - 1);
+        document.getElementById('inputStartDate').value = fmt(y);
+        document.getElementById('inputEndDate').value = fmt(y);
     } else if (preset === 'week') {
         const d = new Date(today);
         const day = d.getDay();
@@ -2051,14 +2126,27 @@ function setPreset(preset) {
     document.getElementById('filterForm').submit();
 }
 
+// Ensure Enter in search input submits #filterForm even when advanced drawer is closed
+(function() {
+    const searchInput = document.querySelector('#filterForm input[name="q"]');
+    if (searchInput) {
+        searchInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                document.getElementById('filterForm').submit();
+            }
+        });
+    }
+})();
+
 // ── Push Reminder (Managers) ─────────────────────────────────────────────────
 async function sendDprPushReminder() {
     const btn = document.getElementById('dprPushRemindBtn');
     if (!btn || btn.disabled) return;
     const ok = window.showConfirmDialog
         ? await showConfirmDialog({
-            title: 'Send DPR Reminder',
-            message: 'Send a push notification to team members who have not submitted today\'s DPR yet?',
+            title: 'Send DPR Push Reminder',
+            message: 'Send a push notification reminder to all team members who have not submitted today\'s DPR yet?',
             confirmText: 'Send Reminder'
         })
         : confirm('Send DPR push reminder to pending staff?');
@@ -2073,7 +2161,15 @@ async function sendDprPushReminder() {
             body: '{}'
         });
         const data = await res.json();
-        showToast(data.message || (data.ok ? 'Reminder sent.' : 'Could not send reminder.'), data.ok ? 'success' : 'error');
+        if (window.showAlertDialog) {
+            showAlertDialog({
+                title: data.ok ? 'DPR Reminder Sent' : 'Reminder Error',
+                message: data.message || 'Done.',
+                type: data.ok ? 'success' : 'error'
+            });
+        } else {
+            showToast(data.message || (data.ok ? 'Reminder sent.' : 'Could not send reminder.'), data.ok ? 'success' : 'error');
+        }
     } catch (e) {
         showToast('Network error while sending reminders.', 'error');
     } finally {
@@ -2096,35 +2192,17 @@ function setHours(hrs) {
 
 function setRating(val) {
     document.getElementById('f_productivity_rating').value = val;
-    const hint = document.getElementById('ratingHint');
-    if (hint) hint.textContent = ratingLabels[val] || '';
     for (let i = 1; i <= 5; i++) {
         const el = document.getElementById(`rate-${i}`);
         if (el) el.classList.toggle('active-rate', i === val);
     }
 }
 
-function setSeverity(val, forceOpenPanel = false) {
+function setSeverity(val) {
     document.getElementById('f_blocker_severity').value = val;
     document.getElementById('sev-none').className     = 'dpr-choice' + (val === 'none' ? ' active-none' : '');
     document.getElementById('sev-minor').className    = 'dpr-choice' + (val === 'minor' ? ' active-minor' : '');
     document.getElementById('sev-critical').className = 'dpr-choice' + (val === 'critical' ? ' active-critical' : '');
-
-    const panel = document.getElementById('blockerDetailsPanel');
-    const shouldOpen = forceOpenPanel || val === 'minor' || val === 'critical';
-    panel.classList.toggle('is-open', shouldOpen);
-}
-
-function setExtrasOpen(isOpen) {
-    const panel = document.getElementById('extrasPanel');
-    const icon  = document.getElementById('toggleExtrasIcon');
-    panel.classList.toggle('is-open', isOpen);
-    icon.className = isOpen ? 'fas fa-minus' : 'fas fa-plus';
-}
-
-function toggleExtrasPanel() {
-    const panel = document.getElementById('extrasPanel');
-    setExtrasOpen(!panel.classList.contains('is-open'));
 }
 
 function formatReadableDate(dateStr) {
@@ -2132,10 +2210,20 @@ function formatReadableDate(dateStr) {
     const parts = dateStr.split('-');
     if (parts.length !== 3) return dateStr;
     const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    return d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+    return d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 // ── View Dossier Modal ───────────────────────────────────────────────────────
+function openViewModalById(id) {
+    const row = dprRowMap[id];
+    if (row) openViewModalFromObj(row);
+}
+
+function openDprModalById(id) {
+    const row = dprRowMap[id];
+    if (row) openDprModal(true, row);
+}
+
 function openViewModalFromObj(row) {
     activeModalData = {
         id: row.id,
@@ -2280,27 +2368,40 @@ function copyCurrentStandup() {
 // ── Submit / Edit Modal ──────────────────────────────────────────────────────
 function openDprModal(isEdit = false, customData = null) {
     const modal = document.getElementById('dprModal');
-    document.getElementById('dprForm').reset();
+    const form  = document.getElementById('dprForm');
+    form.reset();
+    if (window.GfxValidator && typeof window.GfxValidator.clearErrors === 'function') {
+        window.GfxValidator.clearErrors(form);
+    }
 
     const todayStr   = '<?= date('Y-m-d') ?>';
-    const todayHuman = '<?= date('D, M j, Y') ?>';
+    const todayHuman = '<?= date('l, F j, Y') ?>';
     const dataToUse  = customData || (isEdit ? existingTodayReport : null);
+    const lockTag    = document.getElementById('modalLockedTag');
 
     if (dataToUse) {
         const reportDate = dataToUse.report_date || todayStr;
         const isToday    = (reportDate === todayStr);
         document.getElementById('f_report_date').value = reportDate;
         document.getElementById('modalHumanDate').textContent = formatReadableDate(reportDate);
-        document.getElementById('modalTitle').textContent = isToday ? "Edit Today's Report" : 'Edit Report';
-        document.getElementById('dprBtnText').textContent = 'Save Changes';
+        document.getElementById('modalTitle').textContent = isToday
+            ? "Edit Today's Daily Progress Report"
+            : `Edit Daily Progress Report`;
+        document.getElementById('dprBtnText').textContent = isToday
+            ? "Save & Update Today's Report"
+            : `Save Report for ${reportDate}`;
+        if (lockTag) {
+            lockTag.innerHTML = isToday
+                ? '<i class="fas fa-pen" style="font-size:10px;"></i> Editing Today\'s Report'
+                : '<i class="fas fa-pen" style="font-size:10px;"></i> Editing Report';
+        }
 
         setHours(dataToUse.hours_worked || 8.0);
         document.getElementById('f_project_id').value = dataToUse.project_id || '';
         setRating(parseInt(dataToUse.productivity_rating || 5, 10));
 
-        const hasBlockerText = Boolean((dataToUse.challenges && dataToUse.challenges.trim()) || (dataToUse.waiting_on && dataToUse.waiting_on.trim()));
-        const sev = dataToUse.blocker_severity || (hasBlockerText ? 'minor' : 'none');
-        setSeverity(sev, hasBlockerText);
+        const hasBlockerText = Boolean(dataToUse.challenges && dataToUse.challenges.trim());
+        setSeverity(dataToUse.blocker_severity || (hasBlockerText ? 'minor' : 'none'));
 
         document.getElementById('f_tasks').value      = dataToUse.tasks_completed || '';
         document.getElementById('f_inprogress').value = dataToUse.tasks_in_progress || '';
@@ -2308,20 +2409,25 @@ function openDprModal(isEdit = false, customData = null) {
         document.getElementById('f_waiting_on').value = dataToUse.waiting_on || '';
         document.getElementById('f_links').value      = dataToUse.deliverable_links || '';
         document.getElementById('f_plan').value       = dataToUse.plan_tomorrow || '';
-
-        const hasExtras = Boolean((dataToUse.tasks_in_progress && dataToUse.tasks_in_progress.trim()) || (dataToUse.deliverable_links && dataToUse.deliverable_links.trim()));
-        setExtrasOpen(hasExtras);
     } else {
         document.getElementById('f_report_date').value = todayStr;
         document.getElementById('modalHumanDate').textContent = todayHuman;
-        document.getElementById('modalTitle').textContent = "Submit Today's Report";
-        document.getElementById('dprBtnText').textContent = 'Submit Report';
+        document.getElementById('modalTitle').textContent = "Submit Today's Daily Progress Report";
+        document.getElementById('dprBtnText').textContent = "Submit Today's Report";
+        if (lockTag) {
+            lockTag.innerHTML = '<i class="fas fa-lock" style="font-size:10px;"></i> Today Only';
+        }
 
         setHours(8.0);
         setRating(5);
-        setSeverity('none', false);
-        setExtrasOpen(false);
+        setSeverity('none');
         document.getElementById('f_project_id').value = '';
+        document.getElementById('f_tasks').value      = '';
+        document.getElementById('f_inprogress').value = '';
+        document.getElementById('f_challenges').value = '';
+        document.getElementById('f_waiting_on').value = '';
+        document.getElementById('f_links').value      = '';
+        document.getElementById('f_plan').value       = '';
     }
 
     modal.classList.add('active');
@@ -2346,6 +2452,20 @@ function addBullet(textareaId) {
 
 document.getElementById('dprForm').addEventListener('submit', function(e) {
     e.preventDefault();
+
+    if (window.GfxValidator && typeof window.GfxValidator.validateForm === 'function') {
+        if (!window.GfxValidator.validateForm(this)) {
+            return;
+        }
+    }
+
+    const tasksVal = document.getElementById('f_tasks').value.trim();
+    const planVal  = document.getElementById('f_plan').value.trim();
+    if (!tasksVal || !planVal) {
+        showToast('Please provide Accomplishments and Plan for Tomorrow.', 'error');
+        return;
+    }
+
     const btn  = document.getElementById('dprSubmitBtn');
     const txt  = document.getElementById('dprBtnText');
     const orig = txt.textContent;
@@ -2376,7 +2496,7 @@ document.getElementById('dprForm').addEventListener('submit', function(e) {
     .then(data => {
         if (data.success) {
             closeDprModal();
-            showToast(data.message || 'Report saved successfully.');
+            showToast(data.message || 'Daily Progress Report saved successfully!');
             setTimeout(() => location.reload(), 650);
         } else {
             showToast(data.message || 'Error saving report.', 'error');

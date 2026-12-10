@@ -9,7 +9,7 @@ if (empty($_SESSION['user_id'])) {
 }
 
 $role = strtolower($_SESSION['role'] ?? '');
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'sales'])) {
+if (!gfx_has_module_access($role, 'reviews')) {
     echo json_encode(['success' => false, 'message' => 'Forbidden']);
     exit;
 }

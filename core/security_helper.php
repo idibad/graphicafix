@@ -270,53 +270,76 @@ if (!function_exists('gfx_normalize_role')) {
 // ── Tasks RBAC (Double-Validated: UI + Server) ──
 if (!function_exists('gfx_can_create_task')) {
     function gfx_can_create_task(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'tasks_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_edit_task')) {
     function gfx_can_edit_task(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'tasks_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_delete_task')) {
     function gfx_can_delete_task(?string $role): bool {
-        return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm'], true);
+        $r = gfx_normalize_role($role);
+        if ($r === 'super_admin') return true;
+        if (!in_array($r, ['admin', 'pm'], true)) return false;
+        return !function_exists('gfx_has_module_access') || gfx_has_module_access($r, 'tasks_manage');
     }
 }
 
 if (!function_exists('gfx_can_complete_task')) {
     function gfx_can_complete_task(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'tasks_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_cancel_task')) {
     function gfx_can_cancel_task(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'tasks_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_edit_task_brief')) {
     function gfx_can_edit_task_brief(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'tasks_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_manage_task_types')) {
     function gfx_can_manage_task_types(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'task_types');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin'], true);
     }
 }
 
 // ── Finance, Billing & Payroll RBAC (Double-Validated: UI + Server) ──
+// CLASSIFIED: Strictly locked to super_admin only (immune to module overrides)
 if (!function_exists('gfx_can_manage_invoices')) {
     function gfx_can_manage_invoices(?string $role): bool {
         return gfx_normalize_role($role) === 'super_admin';
     }
 }
 
+// CLASSIFIED: Strictly locked to super_admin only (immune to module overrides)
 if (!function_exists('gfx_can_manage_bank_accounts')) {
     function gfx_can_manage_bank_accounts(?string $role): bool {
         return gfx_normalize_role($role) === 'super_admin';
@@ -325,16 +348,23 @@ if (!function_exists('gfx_can_manage_bank_accounts')) {
 
 if (!function_exists('gfx_can_manage_quotations')) {
     function gfx_can_manage_quotations(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'quotations');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'sales'], true);
     }
 }
 
 if (!function_exists('gfx_can_approve_quotation')) {
     function gfx_can_approve_quotation(?string $role): bool {
-        return in_array(gfx_normalize_role($role), ['super_admin', 'admin'], true);
+        $r = gfx_normalize_role($role);
+        if ($r === 'super_admin') return true;
+        if ($r !== 'admin') return false;
+        return !function_exists('gfx_has_module_access') || gfx_has_module_access($r, 'quotations');
     }
 }
 
+// CLASSIFIED: Strictly locked to super_admin only (immune to module overrides)
 if (!function_exists('gfx_can_delete_quotation')) {
     function gfx_can_delete_quotation(?string $role): bool {
         return gfx_normalize_role($role) === 'super_admin';
@@ -343,12 +373,18 @@ if (!function_exists('gfx_can_delete_quotation')) {
 
 if (!function_exists('gfx_can_manage_payroll')) {
     function gfx_can_manage_payroll(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'payroll');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'hrm'], true);
     }
 }
 
 if (!function_exists('gfx_can_access_procurement')) {
     function gfx_can_access_procurement(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'procurement');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager', 'sales'], true);
     }
 }
@@ -356,42 +392,67 @@ if (!function_exists('gfx_can_access_procurement')) {
 // ── Operations, CRM, HR & Content RBAC ──
 if (!function_exists('gfx_can_access_sales_radar')) {
     function gfx_can_access_sales_radar(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'sales_radar');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'manager', 'pm', 'sales'], true);
     }
 }
 
 if (!function_exists('gfx_can_manage_notices')) {
     function gfx_can_manage_notices(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'notices_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'manager', 'hrm', 'pm'], true);
     }
 }
 
 if (!function_exists('gfx_can_manage_resources')) {
     function gfx_can_manage_resources(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'resources');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin'], true);
     }
 }
 
 if (!function_exists('gfx_can_manage_services')) {
     function gfx_can_manage_services(?string $role): bool {
-        return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
+        $r = gfx_normalize_role($role);
+        if ($r === 'super_admin') return true;
+        if (function_exists('gfx_get_current_user_overrides')) {
+            $ov = gfx_get_current_user_overrides($r);
+            if (in_array('services', $ov['grant'], true)) return true;
+            if (in_array('services', $ov['revoke'], true)) return false;
+        }
+        return in_array($r, ['admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_manage_projects')) {
     function gfx_can_manage_projects(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'projects_manage');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm', 'manager'], true);
     }
 }
 
 if (!function_exists('gfx_can_delete_project')) {
     function gfx_can_delete_project(?string $role): bool {
-        return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'pm'], true);
+        $r = gfx_normalize_role($role);
+        if ($r === 'super_admin') return true;
+        if (!in_array($r, ['admin', 'pm'], true)) return false;
+        return !function_exists('gfx_has_module_access') || gfx_has_module_access($r, 'projects_manage');
     }
 }
 
 if (!function_exists('gfx_can_manage_team')) {
     function gfx_can_manage_team(?string $role): bool {
+        if (function_exists('gfx_has_module_access')) {
+            return gfx_has_module_access($role, 'team_hr');
+        }
         return in_array(gfx_normalize_role($role), ['super_admin', 'admin', 'hrm'], true);
     }
 }
@@ -411,9 +472,9 @@ if (!function_exists('gfx_is_internal_staff')) {
 if (!function_exists('gfx_is_admin_page_allowed')) {
     /**
      * Centralized Page-Level Access Distribution Matrix for /admin/*.php
-     * Prevents horizontal/vertical privilege escalation even when direct URLs are requested.
+     * Evaluates classified lockouts and per-user module overrides first, then falls back to role defaults.
      */
-    function gfx_is_admin_page_allowed(?string $role, string $script): bool {
+    function gfx_is_admin_page_allowed(?string $role, string $script, ?array $overrides = null): bool {
         $r = gfx_normalize_role($role);
         $script = basename($script);
 
@@ -421,12 +482,19 @@ if (!function_exists('gfx_is_admin_page_allowed')) {
             return true;
         }
 
+        if (function_exists('gfx_module_override_for_script')) {
+            $override_decision = gfx_module_override_for_script($r, $script, $overrides);
+            if ($override_decision !== null) {
+                return $override_decision;
+            }
+        }
+
         // Common authenticated pages allowed for all internal staff roles
         $staff_common = [
             'index.php', 'profile.php', 'profile_edit.php', 'logout.php',
             'mailbox.php', 'mailbox_settings.php', 'team_chat.php',
             'dpr.php', 'attendance.php', 'my_salary.php', 'deduction_tickets.php',
-            'entertainment.php', 'notice_details.php', 'print_notice.php',
+            'entertainment.php', 'entertainment_api.php', 'notice_details.php', 'print_notice.php',
             'login_history.php', 'notifications.php', 'teacher_notices.php'
         ];
 
@@ -449,7 +517,7 @@ if (!function_exists('gfx_is_admin_page_allowed')) {
                 'manage_notices.php', 'manage_notifications.php', 'tasks.php', 'task_details.php'
             ]),
             'sales' => array_merge($staff_common, [
-                'manage_leads.php', 'sales_visits.php', 'sales_response_unit.php',
+                'sales_visits.php', 'sales_response_unit.php',
                 'package_onboardings.php', 'reviews.php',
                 'create_quotation.php', 'edit_quotation.php', 'quotation_details.php',
                 'price_calculator.php', 'print_procurement.php', 'print_vendors.php',
@@ -491,7 +559,7 @@ if (!function_exists('gfx_is_admin_page_allowed')) {
                 'manage_services.php', 'service_add.php', 'edit_service.php',
                 'service_details.php', 'delete_service.php', 'delete_package.php',
                 'manage_resources.php', 'manage_notices.php', 'manage_notifications.php',
-                'sales_response_unit.php', 'sales_visits.php', 'manage_leads.php',
+                'sales_response_unit.php', 'sales_visits.php',
                 'reviews.php', 'package_onboardings.php',
                 'create_quotation.php', 'edit_quotation.php', 'quotation_details.php',
                 'price_calculator.php', 'print_procurement.php', 'print_vendors.php',

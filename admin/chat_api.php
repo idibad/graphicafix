@@ -40,8 +40,8 @@ if ($role === '' && $conn instanceof mysqli) {
     }
 }
 
-if (!ChatService::isInternalStaffRole($role)) {
-    chatJson(['ok' => false, 'message' => 'Access denied. Internal staff only.'], 403);
+if (!ChatService::isInternalStaffRole($role) || (function_exists('gfx_has_module_access') && !gfx_has_module_access($role, 'team_chat'))) {
+    chatJson(['ok' => false, 'message' => 'Access denied. Team Chat access is disabled for your account.'], 403);
 }
 
 if (!$conn || !($conn instanceof mysqli)) {

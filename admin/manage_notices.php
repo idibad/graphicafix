@@ -2,11 +2,11 @@
 
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm', 'sales', 'user'])) {
+if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm', 'sales', 'user']) && !gfx_can_manage_notices($role)) {
     header("Location: index.php?error=unauthorized");
     exit;
 }
-$can_manage_notices = in_array($role, ['super_admin', 'superadmin', 'admin', 'manager', 'hrm', 'pm']);
+$can_manage_notices = gfx_can_manage_notices($role);
 
 $total_notices = $conn->query("SELECT COUNT(*) AS c FROM notices")->fetch_assoc()['c'] ?? 0;
 $today_notices = $conn->query("SELECT COUNT(*) AS c FROM notices WHERE DATE(`date`) = CURDATE()")->fetch_assoc()['c'] ?? 0;

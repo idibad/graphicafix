@@ -410,29 +410,97 @@ function closePromo() {
     padding: 0 24px;
 }
 
-/* Floating 4-Point Sparkles (matching reference image) */
+/* Floating Interactive 4-Point Sparkles (Playable Physics Toy) */
+.hero-star-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 5;
+}
 .hero-sparkle {
     position: absolute;
+    pointer-events: auto;
+    z-index: 6;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    margin: -8px;
+    border-radius: 50%;
+    outline: none;
+    transition: filter 0.2s ease;
+    will-change: transform;
+}
+.hero-sparkle svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    transition: fill 0.2s ease, transform 0.2s ease;
+    filter: drop-shadow(0 4px 10px rgba(2, 68, 66, 0.16));
+}
+.hero-sparkle:hover svg,
+.hero-sparkle:focus-visible svg {
+    filter: drop-shadow(0 0 12px rgba(182, 247, 99, 0.85)) drop-shadow(0 4px 12px rgba(2, 68, 66, 0.25));
+}
+.hero-sparkle.is-dragging {
+    cursor: grabbing;
+    z-index: 8;
+}
+.hero-sparkle.is-dragging svg {
+    fill: #03605d;
+    filter: drop-shadow(0 0 16px rgba(182, 247, 99, 0.95)) drop-shadow(0 10px 20px rgba(2, 68, 66, 0.28));
+}
+.hero-sparkle::after {
+    content: attr(data-hint);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    background: #024442;
+    color: #B6F763;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    opacity: 0;
     pointer-events: none;
-    z-index: 2;
-    animation: sparkleFloat 4s ease-in-out infinite alternate;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    box-shadow: 0 6px 16px rgba(2, 68, 66, 0.22);
+}
+.hero-sparkle:not(.has-played):hover::after,
+.hero-sparkle:not(.has-played):focus-visible::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
 }
 .sparkle-left {
-    top: 40px;
-    left: 4%;
-    width: 36px;
-    height: 36px;
+    top: 120px;
+    left: 5%;
+    width: 40px;
+    height: 40px;
     fill: #024442;
-    opacity: 0.85;
+    opacity: 0.92;
 }
 .sparkle-right {
-    top: 52%;
+    top: 46%;
     right: 5%;
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
     fill: #024442;
-    opacity: 0.9;
-    animation-delay: -2s;
+    opacity: 0.94;
+}
+.hero-sparkle.is-mini {
+    width: 24px;
+    height: 24px;
+    fill: #0d9488;
+    opacity: 0.92;
 }
 
 @keyframes sparkleFloat {
@@ -919,9 +987,17 @@ function closePromo() {
         padding: 15px 24px;
         font-size: 15px;
     }
-    .sparkle-left,
+    .sparkle-left {
+        top: 94px;
+        left: 14px;
+        width: 28px;
+        height: 28px;
+    }
     .sparkle-right {
-        display: none;
+        top: 108px;
+        right: 14px;
+        width: 30px;
+        height: 30px;
     }
     .hero-stripes-container {
         margin-top: 28px;
@@ -963,11 +1039,14 @@ function closePromo() {
 </style>
 
 <section class="hero-section" id="hero">
-    <!-- Floating 4-point design sparkles matching reference image -->
-    <div class="hero-sparkle sparkle-left" aria-hidden="true">
+    <!-- Interactive Sparkle Particle Canvas (sleeps when idle) -->
+    <canvas class="hero-star-canvas" id="heroStarCanvas" aria-hidden="true"></canvas>
+
+    <!-- Playable 4-Point Design Stars (drag, flick, swat, bounce, collide & double-click to split!) -->
+    <div class="hero-sparkle sparkle-left" id="heroStarLeft" role="button" tabindex="0" aria-label="Interactive design star — drag, flick, swat, or double-click" data-hint="Flick, swat or 2× click ✦">
         <svg viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
     </div>
-    <div class="hero-sparkle sparkle-right" aria-hidden="true">
+    <div class="hero-sparkle sparkle-right" id="heroStarRight" role="button" tabindex="0" aria-label="Interactive design star — drag, flick, swat, or double-click" data-hint="Flick, swat or 2× click ✦">
         <svg viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>
     </div>
 
@@ -2303,6 +2382,578 @@ function toggleReviews() {
     }
 }
     </script>
+<script>
+// ── PLAYABLE INTERACTIVE HERO STARS (Drag, Flick, Swat, Bounce, Collide & Split!) ──
+(function initPlayableHeroStars() {
+    const hero   = document.getElementById('hero');
+    const canvas = document.getElementById('heroStarCanvas');
+    const initialEls = [
+        document.getElementById('heroStarLeft'),
+        document.getElementById('heroStarRight')
+    ].filter(Boolean);
+
+    if (!hero || !canvas || !initialEls.length) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const ctx = canvas.getContext('2d');
+    const COLORS = ['#024442', '#B6F763', '#0d9488', '#84cc16', '#065f46'];
+    const BUBBLE_BASES = [210, 235, 260, 290, 245, 275];
+    let audioCtx = null;
+    let noteIdx = 0;
+    let particles = [];
+    let ripples = [];
+    let rafId = null;
+    let pointer = { x: -9999, y: -9999, vx: 0, vy: 0, inside: false, lastTs: 0 };
+
+    function playChime(intensity = 1, doublePop = false) {
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!audioCtx) audioCtx = new AC();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            const pops = doublePop ? [0, 0.055] : [0];
+
+            pops.forEach((offset, idx) => {
+                const start = now + offset;
+                const base = BUBBLE_BASES[(noteIdx + idx) % BUBBLE_BASES.length] * (0.94 + Math.random() * 0.12);
+                const peak = base * (2.15 + Math.random() * 0.35);
+
+                const osc = audioCtx.createOscillator();
+                const filter = audioCtx.createBiquadFilter();
+                const gain = audioCtx.createGain();
+
+                // Pure sine + warm low-pass filter -> soft rounded water-bubble pop
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(base, start);
+                osc.frequency.exponentialRampToValueAtTime(peak, start + 0.068);
+
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(950, start);
+                filter.Q.setValueAtTime(1.2, start);
+
+                const vol = Math.min(0.085, (0.038 + intensity * 0.028) * (idx === 1 ? 0.78 : 1));
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.linearRampToValueAtTime(vol, start + 0.009);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(start);
+                osc.stop(start + 0.105);
+            });
+
+            noteIdx = (noteIdx + 1) % BUBBLE_BASES.length;
+        } catch (_) {}
+    }
+
+    function resizeCanvas() {
+        const rect = hero.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawFourPointStar(x, y, r, rot, color, alpha) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        const inner = r * 0.26;
+        for (let i = 0; i < 8; i++) {
+            const rad = (i % 2 === 0) ? r : inner;
+            const ang = (i * Math.PI) / 4;
+            const px = Math.cos(ang) * rad;
+            const py = Math.sin(ang) * rad;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function spawnRipple(x, y, maxR = 54, color = '#B6F763') {
+        ripples.push({ x, y, r: 8, maxR, alpha: 0.75, color });
+        ensureRunning();
+    }
+
+    function spawnBurst(x, y, count = 14, power = 1) {
+        for (let i = 0; i < count; i++) {
+            const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+            const spd = (1.8 + Math.random() * 4.4) * power;
+            particles.push({
+                x, y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 0.5,
+                size: 3.5 + Math.random() * 5.5,
+                rot: Math.random() * Math.PI,
+                vrot: (Math.random() - 0.5) * 0.26,
+                alpha: 1,
+                decay: 0.022 + Math.random() * 0.018,
+                color: COLORS[Math.floor(Math.random() * COLORS.length)]
+            });
+        }
+        ensureRunning();
+    }
+
+    const stars = [];
+
+    function createStarObj(el, isMini = false, initX = 0, initY = 0) {
+        const s = {
+            el,
+            isMini,
+            bornAt: performance.now(),
+            ttl: isMini ? 18000 : Infinity,
+            dx: 0,
+            dy: 0,
+            vx: 0,
+            vy: 0,
+            rot: 0,
+            vrot: 0,
+            scale: isMini ? 0.35 : 1,
+            vscale: isMini ? 0.22 : 0,
+            phase: Math.random() * Math.PI * 2,
+            dragging: false,
+            dragStartX: 0,
+            dragStartY: 0,
+            dragMoved: false,
+            lastClientX: 0,
+            lastClientY: 0,
+            lastMoveTs: 0,
+            lastTapAt: 0,
+            lastSwatAt: 0,
+            trailTick: 0,
+            anchorX: initX,
+            anchorY: initY,
+            radius: isMini ? 13 : 20,
+            roaming: isMini
+        };
+        bindStarEvents(s);
+        stars.push(s);
+        return s;
+    }
+
+    function spawnMiniStar(x, y) {
+        if (stars.length >= 6) return;
+        const el = document.createElement('div');
+        el.className = 'hero-sparkle is-mini has-played';
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', 'Mini playable star');
+        el.style.left = (x - 12) + 'px';
+        el.style.top  = (y - 12) + 'px';
+        el.innerHTML  = '<svg viewBox="0 0 24 24"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg>';
+        hero.appendChild(el);
+
+        const s = createStarObj(el, true, x, y);
+        const ang = Math.random() * Math.PI * 2;
+        s.vx = Math.cos(ang) * 9.5;
+        s.vy = Math.sin(ang) * 9.5 - 2;
+        s.vrot = (Math.random() > 0.5 ? 1 : -1) * 24;
+        spawnRipple(x, y, 68, '#B6F763');
+        spawnBurst(x, y, 20, 1.25);
+        playChime(1.2, true);
+    }
+
+    function measureAnchors() {
+        const hRect = hero.getBoundingClientRect();
+        stars.forEach(s => {
+            if (s.isMini) return;
+            const prevTransform = s.el.style.transform;
+            s.el.style.transform = 'none';
+            const r = s.el.getBoundingClientRect();
+            s.anchorX = (r.left - hRect.left) + r.width / 2;
+            s.anchorY = (r.top - hRect.top) + r.height / 2;
+            s.radius  = Math.max(16, Math.min(r.width, r.height) * 0.45);
+            s.el.style.transform = prevTransform;
+        });
+    }
+
+    function applyStarTransform(s, t) {
+        const speed = Math.hypot(s.vx, s.vy);
+        const floatY = (s.dragging || speed > 1.2) ? 0 : Math.sin(t * 0.002 + s.phase) * 6;
+        const floatR = (s.dragging || speed > 1.2) ? 0 : Math.cos(t * 0.0015 + s.phase) * 9;
+        // Subtle velocity stretch when flying fast
+        const stretch = Math.min(0.18, speed * 0.009);
+        const sx = s.scale * (1 + stretch);
+        const sy = s.scale * (1 - stretch * 0.5);
+        s.el.style.transform = `translate3d(${s.dx.toFixed(2)}px, ${(s.dy + floatY).toFixed(2)}px, 0) rotate(${(s.rot + floatR).toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+    }
+
+    function bindStarEvents(s) {
+        s.el.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            s.el.setPointerCapture(e.pointerId);
+            s.dragging    = true;
+            s.roaming     = true;
+            s.dragMoved   = false;
+            s.dragStartX  = e.clientX;
+            s.dragStartY  = e.clientY;
+            s.lastClientX = e.clientX;
+            s.lastClientY = e.clientY;
+            s.lastMoveTs  = performance.now();
+            s.vx = 0; s.vy = 0;
+            s.scale = 1.2;
+            s.el.classList.add('is-dragging', 'has-played');
+            stars.forEach(st => st.el.classList.add('has-played'));
+            ensureRunning();
+        });
+
+        s.el.addEventListener('pointermove', e => {
+            if (!s.dragging) return;
+            const now = performance.now();
+            const dt  = Math.max(8, now - s.lastMoveTs);
+            const mx  = e.clientX - s.lastClientX;
+            const my  = e.clientY - s.lastClientY;
+            if (Math.hypot(e.clientX - s.dragStartX, e.clientY - s.dragStartY) > 6) {
+                s.dragMoved = true;
+            }
+            s.dx += mx;
+            s.dy += my;
+            s.vx = (mx / dt) * 18;
+            s.vy = (my / dt) * 18;
+            s.vrot = Math.max(-26, Math.min(26, mx * 0.95));
+            s.lastClientX = e.clientX;
+            s.lastClientY = e.clientY;
+            s.lastMoveTs  = now;
+        });
+
+        function endDrag(e) {
+            if (!s.dragging) return;
+            s.dragging = false;
+            s.el.classList.remove('is-dragging');
+            try { s.el.releasePointerCapture(e.pointerId); } catch (_) {}
+
+            const now  = performance.now();
+            const curX = s.anchorX + s.dx;
+            const curY = s.anchorY + s.dy;
+
+            if (!s.dragMoved) {
+                const isDoubleTap = (now - s.lastTapAt < 340);
+                s.lastTapAt = now;
+
+                if (isDoubleTap) {
+                    // Double-tap / double-click splits out a mini playable star!
+                    s.vrot = (Math.random() > 0.5 ? 1 : -1) * 34;
+                    s.vscale = 0.34;
+                    spawnMiniStar(curX, curY);
+                } else {
+                    const angle = Math.random() * Math.PI * 2;
+                    s.vx = Math.cos(angle) * 8.5;
+                    s.vy = Math.sin(angle) * 8.5 - 2;
+                    s.vrot = (Math.random() > 0.5 ? 1 : -1) * 28;
+                    s.vscale = 0.28;
+                    spawnRipple(curX, curY, 46, '#024442');
+                    spawnBurst(curX, curY, 14, 1.05);
+                    playChime(0.85, false);
+                }
+            } else {
+                const spd = Math.hypot(s.vx, s.vy);
+                const maxSpd = 30;
+                if (spd > maxSpd) {
+                    s.vx = (s.vx / spd) * maxSpd;
+                    s.vy = (s.vy / spd) * maxSpd;
+                }
+                if (spd > 6) {
+                    spawnRipple(curX, curY, 52, '#B6F763');
+                    spawnBurst(curX, curY, spd > 12 ? 18 : 10, 1.15);
+                    playChime(Math.min(1.4, spd * 0.08), spd > 14);
+                }
+            }
+            ensureRunning();
+        }
+
+        s.el.addEventListener('pointerup', endDrag);
+        s.el.addEventListener('pointercancel', endDrag);
+
+        s.el.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                s.roaming = true;
+                const angle = Math.random() * Math.PI * 2;
+                s.vx = Math.cos(angle) * 10;
+                s.vy = Math.sin(angle) * 10 - 2;
+                s.vrot = 30;
+                s.vscale = 0.3;
+                const curX = s.anchorX + s.dx, curY = s.anchorY + s.dy;
+                spawnRipple(curX, curY, 50, '#B6F763');
+                spawnBurst(curX, curY, 16, 1.1);
+                playChime(1, false);
+                ensureRunning();
+            }
+        });
+    }
+
+    function step(t) {
+        const hRect = hero.getBoundingClientRect();
+        const W = hRect.width;
+        const H = hRect.height;
+
+        ctx.clearRect(0, 0, W, H);
+
+        // Expire old mini stars gracefully into sparkles
+        for (let i = stars.length - 1; i >= 0; i--) {
+            const s = stars[i];
+            if (s.isMini && !s.dragging && (t - s.bornAt) > s.ttl) {
+                spawnBurst(s.anchorX + s.dx, s.anchorY + s.dy, 12, 0.9);
+                s.el.remove();
+                stars.splice(i, 1);
+            }
+        }
+
+        const ptrSpeed = Math.hypot(pointer.vx, pointer.vy);
+
+        stars.forEach(s => {
+            const curX = s.anchorX + s.dx;
+            const curY = s.anchorY + s.dy;
+
+            if (s.dragging) {
+                // Elastic neon trail while dragging
+                const distFromAnchor = Math.hypot(s.dx, s.dy);
+                if (!s.isMini && distFromAnchor > 10) {
+                    ctx.save();
+                    ctx.strokeStyle = distFromAnchor > 160 ? 'rgba(182, 247, 99, 0.7)' : 'rgba(2, 68, 66, 0.22)';
+                    ctx.lineWidth = distFromAnchor > 160 ? 2 : 1.5;
+                    ctx.setLineDash([4, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(s.anchorX, s.anchorY);
+                    ctx.lineTo(curX, curY);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                s.trailTick++;
+                if (s.trailTick % 2 === 0) {
+                    particles.push({
+                        x: curX + (Math.random() - 0.5) * 10,
+                        y: curY + (Math.random() - 0.5) * 10,
+                        vx: (Math.random() - 0.5) * 0.9,
+                        vy: (Math.random() - 0.5) * 0.9,
+                        size: 3 + Math.random() * 3.8,
+                        rot: Math.random() * Math.PI,
+                        vrot: (Math.random() - 0.5) * 0.16,
+                        alpha: 0.9,
+                        decay: 0.04,
+                        color: Math.random() > 0.4 ? '#B6F763' : '#024442'
+                    });
+                }
+            } else {
+                // Interactive cursor physics: fast swipe = swat/bat! slow approach = gentle magnetic tug
+                if (pointer.inside) {
+                    const mx = pointer.x - curX;
+                    const my = pointer.y - curY;
+                    const dist = Math.hypot(mx, my);
+                    if (dist < s.radius + 36 && ptrSpeed > 9 && (t - s.lastSwatAt) > 180) {
+                        s.lastSwatAt = t;
+                        s.roaming = true;
+                        s.el.classList.add('has-played');
+                        s.vx += Math.max(-18, Math.min(18, pointer.vx * 0.85));
+                        s.vy += Math.max(-18, Math.min(18, pointer.vy * 0.85));
+                        s.vrot += (pointer.vx >= 0 ? 1 : -1) * Math.min(28, ptrSpeed * 1.3);
+                        s.vscale += 0.22;
+                        spawnRipple(curX, curY, 44, '#B6F763');
+                        spawnBurst(curX, curY, 10, 0.95);
+                        playChime(0.65, false);
+                    } else if (dist < 135 && dist > s.radius + 8 && ptrSpeed <= 9) {
+                        const pull = (1 - dist / 135) * 0.35;
+                        s.vx += (mx / dist) * pull;
+                        s.vy += (my / dist) * pull;
+                    }
+                }
+
+                // Free-roaming air-hockey glide (gentle return only if never moved far)
+                if (!s.roaming) {
+                    s.vx += -s.dx * 0.012;
+                    s.vy += -s.dy * 0.012;
+                }
+
+                // Smooth silky air resistance
+                s.vx *= 0.985;
+                s.vy *= 0.985;
+
+                // Keep a tiny lively drift when roaming so stars feel alive
+                const spd = Math.hypot(s.vx, s.vy);
+                if (spd > 6) {
+                    s.trailTick++;
+                    if (s.trailTick % 3 === 0) {
+                        particles.push({
+                            x: curX, y: curY,
+                            vx: -s.vx * 0.08 + (Math.random() - 0.5) * 0.6,
+                            vy: -s.vy * 0.08 + (Math.random() - 0.5) * 0.6,
+                            size: 2.8 + Math.random() * 3,
+                            rot: Math.random() * Math.PI,
+                            vrot: 0.12,
+                            alpha: 0.75,
+                            decay: 0.045,
+                            color: Math.random() > 0.45 ? '#B6F763' : '#0d9488'
+                        });
+                    }
+                }
+
+                s.dx += s.vx;
+                s.dy += s.vy;
+
+                // Bouncy hero walls
+                const pad = s.radius + 10;
+                const nx = s.anchorX + s.dx;
+                const ny = s.anchorY + s.dy;
+                let bounced = false;
+                if (nx < pad) {
+                    s.dx = pad - s.anchorX;
+                    s.vx = Math.abs(s.vx) * 0.84;
+                    bounced = true;
+                } else if (nx > W - pad) {
+                    s.dx = (W - pad) - s.anchorX;
+                    s.vx = -Math.abs(s.vx) * 0.84;
+                    bounced = true;
+                }
+                if (ny < pad + 58) {
+                    s.dy = (pad + 58) - s.anchorY;
+                    s.vy = Math.abs(s.vy) * 0.84;
+                    bounced = true;
+                } else if (ny > H - pad) {
+                    s.dy = (H - pad) - s.anchorY;
+                    s.vy = -Math.abs(s.vy) * 0.84;
+                    bounced = true;
+                }
+                if (bounced && spd > 3.5) {
+                    s.vrot += (Math.random() > 0.5 ? 1 : -1) * Math.min(20, spd * 1.4);
+                    s.vscale += 0.16;
+                    spawnRipple(s.anchorX + s.dx, s.anchorY + s.dy, 36, '#024442');
+                    spawnBurst(s.anchorX + s.dx, s.anchorY + s.dy, 7, 0.8);
+                    playChime(0.4, false);
+                }
+            }
+
+            // Rotational & squash-stretch spring
+            s.rot += s.vrot;
+            s.vrot *= 0.955;
+            s.vscale += (1 - s.scale) * 0.22;
+            s.vscale *= 0.72;
+            s.scale = Math.max(0.6, Math.min(1.55, s.scale + s.vscale));
+
+            applyStarTransform(s, t);
+        });
+
+        // Pairwise elastic collisions between ALL stars (including split mini stars!)
+        for (let i = 0; i < stars.length; i++) {
+            for (let j = i + 1; j < stars.length; j++) {
+                const a = stars[i], b = stars[j];
+                const ax = a.anchorX + a.dx, ay = a.anchorY + a.dy;
+                const bx = b.anchorX + b.dx, by = b.anchorY + b.dy;
+                const dx = bx - ax, dy = by - ay;
+                const dist = Math.hypot(dx, dy);
+                const minDist = a.radius + b.radius + 4;
+                if (dist > 0.1 && dist < minDist) {
+                    const nx = dx / dist, ny = dy / dist;
+                    const overlap = (minDist - dist) * 0.55;
+                    if (!a.dragging) { a.dx -= nx * overlap; a.dy -= ny * overlap; a.roaming = true; }
+                    if (!b.dragging) { b.dx += nx * overlap; b.dy += ny * overlap; b.roaming = true; }
+                    const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+                    const push = Math.max(5.5, relSpeed * 0.88);
+                    if (!a.dragging) { a.vx = -nx * push; a.vy = -ny * push; a.vrot += 24; a.vscale += 0.24; }
+                    if (!b.dragging) { b.vx =  nx * push; b.vy =  ny * push; b.vrot -= 24; b.vscale += 0.24; }
+                    const cx = (ax + bx) / 2, cy = (ay + by) / 2;
+                    spawnRipple(cx, cy, 62, '#B6F763');
+                    spawnBurst(cx, cy, 18, 1.25);
+                    playChime(1.1, true);
+                }
+            }
+        }
+
+        // Draw expanding shockwave ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+            const rp = ripples[i];
+            rp.r += (rp.maxR - rp.r) * 0.14;
+            rp.alpha -= 0.032;
+            if (rp.alpha <= 0.02) {
+                ripples.splice(i, 1);
+            } else {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+                ctx.strokeStyle = rp.color;
+                ctx.globalAlpha = rp.alpha;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // Update & draw sparkle particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.96;
+            p.vy = p.vy * 0.96 + 0.05;
+            p.rot += p.vrot;
+            p.alpha -= p.decay;
+            if (p.alpha <= 0.02) {
+                particles.splice(i, 1);
+            } else {
+                drawFourPointStar(p.x, p.y, p.size, p.rot, p.color, p.alpha);
+            }
+        }
+
+        // Decay pointer velocity so swatting only fires during active fast motion
+        pointer.vx *= 0.78;
+        pointer.vy *= 0.78;
+
+        const heroInView = (hRect.bottom > 0 && hRect.top < window.innerHeight);
+        if (heroInView || particles.length > 0 || ripples.length > 0) {
+            rafId = requestAnimationFrame(step);
+        } else {
+            rafId = null;
+        }
+    }
+
+    function ensureRunning() {
+        if (!rafId) {
+            rafId = requestAnimationFrame(step);
+        }
+    }
+
+    initialEls.forEach(el => createStarObj(el, false));
+
+    hero.addEventListener('pointermove', e => {
+        const r = hero.getBoundingClientRect();
+        const nx = e.clientX - r.left;
+        const ny = e.clientY - r.top;
+        const now = performance.now();
+        if (pointer.inside) {
+            const dt = Math.max(8, now - pointer.lastTs);
+            pointer.vx = ((nx - pointer.x) / dt) * 16;
+            pointer.vy = ((ny - pointer.y) / dt) * 16;
+        }
+        pointer.x = nx;
+        pointer.y = ny;
+        pointer.inside = true;
+        pointer.lastTs = now;
+    }, { passive: true });
+
+    hero.addEventListener('pointerleave', () => {
+        pointer.inside = false;
+        pointer.vx = 0;
+        pointer.vy = 0;
+    }, { passive: true });
+
+    window.addEventListener('resize', () => { resizeCanvas(); measureAnchors(); }, { passive: true });
+    window.addEventListener('scroll', () => {
+        const r = hero.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < window.innerHeight) ensureRunning();
+    }, { passive: true });
+
+    resizeCanvas();
+    measureAnchors();
+    ensureRunning();
+})();
+</script>
 <?php
 
     include 'templates/footer.php';

@@ -7,7 +7,7 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $role = strtolower($_SESSION['role'] ?? '');
-if (!in_array($role, ['super_admin', 'superadmin'])) {
+if (!gfx_has_module_access($role, 'inquiries')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

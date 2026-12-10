@@ -1,7 +1,7 @@
 <?php
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'pm', 'manager', 'hrm'])) {
+if (!gfx_has_module_access($role, 'notices_manage')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }

@@ -5,7 +5,7 @@ ini_set('display_errors', '0');
 
 include 'dashboard_header.php';
 
-if (!in_array($role, ['super_admin', 'superadmin', 'admin', 'hrm'])) {
+if (!gfx_has_module_access($role, 'applications')) {
     header("Location: index.php?error=unauthorized");
     exit;
 }
