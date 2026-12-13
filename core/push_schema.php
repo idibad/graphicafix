@@ -15,7 +15,7 @@ if (!function_exists('ensure_push_schema')) {
         }
 
         // Fast path: already verified this session — zero DDL queries!
-        if (!empty($_SESSION['gfx_push_schema_v1'])) {
+        if (!empty($_SESSION['gfx_push_schema_v2'])) {
             $initialized = true;
             return true;
         }
@@ -23,10 +23,11 @@ if (!function_exists('ensure_push_schema')) {
         // Second fast path: check if final table exists before running CREATE TABLE DDLs
         try {
             $chk = @$conn->query("SHOW TABLES LIKE 'push_vapid_keys'");
-            if ($chk && $chk->num_rows > 0) {
+            $chkFun = @$conn->query("SHOW TABLES LIKE 'push_fun_log'");
+            if ($chk && $chk->num_rows > 0 && $chkFun && $chkFun->num_rows > 0) {
                 $initialized = true;
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['gfx_push_schema_v1'] = 1;
+                    $_SESSION['gfx_push_schema_v2'] = 1;
                 }
                 return true;
             }
@@ -63,6 +64,7 @@ if (!function_exists('ensure_push_schema')) {
             `dpr_reminders` TINYINT(1) NOT NULL DEFAULT 1,
             `attendance_hr` TINYINT(1) NOT NULL DEFAULT 1,
             `admin_alerts` TINYINT(1) NOT NULL DEFAULT 1,
+            `fun_nudges` TINYINT(1) NOT NULL DEFAULT 1,
             `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 
@@ -74,13 +76,30 @@ if (!function_exists('ensure_push_schema')) {
             `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 
+        // Log of fun/random nudges (drives daily caps & no-repeat rotation)
+        $sqlFunLog = "CREATE TABLE IF NOT EXISTS `push_fun_log` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `user_id` INT NOT NULL,
+            `message_key` VARCHAR(40) NOT NULL,
+            `sent_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX `idx_fun_user_sent` (`user_id`, `sent_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
         try {
             $ok1 = (bool)$conn->query($sqlSubs);
             $ok2 = (bool)$conn->query($sqlPrefs);
             $ok3 = (bool)$conn->query($sqlVapid);
-            $initialized = ($ok1 && $ok2 && $ok3);
+            $ok4 = (bool)$conn->query($sqlFunLog);
+
+            // Upgrade existing push_preferences tables with the fun_nudges toggle (default ON)
+            $colChk = @$conn->query("SHOW COLUMNS FROM `push_preferences` LIKE 'fun_nudges'");
+            if ($colChk && $colChk->num_rows === 0) {
+                $ok2 = $ok2 && (bool)$conn->query("ALTER TABLE `push_preferences` ADD COLUMN `fun_nudges` TINYINT(1) NOT NULL DEFAULT 1 AFTER `admin_alerts`");
+            }
+
+            $initialized = ($ok1 && $ok2 && $ok3 && $ok4);
             if ($initialized && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['gfx_push_schema_v1'] = 1;
+                $_SESSION['gfx_push_schema_v2'] = 1;
             }
             return $initialized;
         } catch (Throwable $e) {

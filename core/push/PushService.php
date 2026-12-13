@@ -67,6 +67,13 @@ class PushService {
             'color'           => '#dc2626',
             'management_only' => true,
         ],
+        'fun_nudges' => [
+            'label'           => 'Fun & Random Nudges',
+            'description'     => 'Occasional silly, slightly spooky nudges & workspace feature tips',
+            'icon'            => 'fas fa-ghost',
+            'color'           => '#db2777',
+            'management_only' => false,
+        ],
     ];
 
     public static function isEligibleRole(string $role): bool {
@@ -355,6 +362,7 @@ class PushService {
             'dpr_reminders'    => 1,
             'attendance_hr'    => 1,
             'admin_alerts'     => self::isManagementRole($role) ? 1 : 0,
+            'fun_nudges'       => 1,
         ];
 
         if ($userId <= 0) return $defaults;
@@ -395,6 +403,7 @@ class PushService {
             'dpr_reminders',
             'attendance_hr',
             'admin_alerts',
+            'fun_nudges',
         ];
         foreach ($fields as $f) {
             if (array_key_exists($f, $input)) {
@@ -404,8 +413,8 @@ class PushService {
 
         $stmt = $conn->prepare("
             INSERT INTO push_preferences
-                (user_id, enabled, chat_messages, task_assignments, task_updates, announcements, dpr_reminders, attendance_hr, admin_alerts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, enabled, chat_messages, task_assignments, task_updates, announcements, dpr_reminders, attendance_hr, admin_alerts, fun_nudges)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 enabled = VALUES(enabled),
                 chat_messages = VALUES(chat_messages),
@@ -414,14 +423,15 @@ class PushService {
                 announcements = VALUES(announcements),
                 dpr_reminders = VALUES(dpr_reminders),
                 attendance_hr = VALUES(attendance_hr),
-                admin_alerts = VALUES(admin_alerts)
+                admin_alerts = VALUES(admin_alerts),
+                fun_nudges = VALUES(fun_nudges)
         ");
         if (!$stmt) {
             return ['ok' => false, 'message' => 'Database error while saving preferences.'];
         }
 
         $stmt->bind_param(
-            'iiiiiiiii',
+            'iiiiiiiiii',
             $userId,
             $current['enabled'],
             $current['chat_messages'],
@@ -430,7 +440,8 @@ class PushService {
             $current['announcements'],
             $current['dpr_reminders'],
             $current['attendance_hr'],
-            $current['admin_alerts']
+            $current['admin_alerts'],
+            $current['fun_nudges']
         );
         $ok = $stmt->execute();
         $stmt->close();
