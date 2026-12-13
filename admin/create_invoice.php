@@ -254,7 +254,7 @@ if ($lastRow) {
         </div>
         <div class="form-group">
             <label>Branch</label>
-            <input type="text" name="bank_branch" value="Sector F-11 Branch, Islamabad">
+            <input type="text" name="bank_branch" value="Rawalpindi, Pakistan">
         </div>
     </div>
     <div class="form-grid">

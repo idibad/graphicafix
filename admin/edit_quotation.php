@@ -744,7 +744,7 @@ include 'dashboard_header.php';
                 </div>
                 <div class="form-group">
                     <label>Branch</label>
-                    <input type="text" name="bank_branch" id="fBankBranch" value="<?= htmlspecialchars($q['bank_branch'] ?? 'Sector F-11 Branch, Islamabad') ?>">
+                    <input type="text" name="bank_branch" id="fBankBranch" value="<?= htmlspecialchars($q['bank_branch'] ?? 'Rawalpindi, Pakistan') ?>">
                 </div>
             </div>
             <div class="form-grid">

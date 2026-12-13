@@ -910,7 +910,7 @@ ob_start();
         <tr>
             <td style="width: 55%;">
                 <div class="company-name">GRAPHICA FIX</div>
-                <div class="company-sub">Sector F-11, Islamabad, Pakistan · contact@graphicafix.com · www.graphicafix.com</div>
+                <div class="company-sub">Rawalpindi, Pakistan · contact@graphicafix.com · www.graphicafix.com</div>
             </td>
             <td style="width: 45%;" class="doc-title">
                 <h2>MONTHLY PAYROLL REGISTER</h2>

@@ -249,7 +249,7 @@ $projects = $conn->query("SELECT id,project_name FROM projects ORDER BY project_
         </div>
         <div class="form-group">
             <label>Branch</label>
-            <input type="text" name="bank_branch" value="<?= htmlspecialchars($inv['bank_branch'] ?? 'Sector F-11 Branch, Islamabad') ?>">
+            <input type="text" name="bank_branch" value="<?= htmlspecialchars($inv['bank_branch'] ?? 'Rawalpindi, Pakistan') ?>">
         </div>
     </div>
     <div class="form-grid">

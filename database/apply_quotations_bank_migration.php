@@ -22,7 +22,7 @@ $existing_cols = array_column($conn->query("SHOW COLUMNS FROM `quotations`")->fe
 
 $columns_to_add = [
     'bank_name'       => "VARCHAR(150) NULL DEFAULT 'Meezan Bank Ltd'",
-    'bank_branch'     => "VARCHAR(150) NULL DEFAULT 'Sector F-11 Branch, Islamabad'",
+    'bank_branch'     => "VARCHAR(150) NULL DEFAULT 'Rawalpindi, Pakistan'",
     'account_name'    => "VARCHAR(150) NULL DEFAULT 'Graphica Fix'",
     'account_number'  => "VARCHAR(100) NULL DEFAULT 'PK09MEZN000810011299029'",
     'swift_code'      => "VARCHAR(50) NULL DEFAULT 'MEZNPKKA'",
