@@ -49,6 +49,7 @@ if (!function_exists('ensure_entertainment_schema')) {
                 `id` INT(11) NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 `room_code` VARCHAR(12) NOT NULL,
                 `game` VARCHAR(40) NOT NULL DEFAULT 'connect_four',
+                `is_private` TINYINT(1) NOT NULL DEFAULT 0,
                 `host_user_id` INT(11) NOT NULL,
                 `host_username` VARCHAR(100) NOT NULL,
                 `host_name` VARCHAR(100) NOT NULL,
@@ -101,6 +102,10 @@ if (!function_exists('ensure_entertainment_schema')) {
                 @$conn->query("ALTER TABLE `game_matches`
                     ADD COLUMN `turn_started_at` TIMESTAMP NULL DEFAULT NULL AFTER `last_reaction_at`,
                     ADD COLUMN `last_move_auto` TINYINT(1) NOT NULL DEFAULT 0 AFTER `last_move_col`");
+            }
+            if (!isset($mCols['is_private'])) {
+                @$conn->query("ALTER TABLE `game_matches`
+                    ADD COLUMN `is_private` TINYINT(1) NOT NULL DEFAULT 0 AFTER `game`");
             }
         } catch (Throwable $e) {
             error_log('entertainment_schema game_matches: ' . $e->getMessage());

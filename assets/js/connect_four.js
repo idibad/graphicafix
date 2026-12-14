@@ -859,9 +859,9 @@
             }
         }
 
-        async createRoom() {
+        async createRoom(isPrivate = false) {
             try {
-                const data = await this.apiPost('create_room');
+                const data = await this.apiPost('create_room', { is_private: isPrivate ? 1 : 0 });
                 if (!data.ok) return { ok: false, message: data.message };
                 this.mode = 'online';
                 this.applyOnlineMatch(data.match, false);

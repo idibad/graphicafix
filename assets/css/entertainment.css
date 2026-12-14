@@ -906,6 +906,67 @@
     gap: 8px;
 }
 
+.c4-privacy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--ent-surface);
+    border: 1px solid var(--ent-border);
+    flex-wrap: wrap;
+}
+
+.c4-privacy-pills {
+    display: inline-flex;
+    background: var(--ent-surface-alt);
+    border: 1px solid var(--ent-border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.c4-privacy-btn {
+    border: none;
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ent-text-sec);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.14s;
+}
+.c4-privacy-btn.active {
+    background: var(--ent-primary);
+    color: #ffffff;
+}
+.c4-privacy-btn.active i { color: var(--ent-lime); }
+
+.c4-privacy-hint {
+    font-size: 11.5px;
+    color: var(--ent-text-muted);
+    font-weight: 500;
+}
+
+.c4-private-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    border: 1px solid var(--ent-border-strong);
+    color: var(--ent-primary);
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
 .c4-code-form {
     display: flex;
     gap: 6px;

@@ -386,6 +386,7 @@ function c4FormatMatch(array $row, int $viewerId, ?mysqli $conn = null): array {
     return [
         'id'               => (int)$row['id'],
         'room_code'        => (string)$row['room_code'],
+        'is_private'       => !empty($row['is_private']),
         'status'           => (string)$row['status'],
         'my_slot'          => $mySlot,
         'is_spectator'     => ($mySlot === 0),
@@ -552,17 +553,22 @@ switch ($action) {
     case 'lobby_list': {
         cleanupStaleMatches($conn);
 
-        // Open waiting rooms (excluding rooms older than 20 min)
+        // Open waiting rooms (public rooms + current user's own private waiting room)
         $rooms = [];
-        $rRes = $conn->query("SELECT id, room_code, host_user_id, host_username, host_name, created_at, host_seen_at
-                              FROM game_matches
-                              WHERE game = 'connect_four' AND status = 'waiting'
-                              ORDER BY created_at DESC LIMIT 15");
-        if ($rRes) {
+        $rStmt = $conn->prepare("SELECT id, room_code, is_private, host_user_id, host_username, host_name, created_at, host_seen_at
+                                 FROM game_matches
+                                 WHERE game = 'connect_four' AND status = 'waiting'
+                                   AND (is_private = 0 OR host_user_id = ?)
+                                 ORDER BY created_at DESC LIMIT 15");
+        if ($rStmt) {
+            $rStmt->bind_param('i', $userId);
+            $rStmt->execute();
+            $rRes = $rStmt->get_result();
             while ($r = $rRes->fetch_assoc()) {
                 $rooms[] = [
                     'id'            => (int)$r['id'],
                     'room_code'     => (string)$r['room_code'],
+                    'is_private'    => !empty($r['is_private']),
                     'host_user_id'  => (int)$r['host_user_id'],
                     'host_username' => (string)$r['host_username'],
                     'host_name'     => (string)$r['host_name'],
@@ -570,14 +576,15 @@ switch ($action) {
                     'age_seconds'   => max(0, time() - strtotime((string)$r['created_at'])),
                 ];
             }
+            $rStmt->close();
         }
 
-        // Live matches in progress (for Spectating!)
+        // Public live matches in progress (private matches are hidden from spectating)
         $liveMatches = [];
         $lRes = $conn->query("SELECT m.id, m.room_code, m.host_user_id, m.host_name, m.guest_user_id, m.guest_name, m.move_count, m.updated_at,
                                      (SELECT COUNT(*) FROM game_match_spectators s WHERE s.match_id = m.id AND s.seen_at >= (NOW() - INTERVAL 18 SECOND)) AS spec_count
                               FROM game_matches m
-                              WHERE m.game = 'connect_four' AND m.status = 'playing'
+                              WHERE m.game = 'connect_four' AND m.status = 'playing' AND m.is_private = 0
                               ORDER BY m.updated_at DESC LIMIT 12");
         if ($lRes) {
             while ($lm = $lRes->fetch_assoc()) {
@@ -630,12 +637,13 @@ switch ($action) {
         $clr->execute();
         $clr->close();
 
-        $code  = c4GenerateRoomCode($conn);
-        $board = json_encode(c4EmptyBoard());
+        $code      = c4GenerateRoomCode($conn);
+        $board     = json_encode(c4EmptyBoard());
+        $isPrivate = !empty($input['is_private']) ? 1 : 0;
 
-        $ins = $conn->prepare("INSERT INTO game_matches (room_code, game, host_user_id, host_username, host_name, board_json, starter_slot, current_turn, status, host_seen_at)
-                               VALUES (?, 'connect_four', ?, ?, ?, ?, 1, 1, 'waiting', NOW())");
-        $ins->bind_param('sisss', $code, $userId, $sessionUsername, $displayName, $board);
+        $ins = $conn->prepare("INSERT INTO game_matches (room_code, game, is_private, host_user_id, host_username, host_name, board_json, starter_slot, current_turn, status, host_seen_at)
+                               VALUES (?, 'connect_four', ?, ?, ?, ?, ?, 1, 1, 'waiting', NOW())");
+        $ins->bind_param('siisss', $code, $isPrivate, $userId, $sessionUsername, $displayName, $board);
         if (!$ins->execute()) {
             $ins->close();
             entJson(['ok' => false, 'message' => 'Could not create room.'], 500);
@@ -689,10 +697,16 @@ switch ($action) {
         }
 
         if ($row['status'] === 'playing') {
+            if (!empty($row['is_private'])) {
+                entJson(['ok' => false, 'message' => 'This private match is already in progress.'], 403);
+            }
             entJson(['ok' => false, 'can_spectate' => true, 'match_id' => (int)$row['id'], 'message' => 'Match is already in progress.'], 409);
         }
         if ($row['status'] !== 'waiting') {
             entJson(['ok' => false, 'message' => 'Room is closed or expired.'], 409);
+        }
+        if (!empty($row['is_private']) && $roomCode === '') {
+            entJson(['ok' => false, 'message' => 'Enter the room code to join this private room.'], 403);
         }
 
         // Close any waiting room this joining user was hosting
@@ -751,6 +765,9 @@ switch ($action) {
 
         $isParticipant = ((int)$row['host_user_id'] === $userId || (int)($row['guest_user_id'] ?? 0) === $userId);
         if (!$isParticipant) {
+            if (!empty($row['is_private'])) {
+                entJson(['ok' => false, 'message' => 'Private match — spectating is disabled.'], 403);
+            }
             c4TouchSpectator($conn, (int)$row['id'], $userId, $sessionUsername, $displayName);
         }
 
@@ -789,6 +806,9 @@ switch ($action) {
             $hb->close();
             $row['guest_seen_at'] = date('Y-m-d H:i:s');
         } else {
+            if (!empty($row['is_private'])) {
+                entJson(['ok' => false, 'message' => 'Private match — access restricted to players.'], 403);
+            }
             c4TouchSpectator($conn, $matchId, $userId, $sessionUsername, $displayName);
         }
 

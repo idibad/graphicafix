@@ -530,6 +530,18 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                             <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4RejoinBtn">Rejoin</button>
                         </div>
 
+                        <div class="c4-privacy-row">
+                            <div class="c4-privacy-pills" role="radiogroup" aria-label="Room privacy">
+                                <button type="button" class="c4-privacy-btn active" data-c4-privacy="public" aria-checked="true">
+                                    <i class="fas fa-globe"></i> Public
+                                </button>
+                                <button type="button" class="c4-privacy-btn" data-c4-privacy="private" aria-checked="false">
+                                    <i class="fas fa-lock"></i> Private
+                                </button>
+                            </div>
+                            <span class="c4-privacy-hint" id="c4PrivacyHint">Listed in lobby &amp; spectatable</span>
+                        </div>
+
                         <div class="c4-lobby-row">
                             <button type="button" class="ent-btn ent-btn-primary" id="c4CreateRoomBtn">
                                 <i class="fas fa-plus"></i> Create Room
@@ -567,7 +579,10 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                     <div class="ent-ov-card">
                         <div class="ent-ov-icon"><i class="fas fa-hourglass-half fa-spin"></i></div>
                         <h3 class="ent-ov-title">Waiting for Opponent</h3>
-                        <p class="ent-ov-msg">Share this room code with a teammate, or they can join directly from Open Rooms.</p>
+                        <div style="margin-bottom:8px;">
+                            <span class="c4-private-badge" id="c4WaitingPrivacyBadge"><i class="fas fa-globe"></i> Public Room</span>
+                        </div>
+                        <p class="ent-ov-msg" id="c4WaitingMsg">Share this room code with a teammate, or they can join directly from Open Rooms.</p>
                         <div class="c4-waiting-code" id="c4WaitingCode" title="Click to copy code">----</div>
                         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
                             <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="c4CopyCodeBtn">
@@ -922,8 +937,12 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
     const c4LobbyErr         = document.getElementById('c4LobbyErr');
     const c4RejoinAlert    = document.getElementById('c4RejoinAlert');
     const c4RejoinText     = document.getElementById('c4RejoinText');
-    const c4RejoinBtn      = document.getElementById('c4RejoinBtn');
-    const c4WaitingCode    = document.getElementById('c4WaitingCode');
+    const c4RejoinBtn        = document.getElementById('c4RejoinBtn');
+    const c4WaitingCode      = document.getElementById('c4WaitingCode');
+    const c4WaitingPrivBadge = document.getElementById('c4WaitingPrivacyBadge');
+    const c4WaitingMsg       = document.getElementById('c4WaitingMsg');
+    const c4PrivacyHint      = document.getElementById('c4PrivacyHint');
+    let selectedRoomPrivate  = false;
     const c4ResultTitle    = document.getElementById('c4ResultTitle');
     const c4ResultSub      = document.getElementById('c4ResultSub');
     const c4ResultActions  = document.getElementById('c4ResultActions');
@@ -1136,7 +1155,11 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                     c4RoomsList.innerHTML = rooms.map((rm) => `
                         <div class="c4-room-item">
                             <div>
-                                <div class="c4-room-name">${esc(rm.host_name)} ${rm.is_mine ? '<span style="color:var(--ent-primary);font-size:11px;">(You)</span>' : ''}</div>
+                                <div class="c4-room-name">
+                                    ${esc(rm.host_name)}
+                                    ${rm.is_mine ? '<span style="color:var(--ent-primary);font-size:11px;">(You)</span>' : ''}
+                                    ${rm.is_private ? '<span style="color:var(--ent-text-muted);font-size:11px;margin-left:4px;"><i class="fas fa-lock"></i> Private</span>' : ''}
+                                </div>
                                 <div class="c4-room-meta">Code ${esc(rm.room_code)} · ${formatAge(rm.age_seconds)}</div>
                             </div>
                             <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" data-join-id="${rm.id}">
@@ -1195,12 +1218,25 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
                 c4ResultBanner.classList.add('hidden');
                 c4WaitingCode.textContent = st.match.room_code;
 
+                if (c4WaitingPrivBadge && c4WaitingMsg) {
+                    if (st.match.is_private) {
+                        c4WaitingPrivBadge.innerHTML = '<i class="fas fa-lock"></i> Private Room · Invite Only';
+                        c4WaitingMsg.textContent = 'Hidden from the public lobby & spectators. Share this code with your teammate to join.';
+                    } else {
+                        c4WaitingPrivBadge.innerHTML = '<i class="fas fa-globe"></i> Public Room';
+                        c4WaitingMsg.textContent = 'Share this room code with a teammate, or they can join directly from Open Rooms.';
+                    }
+                }
+
                 c4PlayersStrip.innerHTML = `
                     <span class="c4-player-tag active-turn"><span class="c4-disc p1"></span> ${esc(st.match.host.name)}</span>
                     <span class="c4-vs">vs</span>
                     <span class="c4-player-tag"><span class="c4-disc p2"></span> Waiting…</span>
                 `;
-                c4SubRight.innerHTML = `<span class="c4-code-chip">#${esc(st.match.room_code)}</span>`;
+                c4SubRight.innerHTML = `
+                    ${st.match.is_private ? '<span class="c4-private-badge"><i class="fas fa-lock"></i> Private</span>' : ''}
+                    <span class="c4-code-chip">#${esc(st.match.room_code)}</span>
+                `;
                 c4FootHint.textContent = 'Waiting for a teammate to join your room…';
                 c4FootActions.innerHTML = `<button type="button" class="ent-btn ent-btn-danger ent-btn-sm" id="c4WaitCancelFoot"><i class="fas fa-times"></i> Cancel Room</button>`;
                 document.getElementById('c4WaitCancelFoot').addEventListener('click', () => c4Game.leaveRoom());
@@ -1242,9 +1278,10 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
 
                 c4SubRight.innerHTML = `
                     ${isSpec ? `<span class="c4-status-pill spectating"><i class="fas fa-eye"></i> Spectating</span>` : ''}
+                    ${m.is_private ? `<span class="c4-private-badge" title="Private match — hidden from lobby & spectators"><i class="fas fa-lock"></i> Private</span>` : ''}
                     <span class="c4-status-pill ${myTurn ? 'my-turn' : ''}">${turnLabel}</span>
                     <span class="c4-timer-pill ${m.status !== 'playing' || lastTimerSec === null ? 'hidden' : ''}" id="c4TimerPill"></span>
-                    ${specCount > 0 ? `<span class="c4-spec-chip" title="${esc(specTitle)}"><i class="fas fa-eye"></i> ${specCount}</span>` : ''}
+                    ${(!m.is_private && specCount > 0) ? `<span class="c4-spec-chip" title="${esc(specTitle)}"><i class="fas fa-eye"></i> ${specCount}</span>` : ''}
                     <button type="button" class="c4-code-chip" id="c4CopyInlineCode" title="Copy Room Code">#${esc(m.room_code)}</button>
                 `;
                 updateTimerPill(m.status === 'playing' ? lastTimerSec : null);
@@ -1329,9 +1366,25 @@ $baseUrl = defined('BASE_URL') ? BASE_URL : '../';
         btn.addEventListener('click', () => c4Game.setMode(btn.dataset.c4Mode));
     });
 
+    document.querySelectorAll('[data-c4-privacy]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            selectedRoomPrivate = btn.dataset.c4Privacy === 'private';
+            document.querySelectorAll('[data-c4-privacy]').forEach((b) => {
+                const active = b === btn;
+                b.classList.toggle('active', active);
+                b.setAttribute('aria-checked', active ? 'true' : 'false');
+            });
+            if (c4PrivacyHint) {
+                c4PrivacyHint.textContent = selectedRoomPrivate
+                    ? 'Hidden — invite-only via room code'
+                    : 'Listed in lobby & spectatable';
+            }
+        });
+    });
+
     document.getElementById('c4CreateRoomBtn').addEventListener('click', async () => {
         c4LobbyErr.textContent = '';
-        const res = await c4Game.createRoom();
+        const res = await c4Game.createRoom(selectedRoomPrivate);
         if (!res.ok) c4LobbyErr.textContent = res.message || 'Could not create room.';
     });
 
