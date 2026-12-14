@@ -370,7 +370,7 @@ function c4FormatMatch(array $row, int $viewerId, ?mysqli $conn = null): array {
         $turnRemaining = max(0, C4_TURN_SECONDS - max(0, $now - $turnStartTs));
     }
 
-    $spectators = $conn ? c4GetSpectators($conn, (int)$row['id']) : [];
+    $spectators = ($conn && empty($row['is_private'])) ? c4GetSpectators($conn, (int)$row['id']) : [];
 
     $reaction = null;
     if (!empty($row['last_reaction_id']) && !empty($row['last_reaction_emoji'])) {
@@ -705,8 +705,8 @@ switch ($action) {
         if ($row['status'] !== 'waiting') {
             entJson(['ok' => false, 'message' => 'Room is closed or expired.'], 409);
         }
-        if (!empty($row['is_private']) && $roomCode === '') {
-            entJson(['ok' => false, 'message' => 'Enter the room code to join this private room.'], 403);
+        if (!empty($row['is_private']) && !hash_equals(strtoupper((string)$row['room_code']), $roomCode)) {
+            entJson(['ok' => false, 'message' => 'Enter the valid room code to join this private room.'], 403);
         }
 
         // Close any waiting room this joining user was hosting
@@ -767,6 +767,9 @@ switch ($action) {
         if (!$isParticipant) {
             if (!empty($row['is_private'])) {
                 entJson(['ok' => false, 'message' => 'Private match — spectating is disabled.'], 403);
+            }
+            if ($row['status'] === 'waiting') {
+                entJson(['ok' => false, 'message' => 'Match has not started yet.'], 409);
             }
             c4TouchSpectator($conn, (int)$row['id'], $userId, $sessionUsername, $displayName);
         }
