@@ -91,7 +91,13 @@ if ($existing_not_cols && !in_array('created_by', $existing_not_cols)) {
 require_once __DIR__ . '/../core/attendance_schema.php';
 require_once __DIR__ . '/../core/attendance_helper.php';
 ensure_attendance_schema($conn);
-$today_attendance = getTodayAttendanceRecord($conn, $user_id);
+if (empty($_SESSION['gfx_att_ded_cleaned'])) {
+    cleanupDuplicateAttendanceDeductions($conn);
+    $_SESSION['gfx_att_ded_cleaned'] = 1;
+}
+$today_att_state  = getTodayAttendanceState($conn, $user_id);
+$today_attendance = $today_att_state['record'];
+$today_override   = $today_att_state['override'];
 $user_meta        = getUserAttendanceMeta($conn, $user_id);
 
 // Task Delay & Deductions Integration
@@ -686,6 +692,9 @@ $notifications_html = ob_get_clean();
 <html>
 <head>
     <meta charset='utf-8'>
+    <script>
+    (function(){try{var p=localStorage.getItem('gfx_theme');if(p!=='dark'&&p!=='light'){p='system';}var t=(p==='system')?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-theme-pref',p);document.documentElement.style.colorScheme=t;}catch(e){}})();
+    </script>
     <meta name='viewport' content='width=device-width, initial-scale=1, shrink-to-fit=no'>
     <meta name="csrf-token" content="<?= htmlspecialchars($gfx_csrf_token, ENT_QUOTES, 'UTF-8') ?>">
     <title>Graphicafix - Dashboard</title>
@@ -790,6 +799,8 @@ $notifications_html = ob_get_clean();
     <script src='https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js'></script>
     <link href="<?= BASE_URL ?>assets/css/dashboard.css?v=<?= time() ?>" rel="stylesheet">
     <link href="<?= BASE_URL ?>assets/css/tasks_workspace.css?v=<?= time() ?>" rel="stylesheet">
+    <link href="<?= BASE_URL ?>assets/css/dark-mode.css?v=<?= filemtime(__DIR__ . '/../assets/css/dark-mode.css') ?>" rel="stylesheet">
+    <script defer src="<?= BASE_URL ?>assets/js/theme-toggle.js?v=<?= filemtime(__DIR__ . '/../assets/js/theme-toggle.js') ?>"></script>
     <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
     <script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
 
@@ -1022,18 +1033,24 @@ $notifications_html = ob_get_clean();
 
         <?php if (!in_array($role, ['client', 'client_sub', 'student'], true)): 
             $user_work_mode = strtolower($user_meta['work_mode'] ?? 'remote');
-            $att_has_verified_loc = ($user_work_mode === 'onsite') ? (!empty($today_attendance['latitude']) || !empty($today_attendance['location_denied'])) : (!empty($today_attendance['check_in_time']));
-            $att_is_checked_in = (!empty($today_attendance) && !empty($today_attendance['check_in_time']) && $att_has_verified_loc);
-            $att_is_checked_out = (!empty($today_attendance) && !empty($today_attendance['check_out_time']));
-            $att_loc_display = (!empty($today_attendance['location_denied']) && $user_work_mode === 'onsite') ? 'Denied Loc' : ucfirst($today_attendance['location_type'] ?? ($user_work_mode === 'onsite' ? 'Onsite' : 'Remote'));
+            $att_is_checked_in = !empty($today_att_state['is_checked_in']);
+            $att_is_covered = !empty($today_att_state['is_covered']);
+            $att_is_checked_out = !empty($today_att_state['is_checked_out']);
+            $att_loc_raw = $today_attendance['location_type'] ?? ($today_override['attendance_type'] ?? ($user_work_mode === 'onsite' ? 'onsite' : 'remote'));
+            if ($att_loc_raw === 'unknown') {
+                $att_loc_raw = ($user_work_mode === 'onsite') ? 'onsite' : 'remote';
+            }
+            $att_loc_display = (!empty($today_attendance['location_denied']) && $user_work_mode === 'onsite')
+                ? 'Denied Loc'
+                : ucfirst(str_replace('_', ' ', $att_loc_raw));
         ?>
         <div class="header-attendance-widget" id="headerAttWidget">
-            <?php if (!$att_is_checked_in): ?>
+            <?php if (!$att_is_covered): ?>
                 <button type="button" class="att-checkin-btn" onclick="openDailyCheckInModal()">
                     <i class="fas fa-map-marker-alt"></i>
                     <span>Check In Today</span>
                 </button>
-            <?php else: ?>
+            <?php elseif ($att_is_checked_in): ?>
                 <div class="att-header-pill">
                     <div class="att-time-chip" title="Checked in at <?= date('h:i A', strtotime($today_attendance['check_in_time'])) ?> (<?= htmlspecialchars($att_loc_display) ?>)">
                         <span class="att-status-dot <?= !empty($today_attendance['is_late']) ? 'is-late' : '' ?>"></span>
@@ -1050,6 +1067,13 @@ $notifications_html = ob_get_clean();
                             Out: <?= date('h:i A', strtotime($today_attendance['check_out_time'])) ?>
                         </div>
                     <?php endif; ?>
+                </div>
+            <?php else: ?>
+                <div class="att-header-pill">
+                    <div class="att-time-chip" title="<?= !empty($today_att_state['is_on_leave']) ? 'Approved Leave Today' : 'Attendance Override Active Today' ?>">
+                        <span class="att-status-dot"></span>
+                        <span><?= !empty($today_att_state['is_on_leave']) ? 'On Leave' : htmlspecialchars($att_loc_display) ?></span>
+                    </div>
                 </div>
             <?php endif; ?>
         </div>
@@ -1090,6 +1114,10 @@ $notifications_html = ob_get_clean();
         <?php endif; ?>
 
         <?= $notifications_html ?>
+
+        <button type="button" class="gfx-theme-btn gfx-theme-btn--header" data-gfx-theme-toggle aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+            <i class="fas fa-moon" data-gfx-theme-icon></i>
+        </button>
 
         <?php
         $role_badge_title = 'Member';
@@ -1136,6 +1164,10 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
+                <a class="header-dropdown-item" href="javascript:void(0)" data-gfx-theme-toggle style="display:flex;align-items:center;justify-content:space-between;">
+                    <span style="display:inline-flex;align-items:center;gap:10px;"><i class="fas fa-moon" data-gfx-theme-icon></i> <span>Dark Mode</span></span>
+                    <span class="header-dropdown-theme-pill" data-gfx-theme-state>OFF</span>
+                </a>
                 <?php if (!empty($is_push_eligible_staff)): ?>
                 <a class="header-dropdown-item" href="javascript:void(0)" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="display:flex;align-items:center;justify-content:space-between;">
                     <span><i class="fas fa-bell"></i> Push Alerts</span>
@@ -1531,9 +1563,10 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
 <!-- Daily Attendance Geolocation Modal & Engine -->
 <?php if (!in_array($role, ['client', 'client_sub', 'student'], true)): 
     $user_work_mode = strtolower($user_meta['work_mode'] ?? 'remote');
-    $att_has_verified_loc = ($user_work_mode === 'onsite') ? (!empty($today_attendance['latitude']) || !empty($today_attendance['location_denied'])) : (!empty($today_attendance['check_in_time']));
-    $att_needs_checkin = (empty($today_attendance) || empty($today_attendance['check_in_time']) || !$att_has_verified_loc);
+    $att_needs_checkin = !empty($today_att_state['needs_checkin']);
     $user_gender = $user_meta['gender'] ?? 'Male';
+    $user_shift_in_label = date('h:i A', strtotime(!empty($user_meta['in_time']) ? $user_meta['in_time'] : '09:00:00'));
+    $att_today_date_str = $today_att_state['date'] ?? date('Y-m-d');
 ?>
 <div id="dailyCheckInModal" class="modal-overlay att-modal-overlay" style="display:none;">
     <div class="modal-content" style="text-align:center;">
@@ -1558,8 +1591,8 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
                     </strong>
                 </div>
                 <div style="display:flex; justify-content:space-between;">
-                    <span style="color:#64748b;">Office Start Time:</span>
-                    <strong style="color:#0f172a;">09:00 AM</strong>
+                    <span style="color:#64748b;">Scheduled Sign-In:</span>
+                    <strong style="color:#0f172a;"><?= htmlspecialchars($user_shift_in_label) ?></strong>
                 </div>
             </div>
 
@@ -1605,10 +1638,102 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
 <script>
 (function() {
     const shouldPromptCheckIn = <?= $att_needs_checkin ? 'true' : 'false' ?>;
+    const attDoneStorageKey = <?= json_encode('gfx_att_done_' . (int)$user_id . '_' . $att_today_date_str) ?>;
+    let checkInInFlight = false;
+
+    function notifyAttUser(msg, type) {
+        if (typeof window.showToast === 'function') {
+            window.showToast(msg, type || 'success');
+        } else if (typeof window.showAlertDialog === 'function') {
+            return window.showAlertDialog({
+                title: type === 'error' ? 'Attendance Notice' : 'Attendance Recorded',
+                message: msg,
+                type: type || 'success'
+            });
+        } else {
+            alert(msg);
+        }
+        return Promise.resolve();
+    }
+
+    function escapeAttHtml(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function markCheckedInLocally() {
+        try {
+            localStorage.setItem(attDoneStorageKey, '1');
+            sessionStorage.setItem('att_prompt_dismissed', '1');
+        } catch (e) {}
+    }
+
+    function isMarkedCheckedInLocally() {
+        try {
+            return localStorage.getItem(attDoneStorageKey) === '1';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function syncHeaderPillFromStatus(data) {
+        if (!data || data.needs_checkin) return;
+        markCheckedInLocally();
+        closeDailyCheckInModal();
+        const widget = document.getElementById('headerAttWidget');
+        if (!widget) return;
+
+        if (data.is_checked_in && data.check_in_label) {
+            const isLate = !!(data.record && Number(data.record.is_late) === 1);
+            const locLbl = escapeAttHtml(data.location_label || 'Recorded');
+            const inLbl = escapeAttHtml(data.check_in_label);
+            const outPart = (data.is_checked_out && data.check_out_label)
+                ? `<div class="att-out-chip" title="Checked out at ${escapeAttHtml(data.check_out_label)}">Out: ${escapeAttHtml(data.check_out_label)}</div>`
+                : `<button type="button" class="att-checkout-btn" onclick="doHeaderCheckOut()" id="headerCheckoutBtn" title="Sign out / Check out for today"><i class="fas fa-sign-out-alt"></i><span class="att-checkout-label">Check Out</span></button>`;
+            widget.innerHTML = `
+                <div class="att-header-pill">
+                    <div class="att-time-chip" title="Checked in at ${inLbl} (${locLbl})">
+                        <span class="att-status-dot ${isLate ? 'is-late' : ''}"></span>
+                        <span>In: ${inLbl}</span>
+                        <span class="att-loc-tag">&middot; ${locLbl}</span>
+                    </div>
+                    ${outPart}
+                </div>`;
+        } else if (data.is_covered) {
+            const lbl = data.is_on_leave ? 'On Leave' : escapeAttHtml(data.location_label || 'Recorded');
+            widget.innerHTML = `
+                <div class="att-header-pill">
+                    <div class="att-time-chip">
+                        <span class="att-status-dot"></span>
+                        <span>${lbl}</span>
+                    </div>
+                </div>`;
+        }
+    }
+
+    // If PHP already confirmed today's check-in / leave / override, persist cross-tab flag immediately
+    if (!shouldPromptCheckIn) {
+        markCheckedInLocally();
+    }
 
     window.openDailyCheckInModal = function() {
-        const m = document.getElementById('dailyCheckInModal');
-        if (m) m.style.display = 'flex';
+        if (navigator.onLine === false) return;
+        // Verify live status before opening so multi-tab / mobile check-ins / cached PWA pages never re-prompt
+        fetch('attendance_api.php?action=get_today_status&_t=' + Date.now(), { cache: 'no-store' })
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.success && data.needs_checkin === false) {
+                    syncHeaderPillFromStatus(data);
+                    return;
+                }
+                const m = document.getElementById('dailyCheckInModal');
+                if (m) m.style.display = 'flex';
+            })
+            .catch(() => {
+                if (!isMarkedCheckedInLocally()) {
+                    const m = document.getElementById('dailyCheckInModal');
+                    if (m) m.style.display = 'flex';
+                }
+            });
     };
 
     window.closeDailyCheckInModal = function() {
@@ -1617,18 +1742,63 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
     };
 
     document.addEventListener('DOMContentLoaded', function() {
-        if (shouldPromptCheckIn && !sessionStorage.getItem('att_prompt_dismissed')) {
-            openDailyCheckInModal();
+        if (!shouldPromptCheckIn) return;
+        if (isMarkedCheckedInLocally()) {
+            // Another tab already checked in today; refresh header pill silently
+            fetch('attendance_api.php?action=get_today_status&_t=' + Date.now(), { cache: 'no-store' })
+                .then(r => r.json())
+                .then(data => { if (data && data.success) syncHeaderPillFromStatus(data); })
+                .catch(() => {});
+            return;
+        }
+        if (!sessionStorage.getItem('att_prompt_dismissed')) {
+            window.openDailyCheckInModal();
         }
     });
 
+    // Cross-tab instant sync: when check-in completes in Tab A, immediately close modal in Tab B/C
+    window.addEventListener('storage', function(e) {
+        if (e && e.key === attDoneStorageKey && e.newValue === '1') {
+            closeDailyCheckInModal();
+            fetch('attendance_api.php?action=get_today_status&_t=' + Date.now(), { cache: 'no-store' })
+                .then(r => r.json())
+                .then(data => { if (data && data.success) syncHeaderPillFromStatus(data); })
+                .catch(() => {});
+        }
+    });
+
+    // Handle browser back-forward cache (bfcache) restoration without stale check-in prompts
+    window.addEventListener('pageshow', function(e) {
+        if (e && e.persisted && isMarkedCheckedInLocally()) {
+            closeDailyCheckInModal();
+        }
+    });
+
+    function resetCheckInButtons() {
+        checkInInFlight = false;
+        const loading = document.getElementById('checkInLoadingStatus');
+        const btnAllow = document.getElementById('allowLocCheckInBtn');
+        const btnDeny = document.getElementById('denyLocCheckInBtn');
+        if (btnAllow) btnAllow.disabled = false;
+        if (btnDeny) btnDeny.disabled = false;
+        if (loading) loading.style.display = 'none';
+    }
+
     window.executeDailyCheckIn = function(requestLocation) {
+        if (checkInInFlight) return;
+        if (isMarkedCheckedInLocally()) {
+            closeDailyCheckInModal();
+            window.location.reload();
+            return;
+        }
+        checkInInFlight = true;
+
         const loading = document.getElementById('checkInLoadingStatus');
         const btnAllow = document.getElementById('allowLocCheckInBtn');
         const btnDeny = document.getElementById('denyLocCheckInBtn');
 
-        btnAllow.disabled = true;
-        btnDeny.disabled = true;
+        if (btnAllow) btnAllow.disabled = true;
+        if (btnDeny) btnDeny.disabled = true;
         if (loading) loading.style.display = 'block';
 
         if (requestLocation && ("geolocation" in navigator)) {
@@ -1674,25 +1844,25 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
             body: fd
         })
         .then(r => r.json())
-        .then(data => {
-            closeDailyCheckInModal();
-            sessionStorage.setItem('att_prompt_dismissed', '1');
-            if (data.success) {
-                let msg = data.message;
-                if (data.penalty_amount > 0) {
-                    msg += ' (Late arrival - PKR ' + data.penalty_amount + ' penalty recorded)';
+        .then(async data => {
+            if (data && data.success) {
+                markCheckedInLocally();
+                closeDailyCheckInModal();
+                let msg = data.message || 'Attendance recorded successfully';
+                if (!data.already_checked_in && Number(data.penalty_amount) > 0) {
+                    const reasonTxt = data.penalty_reason ? data.penalty_reason : 'Attendance infraction';
+                    msg += ' (' + reasonTxt + ' — PKR ' + data.penalty_amount + ' penalty recorded)';
                 }
-                alert(msg);
+                await notifyAttUser(msg, (!data.already_checked_in && Number(data.penalty_amount) > 0) ? 'warning' : 'success');
                 window.location.reload();
             } else {
-                alert(data.message || 'Check-in error.');
-                window.location.reload();
+                resetCheckInButtons();
+                await notifyAttUser((data && data.message) ? data.message : 'Check-in could not be completed. Please try again.', 'error');
             }
         })
-        .catch(() => {
-            closeDailyCheckInModal();
-            showToast('Attendance check-in completed.', 'success');
-            setTimeout(() => window.location.reload(), 800);
+        .catch(async () => {
+            resetCheckInButtons();
+            await notifyAttUser('Network error while recording check-in. Please verify your internet connection and try again.', 'error');
         });
     }
 
@@ -1712,10 +1882,10 @@ $global_sales_init_id = intval(($global_last_id_q && $r = $global_last_id_q->fet
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
-                    showToast('Sign out time recorded: ' + (data.check_out_time || 'Done'), 'success');
+                    notifyAttUser('Sign out time recorded: ' + (data.check_out_time || 'Done'), 'success');
                     setTimeout(() => window.location.reload(), 900);
                 } else {
-                    showToast('Could not record sign out.', 'error');
+                    notifyAttUser('Could not record sign out.', 'error');
                 }
             })
             .catch(() => window.location.reload());

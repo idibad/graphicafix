@@ -271,6 +271,9 @@ if ($role !== 'admin') {
 <html>
 <head>
     <meta charset='utf-8'>
+    <script>
+    (function(){try{var p=localStorage.getItem('gfx_theme');if(p!=='dark'&&p!=='light'){p='system';}var t=(p==='system')?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-theme-pref',p);document.documentElement.style.colorScheme=t;}catch(e){}})();
+    </script>
     <meta name='viewport' content='width=device-width, initial-scale=1, shrink-to-fit=no'>
     <title>Graphicafix - Dashboard</title>
     <link href="<?= BASE_URL ?>assets/css/bootstrap.css" rel="stylesheet">
@@ -281,6 +284,8 @@ if ($role !== 'admin') {
     <link href='https://cdn.jsdelivr.net/npm/boxicons@latest/css/boxicons.min.css' rel='stylesheet'>
     <script type='text/javascript' src='https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js'></script>
     <link href="<?= BASE_URL ?>assets/css/dashboard.css" rel="stylesheet">
+    <link href="<?= BASE_URL ?>assets/css/dark-mode.css?v=<?= filemtime(__DIR__ . '/../assets/css/dark-mode.css') ?>" rel="stylesheet">
+    <script defer src="<?= BASE_URL ?>assets/js/theme-toggle.js?v=<?= filemtime(__DIR__ . '/../assets/js/theme-toggle.js') ?>"></script>
     <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
     <script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
 </head>
@@ -295,7 +300,11 @@ if ($role !== 'admin') {
     <div class="header_toggle">
         <i class='bx bx-menu' id="header-toggle"></i>
     </div>
-    <div class="dropdown" style="width: 200px;">
+    <div style="display:flex; align-items:center; gap:10px;">
+        <button type="button" class="gfx-theme-btn gfx-theme-btn--header" data-gfx-theme-toggle aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+            <i class="fas fa-moon" data-gfx-theme-icon></i>
+        </button>
+        <div class="dropdown" style="width: 200px;">
         <div class="header-menu dropdown-toggle" id="dropdownMenuButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
             <div class="profile-icon">
                 <span><?php echo strtoupper(substr($name, 0, 1)); ?></span>
@@ -307,6 +316,7 @@ if ($role !== 'admin') {
             <a class="dropdown-item" href="login_history.php">Login History</a>
             <a class="dropdown-item" href="logout.php">Logout</a>
         </div>
+    </div>
     </div>
 </div>
 

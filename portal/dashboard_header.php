@@ -347,6 +347,9 @@ $notifications_html = ob_get_clean();
 <html lang="en">
 <head>
     <meta charset="utf-8">
+    <script>
+    (function(){try{var p=localStorage.getItem('gfx_theme');if(p!=='dark'&&p!=='light'){p='system';}var t=(p==='system')?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-theme-pref',p);document.documentElement.style.colorScheme=t;}catch(e){}})();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>Graphicafix Education Portal</title>
     <meta name="theme-color" content="#024442">
@@ -364,6 +367,8 @@ $notifications_html = ob_get_clean();
     <link href="https://cdn.jsdelivr.net/npm/boxicons@latest/css/boxicons.min.css" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
     <link href="<?= MAIN_SITE_URL ?>assets/css/dashboard.css?v=<?= time() ?>" rel="stylesheet">
+    <link href="<?= MAIN_SITE_URL ?>assets/css/dark-mode.css?v=<?= filemtime(__DIR__ . '/../assets/css/dark-mode.css') ?>" rel="stylesheet">
+    <script defer src="<?= MAIN_SITE_URL ?>assets/js/theme-toggle.js?v=<?= filemtime(__DIR__ . '/../assets/js/theme-toggle.js') ?>"></script>
 
     <!-- Vimeo Player JS API -->
     <script src="https://player.vimeo.com/api/player.js"></script>
@@ -429,6 +434,10 @@ $notifications_html = ob_get_clean();
     <div class="header-right">
         <?= $notifications_html ?>
 
+        <button type="button" class="gfx-theme-btn gfx-theme-btn--header" data-gfx-theme-toggle aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
+            <i class="fas fa-moon" data-gfx-theme-icon></i>
+        </button>
+
         <div class="header-profile-wrap" id="headerProfileWrap">
             <button type="button" class="header-profile-btn" onclick="toggleProfileMenu()">
                 <div class="header-avatar"><?= strtoupper(substr($name, 0, 1)) ?></div>
@@ -448,6 +457,10 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
+                <a class="header-dropdown-item" href="javascript:void(0)" data-gfx-theme-toggle style="display:flex;align-items:center;justify-content:space-between;">
+                    <span style="display:inline-flex;align-items:center;gap:10px;"><i class="fas fa-moon" data-gfx-theme-icon></i> <span>Dark Mode</span></span>
+                    <span class="header-dropdown-theme-pill" data-gfx-theme-state>OFF</span>
+                </a>
                 <a class="header-dropdown-item" href="<?= MAIN_SITE_URL ?>"><i class="fas fa-external-link-alt"></i> Main Website</a>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item header-dropdown-logout" href="logout.php">🚪 Logout</a>

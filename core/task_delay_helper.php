@@ -347,7 +347,7 @@ function applyTaskDelayPenalty($conn, $task_id, $as_of_date = null) {
                     // Update existing deduction amount and overdue days
                     $upd_ded = $conn->prepare("UPDATE salary_deductions SET amount = ?, delay_days_count = ?, description = ?, date_incurred = ? WHERE id = ?");
                     if ($upd_ded) {
-                        $upd_ded->bind_param("disi", $calc['penalty_amount'], $calc['delay_days'], $description, $date_incurred, $existing['id']);
+                        $upd_ded->bind_param("dissi", $calc['penalty_amount'], $calc['delay_days'], $description, $date_incurred, $existing['id']);
                         $upd_ded->execute();
                         $upd_ded->close();
                     }

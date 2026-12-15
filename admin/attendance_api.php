@@ -77,19 +77,42 @@ try {
 
         case 'get_today_status':
             ensure_attendance_schema($conn);
-            $record = getTodayAttendanceRecord($conn, $user_id);
+            $today_state = getTodayAttendanceState($conn, $user_id);
+            $record = $today_state['record'];
+            $override = $today_state['override'];
             $user_meta = getUserAttendanceMeta($conn, $user_id);
             $grace_count = countGracePeriodArrivalsInMonth($conn, $user_id, date('Y-m'));
             $medical_count = countMedicalLeavesInMonth($conn, $user_id, date('Y-m'));
 
+            $loc_display = ucfirst($user_meta['work_mode'] ?? 'Remote');
+            if (!empty($record)) {
+                $wm = strtolower($user_meta['work_mode'] ?? 'remote');
+                if (!empty($record['location_denied']) && $wm === 'onsite') {
+                    $loc_display = 'Denied Loc';
+                } elseif (!empty($record['location_type']) && $record['location_type'] !== 'unknown') {
+                    $loc_display = ucfirst(str_replace('_', ' ', $record['location_type']));
+                }
+            } elseif (!empty($override['attendance_type'])) {
+                $loc_display = ucfirst(str_replace('_', ' ', $override['attendance_type']));
+            }
+
             echo json_encode([
-                'success'        => true,
-                'is_checked_in'  => (!empty($record) && !empty($record['check_in_time'])),
-                'is_checked_out' => (!empty($record) && !empty($record['check_out_time'])),
-                'record'         => $record,
-                'user'           => $user_meta,
-                'grace_count'    => $grace_count,
-                'medical_count'  => $medical_count
+                'success'         => true,
+                'date'            => $today_state['date'],
+                'is_checked_in'   => (bool)$today_state['is_checked_in'],
+                'is_checked_out'  => (bool)$today_state['is_checked_out'],
+                'is_on_leave'     => (bool)$today_state['is_on_leave'],
+                'is_override'     => (bool)$today_state['is_override'],
+                'is_covered'      => (bool)$today_state['is_covered'],
+                'needs_checkin'   => (bool)$today_state['needs_checkin'],
+                'check_in_label'  => !empty($record['check_in_time']) ? date('h:i A', strtotime($record['check_in_time'])) : null,
+                'check_out_label' => !empty($record['check_out_time']) ? date('h:i A', strtotime($record['check_out_time'])) : null,
+                'location_label'  => $loc_display,
+                'record'          => $record,
+                'override'        => $override,
+                'user'            => $user_meta,
+                'grace_count'     => $grace_count,
+                'medical_count'   => $medical_count
             ]);
             exit;
 

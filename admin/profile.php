@@ -20,7 +20,8 @@ include 'dashboard_header.php';
 ?>
 
     <!-- Page content-->
-    <div class="height-100" >
+    <div class="height-100">
+    <div class="settings-stack">
     <div class="profile-card">
     <div class="profile-header">
         <div style="display:flex;align-items:center;gap:12px;">
@@ -35,73 +36,135 @@ include 'dashboard_header.php';
     <div class="profile-body">
         <div class="profile-row">
             <span>Name</span>
-            <strong><?php echo $name; ?></strong>
+            <strong><?php echo htmlspecialchars($name ?? '', ENT_QUOTES, 'UTF-8'); ?></strong>
         </div>
 
         <div class="profile-row">
             <span>Username</span>
-            <strong><?php echo $username; ?></strong>
+            <strong><?php echo htmlspecialchars($username ?? '', ENT_QUOTES, 'UTF-8'); ?></strong>
         </div>
 
         <div class="profile-row">
             <span>Email</span>
-            <strong><?php echo $email; ?></strong>
+            <strong><?php echo htmlspecialchars($email ?? '', ENT_QUOTES, 'UTF-8'); ?></strong>
         </div>
 
         <div class="profile-row">
             <span>Phone</span>
-            <strong><?php echo $phone; ?></strong>
+            <strong><?php echo htmlspecialchars($phone ?? '', ENT_QUOTES, 'UTF-8'); ?></strong>
         </div>
-
-        
     </div>
-</div>
+    </div>
+
+    <div class="profile-card">
+        <div class="profile-header" style="margin-bottom:14px;">
+            <h3 style="margin:0;"><i class="fas fa-adjust"></i> Appearance &amp; Theme</h3>
+            <span class="gfx-theme-status-badge" data-gfx-theme-status-text>Following device theme</span>
+        </div>
+        <div class="gfx-theme-grid" role="radiogroup" aria-label="Theme preference">
+            <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="system">
+                <div class="gfx-theme-preview gfx-theme-preview--system" aria-hidden="true">
+                    <i class="fas fa-desktop"></i>
+                </div>
+                <div class="gfx-theme-opt-head">
+                    <span class="gfx-theme-opt-title">System</span>
+                    <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                </div>
+                <span class="gfx-theme-opt-desc">Matches your device or browser theme automatically.</span>
+            </button>
+
+            <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="light">
+                <div class="gfx-theme-preview gfx-theme-preview--light" aria-hidden="true">
+                    <div class="gfx-tp-side"></div>
+                    <div class="gfx-tp-body">
+                        <div class="gfx-tp-bar"></div>
+                        <div class="gfx-tp-card"></div>
+                    </div>
+                </div>
+                <div class="gfx-theme-opt-head">
+                    <span class="gfx-theme-opt-title">Light</span>
+                    <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                </div>
+                <span class="gfx-theme-opt-desc">Clean light workspace with brand teal accents.</span>
+            </button>
+
+            <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="dark">
+                <div class="gfx-theme-preview gfx-theme-preview--dark" aria-hidden="true">
+                    <div class="gfx-tp-side"></div>
+                    <div class="gfx-tp-body">
+                        <div class="gfx-tp-bar"></div>
+                        <div class="gfx-tp-card"></div>
+                    </div>
+                </div>
+                <div class="gfx-theme-opt-head">
+                    <span class="gfx-theme-opt-title">Dark</span>
+                    <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                </div>
+                <span class="gfx-theme-opt-desc">Plain dark workspace with crisp white text.</span>
+            </button>
+        </div>
+    </div>
 
 <?php if (!empty($is_push_eligible_staff)): ?>
-<div class="profile-card" style="margin-top:20px;margin-bottom:60px;">
-    <div class="profile-header" style="margin-bottom:12px;">
-        <h3><i class="fas fa-bell" style="color:#024442;"></i> Push Notifications</h3>
-        <button type="button" class="main-btn" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="border:none;cursor:pointer;">Configure</button>
-    </div>
-    <div class="profile-body">
-        <div class="profile-row">
-            <span>This Device</span>
-            <strong data-push-status-text style="color:#64748b;">Checking...</strong>
+    <div class="profile-card">
+        <div class="profile-header" style="margin-bottom:12px;">
+            <h3 style="margin:0;"><i class="fas fa-bell"></i> Push Notifications</h3>
+            <button type="button" class="main-btn" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="border:none;cursor:pointer;">Configure</button>
         </div>
-        <div style="font-size:12.5px;color:#64748b;line-height:1.5;padding:2px 4px;">
-            Manage Android &amp; iOS Home Screen App push alerts and toggle notifications per feature (Chat, Tasks, Announcements, DPR Reminders &amp; Approvals).
+        <div class="profile-body">
+            <div class="profile-row">
+                <span>This Device</span>
+                <strong data-push-status-text>Checking...</strong>
+            </div>
+            <div style="font-size:12.5px;color:#737373;line-height:1.5;padding:2px 4px;">
+                Manage Android &amp; iOS Home Screen App push alerts and toggle notifications per feature (Chat, Tasks, Announcements, DPR Reminders &amp; Approvals).
+            </div>
         </div>
     </div>
-</div>
 <?php endif; ?>
 
     </div>
+    </div>
     <style>
-        .profile-card {
+.settings-stack {
+    max-width: 640px;
+    margin: 28px auto 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.profile-card {
     background: #fff;
+    border: 1px solid #e5e5e5;
     border-radius: 16px;
     padding: 24px;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.06);
-    max-width: 500px;
-    margin:100px auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.04);
+    width: 100%;
+    margin: 0;
 }
 
 .profile-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
     margin-bottom: 20px;
 }
 
 .profile-header h3 {
     font-size: 18px;
-    font-weight: 600;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .profile-body {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
 }
 
 .profile-row {
@@ -115,13 +178,12 @@ include 'dashboard_header.php';
 }
 
 .profile-row span {
-    color: #888;
+    color: #737373;
 }
 
 .profile-row strong {
-    color: #222;
+    color: #171717;
 }
-
     </style>
 <?php 
 include('dashboard_footer.php');

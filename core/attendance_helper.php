@@ -329,6 +329,167 @@ function getTodayAttendanceRecord($conn, $user_id, $date = null) {
 }
 
 /**
+ * Returns today's attendance override / leave record for a user (or null)
+ */
+function getTodayAttendanceOverride($conn, $user_id, $date = null) {
+    if (!$conn || empty($user_id)) return null;
+    $date = $date ?: date('Y-m-d');
+
+    try {
+        $stmt = $conn->prepare("SELECT * FROM attendance_overrides WHERE user_id = ? AND attendance_date = ? LIMIT 1");
+        if ($stmt) {
+            $stmt->bind_param("is", $user_id, $date);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            return $row;
+        }
+    } catch (Throwable $e) {
+        error_log("getTodayAttendanceOverride notice: " . $e->getMessage());
+    }
+    return null;
+}
+
+/**
+ * Authoritative daily attendance state for a user.
+ * Ensures users who already have a recorded check_in_time (including onsite Office-IP
+ * verified check-ins without GPS coordinates) or an approved leave/override are never
+ * asked to check in a second time on the same day.
+ */
+function getTodayAttendanceState($conn, $user_id, $date = null) {
+    $date = $date ?: date('Y-m-d');
+    $record = getTodayAttendanceRecord($conn, $user_id, $date);
+    $override = getTodayAttendanceOverride($conn, $user_id, $date);
+
+    $check_in_time = trim((string)($record['check_in_time'] ?? ''));
+    $has_checkin_time = ($check_in_time !== '' && $check_in_time !== '00:00:00');
+
+    $rec_status = strtolower(trim((string)($record['status'] ?? '')));
+    $is_record_leave = in_array($rec_status, ['on_leave', 'half_day', 'holiday'], true);
+
+    $ov_type = strtolower(trim((string)($override['attendance_type'] ?? '')));
+    $ov_duration = strtolower(trim((string)($override['leave_duration'] ?? 'full_day')));
+    $has_override = !empty($override);
+    $is_full_leave_override = ($has_override && $ov_type === 'leave' && $ov_duration !== 'half_day');
+    $is_presence_override = ($has_override && in_array($ov_type, ['onsite', 'remote', 'field_work'], true));
+
+    // A user does NOT need to check in if they already checked in today, or are covered by leave/override
+    $is_covered = ($has_checkin_time || $is_record_leave || $is_full_leave_override || $is_presence_override);
+    $is_checked_out = (!empty($record['check_out_time']) && $record['check_out_time'] !== '00:00:00');
+
+    return [
+        'date'             => $date,
+        'record'           => $record,
+        'override'         => $override,
+        'has_checkin_time' => $has_checkin_time,
+        'is_checked_in'    => $has_checkin_time,
+        'is_checked_out'   => $is_checked_out,
+        'is_on_leave'      => ($is_record_leave || ($has_override && $ov_type === 'leave')),
+        'is_override'      => $has_override,
+        'is_covered'       => $is_covered,
+        'needs_checkin'    => !$is_covered
+    ];
+}
+
+/**
+ * Deduplicates any duplicate automatic daily attendance penalties for the same user & date,
+ * caps single-day automatic attendance check-in penalties at flat PKR 100.00,
+ * and resynchronizes affected monthly salary totals.
+ */
+function cleanupDuplicateAttendanceDeductions($conn) {
+    if (!$conn || !($conn instanceof mysqli)) return;
+    static $cleaned = false;
+    if ($cleaned) return;
+    $cleaned = true;
+
+    try {
+        $affected_user_months = [];
+
+        // 1. Cap any single-day attendance_records penalty_amount > 100.00 to 100.00
+        @$conn->query("UPDATE attendance_records SET penalty_amount = 100.00 WHERE penalty_amount > 100.00");
+
+        // 2. Cap any single-day automatic check-in penalty in salary_deductions > 100.00 to 100.00
+        $res_over = @$conn->query("
+            SELECT id, user_id, salary_month
+            FROM salary_deductions
+            WHERE (task_id IS NULL OR task_id = 0)
+              AND amount > 100.00
+              AND (
+                  (attendance_id IS NOT NULL AND attendance_id > 0)
+                  OR description LIKE 'Penalty on %'
+                  OR deduction_type IN ('Late Arrival & Location Penalty', 'Location Verification Penalty')
+              )
+        ");
+        if ($res_over) {
+            while ($r = $res_over->fetch_assoc()) {
+                $did = (int)$r['id'];
+                @$conn->query("UPDATE salary_deductions SET amount = 100.00 WHERE id = {$did}");
+                $affected_user_months[$r['user_id'] . '|' . $r['salary_month']] = [(int)$r['user_id'], $r['salary_month']];
+            }
+        }
+
+        // 3. Find any (user_id, date_incurred) with multiple automatic attendance penalty rows
+        $res_dups = @$conn->query("
+            SELECT user_id, date_incurred, COUNT(*) as cnt
+            FROM salary_deductions
+            WHERE (task_id IS NULL OR task_id = 0)
+              AND (
+                  (attendance_id IS NOT NULL AND attendance_id > 0)
+                  OR description LIKE 'Penalty on %'
+                  OR deduction_type IN ('Late Arrival Penalty', 'Location Verification Penalty', 'Late Arrival & Location Penalty', 'Excess Grace Penalty')
+              )
+            GROUP BY user_id, date_incurred
+            HAVING cnt > 1
+        ");
+        if ($res_dups) {
+            while ($grp = $res_dups->fetch_assoc()) {
+                $uid = (int)$grp['user_id'];
+                $dt  = $conn->real_escape_string($grp['date_incurred']);
+                $rows_res = @$conn->query("
+                    SELECT d.id, d.salary_month, d.status, d.attendance_id, d.description, t.id AS ticket_id
+                    FROM salary_deductions d
+                    LEFT JOIN deduction_tickets t ON t.deduction_id = d.id
+                    WHERE d.user_id = {$uid}
+                      AND d.date_incurred = '{$dt}'
+                      AND (d.task_id IS NULL OR d.task_id = 0)
+                      AND (
+                          (d.attendance_id IS NOT NULL AND d.attendance_id > 0)
+                          OR d.description LIKE 'Penalty on %'
+                          OR d.deduction_type IN ('Late Arrival Penalty', 'Location Verification Penalty', 'Late Arrival & Location Penalty', 'Excess Grace Penalty')
+                      )
+                    ORDER BY
+                        (t.id IS NOT NULL) DESC,
+                        FIELD(d.status, 'waived', 'refunded', 'disputed', 'applied') ASC,
+                        d.id ASC
+                ");
+                if ($rows_res) {
+                    $kept = false;
+                    while ($dr = $rows_res->fetch_assoc()) {
+                        $is_auto = (!empty($dr['attendance_id']) || strpos((string)$dr['description'], 'Penalty on ') === 0);
+                        if (!$kept) {
+                            $kept = true;
+                            continue;
+                        }
+                        // Only delete redundant automatic rows that have no dispute ticket attached
+                        if ($is_auto && empty($dr['ticket_id'])) {
+                            $del_id = (int)$dr['id'];
+                            @$conn->query("DELETE FROM salary_deductions WHERE id = {$del_id}");
+                            $affected_user_months[$uid . '|' . $dr['salary_month']] = [$uid, $dr['salary_month']];
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach ($affected_user_months as $pair) {
+            syncUserMonthlySalary($conn, $pair[0], $pair[1]);
+        }
+    } catch (Throwable $e) {
+        error_log("cleanupDuplicateAttendanceDeductions notice: " . $e->getMessage());
+    }
+}
+
+/**
  * Counts how many times this user has arrived in the grace period in the given month
  */
 function countGracePeriodArrivalsInMonth($conn, $user_id, $month, $exclude_date = null) {
@@ -435,23 +596,62 @@ function countMedicalLeavesInMonth($conn, $user_id, $month, $exclude_date = null
  * - Automatically registers penalty in `salary_deductions` and updates `salaries`
  */
 function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy = null, $location_denied = false, $notes = '') {
+    $lock_acquired = false;
+    $lock_name = '';
     try {
         ensure_attendance_schema($conn);
+        cleanupDuplicateAttendanceDeductions($conn);
 
+        $user_id    = (int)$user_id;
         $date_today = date('Y-m-d');
         $time_now   = date('H:i:s');
         $month_now  = date('Y-m');
 
+        // Serialize concurrent check-in requests for the same user & date (prevents double-click / multi-tab race duplicates)
+        $lock_name = "gfx_att_ci_{$user_id}_{$date_today}";
+        if ($conn instanceof mysqli) {
+            $lk_stmt = $conn->prepare("SELECT GET_LOCK(?, 5) AS lck");
+            if ($lk_stmt) {
+                $lk_stmt->bind_param("s", $lock_name);
+                $lk_stmt->execute();
+                $lk_row = $lk_stmt->get_result()->fetch_assoc();
+                $lock_acquired = !empty($lk_row['lck']);
+                $lk_stmt->close();
+            }
+        }
+
         $ip_address = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
         $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown';
 
-        // Check if already checked in today
-        $existing = getTodayAttendanceRecord($conn, $user_id, $date_today);
-        if ($existing && !empty($existing['check_in_time']) && (!empty($existing['latitude']) || !empty($existing['location_denied']))) {
+        // Authoritative idempotency check: once check_in_time is recorded (regardless of GPS/Office-IP)
+        // or the employee is covered by an approved leave/override today, NEVER re-check-in or re-penalize!
+        $today_state = getTodayAttendanceState($conn, $user_id, $date_today);
+        $existing = $today_state['record'];
+        if ($today_state['has_checkin_time']) {
             return [
-                'success' => true,
-                'message' => 'Already checked in today',
-                'record'  => $existing
+                'success'            => true,
+                'already_checked_in' => true,
+                'message'            => 'Already checked in today at ' . date('h:i A', strtotime($existing['check_in_time'])),
+                'status'             => $existing['status'] ?? 'present',
+                'is_late'            => (int)($existing['is_late'] ?? 0),
+                'penalty_amount'     => 0.00,
+                'recorded_penalty'   => floatval($existing['penalty_amount'] ?? 0),
+                'location_type'      => $existing['location_type'] ?? 'remote',
+                'check_in_time'      => date('h:i A', strtotime($existing['check_in_time'])),
+                'record'             => $existing
+            ];
+        }
+        if (!$today_state['needs_checkin']) {
+            return [
+                'success'            => true,
+                'already_checked_in' => true,
+                'message'            => $today_state['is_on_leave']
+                    ? 'You have an approved leave recorded for today.'
+                    : 'Your attendance override is already recorded for today.',
+                'status'             => $existing['status'] ?? 'present',
+                'is_late'            => 0,
+                'penalty_amount'     => 0.00,
+                'record'             => $existing
             ];
         }
 
@@ -473,6 +673,7 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
         if ($work_mode === 'remote') {
             // Remote employee: exempt from office radius / location verification
             $location_type = 'remote';
+            $loc_denied_flag = 0; // Remote staff do not require location access
             if (!empty($lat) && !empty($lng)) {
                 $distance_meters = calculateHaversineDistance($lat, $lng, OFFICE_LATITUDE, OFFICE_LONGITUDE);
             }
@@ -513,7 +714,7 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
         }
 
         // ── Grace Period & Late Logic ─────────────────────────────────────────────
-        // Base official time: 09:00:00 AM
+        // Base official time: 09:00:00 AM (or employee's configured in_time)
         // Grace period: flat 10 minutes from sign-in time for all employees (both male & female)
         // Cutoff: in_time + 10 minutes
         $base_time = !empty($user_meta['in_time']) ? $user_meta['in_time'] : (defined('OFFICE_START_TIME') ? OFFICE_START_TIME : ($_ENV['OFFICE_START_TIME'] ?? '09:00:00'));
@@ -567,7 +768,7 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
             $late_minutes        = max(0, round(($seconds_now - $seconds_base) / 60));
         }
 
-        // ── Consolidate Penalties ─────────────────────────────────────────────────
+        // ── Consolidate Penalties (Capped at Flat PKR 100 Max Per Day) ────────────
         $penalty_amount = 0.00;
         $penalty_reasons = [];
 
@@ -580,30 +781,35 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
             $penalty_reasons[] = $loc_penalty_reason;
         }
 
+        // Never deduct twice on the same day for attendance check-in (flat PKR 100 daily cap)
+        if ($penalty_amount > 100.00) {
+            $penalty_amount = 100.00;
+        }
+
         $penalty_reason = !empty($penalty_reasons) ? implode('; ', $penalty_reasons) : null;
 
-        // ── Save or Update `attendance_records` ────────────────────────────────────
+        // ── Save or Update `attendance_records` (Never overwrite an existing check_in_time) ──
         $stmt = $conn->prepare("INSERT INTO attendance_records 
             (user_id, attendance_date, check_in_time, last_heartbeat, status, is_late, late_minutes, is_grace_period, grace_count_month, penalty_amount, penalty_reason, location_type, latitude, longitude, location_accuracy, distance_meters, location_denied, ip_address, user_agent, notes)
             VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE 
-                check_in_time = IF(check_in_time IS NULL OR check_in_time = '' OR (latitude IS NULL AND location_denied = 0), VALUES(check_in_time), check_in_time),
                 last_heartbeat = NOW(),
-                status = VALUES(status),
-                is_late = VALUES(is_late),
-                late_minutes = VALUES(late_minutes),
-                is_grace_period = VALUES(is_grace_period),
-                grace_count_month = VALUES(grace_count_month),
-                penalty_amount = VALUES(penalty_amount),
-                penalty_reason = VALUES(penalty_reason),
-                location_type = VALUES(location_type),
-                latitude = VALUES(latitude),
-                longitude = VALUES(longitude),
-                location_accuracy = VALUES(location_accuracy),
-                distance_meters = VALUES(distance_meters),
-                location_denied = VALUES(location_denied),
-                ip_address = VALUES(ip_address),
-                user_agent = VALUES(user_agent)");
+                status = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(status), status),
+                is_late = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(is_late), is_late),
+                late_minutes = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(late_minutes), late_minutes),
+                is_grace_period = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(is_grace_period), is_grace_period),
+                grace_count_month = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(grace_count_month), grace_count_month),
+                penalty_amount = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(penalty_amount), penalty_amount),
+                penalty_reason = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(penalty_reason), penalty_reason),
+                location_type = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(location_type), location_type),
+                latitude = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(latitude), COALESCE(latitude, VALUES(latitude))),
+                longitude = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(longitude), COALESCE(longitude, VALUES(longitude))),
+                location_accuracy = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(location_accuracy), COALESCE(location_accuracy, VALUES(location_accuracy))),
+                distance_meters = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(distance_meters), COALESCE(distance_meters, VALUES(distance_meters))),
+                location_denied = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(location_denied), location_denied),
+                ip_address = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(ip_address), ip_address),
+                user_agent = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(user_agent), user_agent),
+                check_in_time = IF(check_in_time IS NULL OR check_in_time = '00:00:00', VALUES(check_in_time), check_in_time)");
 
         if ($stmt) {
             $stmt->bind_param(
@@ -629,8 +835,13 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
                 $notes
             );
             $stmt->execute();
-            $att_id = $stmt->insert_id ?: ($existing['id'] ?? 0);
+            $att_id = (int)$stmt->insert_id;
             $stmt->close();
+
+            if ($att_id <= 0) {
+                $saved_rec = getTodayAttendanceRecord($conn, $user_id, $date_today);
+                $att_id = (int)($saved_rec['id'] ?? ($existing['id'] ?? 0));
+            }
 
             // ── Apply Penalty Deduction to Salary Deductions if penalized ─────────
             if ($penalty_amount > 0) {
@@ -644,14 +855,28 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
                     $ded_type = 'Late Arrival Penalty';
                 }
                 $ded_desc = "Penalty on {$date_today}: " . ($penalty_reason ?: 'Attendance infraction penalty');
-                
-                // Check if deduction already logged today for this user
-                $check_ded = $conn->prepare("SELECT id FROM salary_deductions WHERE user_id = ? AND date_incurred = ? AND deduction_type LIKE '%Penalty%' LIMIT 1");
+
+                // Strictly match only attendance check-in penalties (never Task Delay Penalties where task_id IS NOT NULL)
+                $check_ded = $conn->prepare("
+                    SELECT id, status
+                    FROM salary_deductions
+                    WHERE user_id = ?
+                      AND date_incurred = ?
+                      AND (task_id IS NULL OR task_id = 0)
+                      AND (
+                          (attendance_id IS NOT NULL AND attendance_id > 0)
+                          OR description LIKE 'Penalty on %'
+                          OR deduction_type IN ('Late Arrival Penalty', 'Location Verification Penalty', 'Late Arrival & Location Penalty', 'Excess Grace Penalty')
+                      )
+                    ORDER BY FIELD(status, 'waived', 'refunded', 'disputed', 'applied') ASC, id ASC
+                ");
                 if ($check_ded) {
                     $check_ded->bind_param("is", $user_id, $date_today);
                     $check_ded->execute();
-                    $ded_res = $check_ded->get_result();
-                    if ($ded_res->num_rows === 0) {
+                    $ded_rows = $check_ded->get_result()->fetch_all(MYSQLI_ASSOC);
+                    $check_ded->close();
+
+                    if (empty($ded_rows)) {
                         $ins_ded = $conn->prepare("INSERT INTO salary_deductions (user_id, salary_month, attendance_id, deduction_type, amount, description, date_incurred, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'applied')");
                         if ($ins_ded) {
                             $ins_ded->bind_param("isisdss", $user_id, $month_now, $att_id, $ded_type, $penalty_amount, $ded_desc, $date_today);
@@ -659,17 +884,27 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
                             $ins_ded->close();
                         }
                     } else {
-                        // Update existing deduction amount if changed
-                        $existing_ded = $ded_res->fetch_assoc();
-                        $ded_id = $existing_ded['id'];
-                        $upd_ded = $conn->prepare("UPDATE salary_deductions SET amount = ?, deduction_type = ?, description = ? WHERE id = ?");
-                        if ($upd_ded) {
-                            $upd_ded->bind_param("dssi", $penalty_amount, $ded_type, $ded_desc, $ded_id);
-                            $upd_ded->execute();
-                            $upd_ded->close();
+                        $primary_ded = $ded_rows[0];
+                        $ded_id = (int)$primary_ded['id'];
+                        // Do not overwrite if already waived/refunded/disputed by HR or employee
+                        if ($primary_ded['status'] === 'applied') {
+                            $upd_ded = $conn->prepare("UPDATE salary_deductions SET attendance_id = ?, amount = ?, deduction_type = ?, description = ? WHERE id = ?");
+                            if ($upd_ded) {
+                                $upd_ded->bind_param("idssi", $att_id, $penalty_amount, $ded_type, $ded_desc, $ded_id);
+                                $upd_ded->execute();
+                                $upd_ded->close();
+                            }
+                        }
+                        // Remove any accidental extra duplicate attendance penalty rows on the same day
+                        if (count($ded_rows) > 1) {
+                            for ($i = 1, $n = count($ded_rows); $i < $n; $i++) {
+                                $dup_id = (int)$ded_rows[$i]['id'];
+                                if ($ded_rows[$i]['status'] === 'applied') {
+                                    @$conn->query("DELETE FROM salary_deductions WHERE id = {$dup_id} AND NOT EXISTS (SELECT 1 FROM deduction_tickets t WHERE t.deduction_id = {$dup_id})");
+                                }
+                            }
                         }
                     }
-                    $check_ded->close();
                 }
 
                 // Sync employee salary for this month
@@ -695,6 +930,17 @@ function recordDailyCheckIn($conn, $user_id, $lat = null, $lng = null, $accuracy
     } catch (Throwable $e) {
         error_log("recordDailyCheckIn fatal error: " . $e->getMessage());
         return ['success' => false, 'message' => 'Check-in error: ' . $e->getMessage()];
+    } finally {
+        if ($lock_acquired && !empty($lock_name) && ($conn instanceof mysqli)) {
+            try {
+                $rel_stmt = $conn->prepare("SELECT RELEASE_LOCK(?)");
+                if ($rel_stmt) {
+                    $rel_stmt->bind_param("s", $lock_name);
+                    $rel_stmt->execute();
+                    $rel_stmt->close();
+                }
+            } catch (Throwable $e_rel) {}
+        }
     }
 
     return ['success' => false, 'message' => 'Database error while saving attendance'];
@@ -930,8 +1176,8 @@ function grantLeaveOrOverride($conn, $target_user_id, $start_date, $end_date, $a
                 $att_stmt->close();
             }
 
-            // Remove any existing late penalty deduction on that day
-            $del_ded = $conn->prepare("DELETE FROM salary_deductions WHERE user_id = ? AND date_incurred = ? AND deduction_type LIKE '%Penalty%'");
+            // Remove any existing attendance penalty deduction on that day (never delete Task Delay Penalties)
+            $del_ded = $conn->prepare("DELETE FROM salary_deductions WHERE user_id = ? AND date_incurred = ? AND (task_id IS NULL OR task_id = 0) AND deduction_type LIKE '%Penalty%'");
             if ($del_ded) {
                 $del_ded->bind_param("is", $target_user_id, $cur_date);
                 $del_ded->execute();

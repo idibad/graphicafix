@@ -96,6 +96,43 @@ $usr = $u_res ? $u_res->fetch_assoc() : null;
                 </form>
             </div>
         </div>
+        <div class="col-lg-4">
+            <div class="d-card p-4">
+                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3">
+                    <h5 style="font-weight:800; margin:0;"><i class="fas fa-adjust me-2"></i> Appearance &amp; Theme</h5>
+                </div>
+                <p class="text-muted mb-3" style="font-size:13px;">Choose how Graphicafix looks, or follow your device theme automatically.</p>
+                <div class="gfx-theme-grid" style="grid-template-columns:1fr;" role="radiogroup" aria-label="Theme preference">
+                    <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="system">
+                        <div class="gfx-theme-opt-head">
+                            <span class="gfx-theme-opt-title"><i class="fas fa-desktop"></i> System (Auto)</span>
+                            <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                        </div>
+                        <span class="gfx-theme-opt-desc">Adapts to your device or browser theme automatically.</span>
+                    </button>
+
+                    <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="light">
+                        <div class="gfx-theme-opt-head">
+                            <span class="gfx-theme-opt-title"><i class="fas fa-sun"></i> Light</span>
+                            <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                        </div>
+                        <span class="gfx-theme-opt-desc">Clean light interface with brand teal accents.</span>
+                    </button>
+
+                    <button type="button" class="gfx-theme-option" role="radio" aria-checked="false" data-gfx-theme-option="dark">
+                        <div class="gfx-theme-opt-head">
+                            <span class="gfx-theme-opt-title"><i class="fas fa-moon"></i> Dark</span>
+                            <span class="gfx-theme-opt-check"><i class="fas fa-check"></i></span>
+                        </div>
+                        <span class="gfx-theme-opt-desc">Plain neutral dark interface with crisp white text.</span>
+                    </button>
+                </div>
+                <div class="gfx-theme-status-note">
+                    <span>Active mode</span>
+                    <span class="gfx-theme-status-badge" data-gfx-theme-status-text>Following device theme</span>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
