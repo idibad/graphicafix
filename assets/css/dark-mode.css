@@ -790,6 +790,42 @@ html[data-theme="dark"] .l-navbar .nav_sublink.active {
 html[data-theme="dark"] .l-navbar .nav_sublink.active::before {
     background-color: #b8f35a !important;
 }
+html[data-theme="dark"] .l-navbar .nav_search_collapsed_btn {
+    color: #969696 !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_collapsed_btn:hover {
+    color: #ffffff !important;
+    background: #181818 !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_icon {
+    color: #737373 !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_input {
+    background: #171717 !important;
+    border-color: #262626 !important;
+    color: #ffffff !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_input::placeholder {
+    color: #737373 !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_input:focus {
+    background: #1c1c1c !important;
+    border-color: #b8f35a !important;
+    box-shadow: 0 0 0 2px rgba(184, 243, 90, 0.16) !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_clear {
+    background: #262626 !important;
+    color: #d4d4d4 !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_clear:hover {
+    background: #333333 !important;
+    color: #ffffff !important;
+}
+html[data-theme="dark"] .l-navbar .nav_search_empty {
+    background: #171717 !important;
+    color: #969696 !important;
+    border: 1px solid #262626 !important;
+}
 
 /* Header Profile, Attendance Pill & Notifications Panel */
 html[data-theme="dark"] #body-pd .header-profile-btn {

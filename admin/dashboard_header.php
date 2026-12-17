@@ -1117,10 +1117,6 @@ $notifications_html = ob_get_clean();
 
         <?= $notifications_html ?>
 
-        <button type="button" class="gfx-theme-btn gfx-theme-btn--header" data-gfx-theme-toggle aria-label="Switch to Dark Mode" title="Switch to Dark Mode">
-            <i class="fas fa-moon" data-gfx-theme-icon></i>
-        </button>
-
         <?php
         $role_badge_title = 'Member';
         if ($is_super_admin) $role_badge_title = 'Super Admin';
@@ -1166,10 +1162,6 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
-                <a class="header-dropdown-item" href="javascript:void(0)" data-gfx-theme-toggle style="display:flex;align-items:center;justify-content:space-between;">
-                    <span style="display:inline-flex;align-items:center;gap:10px;"><i class="fas fa-moon" data-gfx-theme-icon></i> <span>Dark Mode</span></span>
-                    <span class="header-dropdown-theme-pill" data-gfx-theme-state>OFF</span>
-                </a>
                 <?php if (!empty($is_push_eligible_staff)): ?>
                 <a class="header-dropdown-item" href="javascript:void(0)" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="display:flex;align-items:center;justify-content:space-between;">
                     <span><i class="fas fa-bell"></i> Push Alerts</span>
@@ -1202,7 +1194,17 @@ $notifications_html = ob_get_clean();
                     <img src="<?= BASE_URL ?>assets/images/logo-secondary.png" width='100px'>
                 </span>
             </a>
-            <div class="nav_list">
+            <div class="nav_search_wrap" id="navMenuSearchWrap">
+                <button type="button" class="nav_search_collapsed_btn" id="navMenuSearchTrigger" data-tooltip="Search Menu" aria-label="Search menu">
+                    <i class="fas fa-search nav_icon"></i>
+                </button>
+                <div class="nav_search_box">
+                    <i class="fas fa-search nav_search_icon" aria-hidden="true"></i>
+                    <input type="text" id="navMenuSearchInput" class="nav_search_input" placeholder="Search menu..." autocomplete="off" aria-label="Search dashboard menu">
+                    <button type="button" id="navMenuSearchClear" class="nav_search_clear" aria-label="Clear search" title="Clear search">&times;</button>
+                </div>
+            </div>
+            <div class="nav_list" id="navMenuList">
                 <?php
                 $active_sidebar_menus = function_exists('gfx_build_sidebar_menus')
                     ? gfx_build_sidebar_menus($role, $menus[$role] ?? [], $user_module_overrides_raw ?? null)
@@ -1247,7 +1249,11 @@ $notifications_html = ob_get_clean();
                     <span class="nav_name"><?= $menu['title'] ?></span>
                 </a>
                 <?php } endforeach; ?>
-                <a href="logout.php" class="nav_link">
+                <div class="nav_search_empty" id="navMenuSearchEmpty" style="display:none;">
+                    <i class="fas fa-search"></i>
+                    <span>No matching menu items</span>
+                </div>
+                <a href="logout.php" class="nav_link" data-nav-keep="1">
                     <i class="fas fa-sign-out-alt nav_icon"></i>
                     <span class="nav_name">Sign Out</span>
                 </a>
@@ -1291,6 +1297,139 @@ function toggleNavGroup(el) {
     }
     group.classList.toggle('open');
 }
+
+// Dashboard Sidebar Menu Search
+(function () {
+    var input = document.getElementById('navMenuSearchInput');
+    var clearBtn = document.getElementById('navMenuSearchClear');
+    var triggerBtn = document.getElementById('navMenuSearchTrigger');
+    var navList = document.getElementById('navMenuList');
+    var emptyEl = document.getElementById('navMenuSearchEmpty');
+    var navbar = document.getElementById('nav-bar');
+    if (!input || !navList) return;
+
+    var groups = Array.prototype.slice.call(navList.querySelectorAll('.nav_group'));
+    var flatLinks = Array.prototype.slice.call(navList.querySelectorAll(':scope > .nav_link:not([data-nav-keep])'));
+    var savedOpenState = null;
+
+    function snapshotOpenState() {
+        if (savedOpenState !== null) return;
+        savedOpenState = groups.map(function (g) { return g.classList.contains('open'); });
+    }
+
+    function restoreOpenState() {
+        if (savedOpenState === null) return;
+        groups.forEach(function (g, idx) {
+            g.classList.toggle('open', !!savedOpenState[idx]);
+        });
+        savedOpenState = null;
+    }
+
+    function applyFilter() {
+        var q = (input.value || '').trim().toLowerCase();
+        if (clearBtn) {
+            clearBtn.style.display = q.length > 0 ? 'flex' : 'none';
+        }
+
+        if (!q) {
+            groups.forEach(function (g) {
+                g.style.display = '';
+                var subs = g.querySelectorAll('.nav_sublink');
+                for (var i = 0; i < subs.length; i++) {
+                    subs[i].style.display = '';
+                }
+            });
+            flatLinks.forEach(function (lnk) { lnk.style.display = ''; });
+            if (emptyEl) emptyEl.style.display = 'none';
+            restoreOpenState();
+            return;
+        }
+
+        snapshotOpenState();
+        var anyMatch = false;
+
+        groups.forEach(function (g) {
+            var toggleEl = g.querySelector('.nav_group-toggle .nav_name');
+            var groupTitle = toggleEl ? toggleEl.textContent.toLowerCase() : '';
+            var groupMatches = groupTitle.indexOf(q) !== -1;
+            var subs = Array.prototype.slice.call(g.querySelectorAll('.nav_sublink'));
+            var subMatchCount = 0;
+
+            subs.forEach(function (sub) {
+                var text = (sub.textContent || '').toLowerCase();
+                var matched = groupMatches || text.indexOf(q) !== -1;
+                sub.style.display = matched ? '' : 'none';
+                if (matched) subMatchCount++;
+            });
+
+            if (groupMatches || subMatchCount > 0) {
+                g.style.display = '';
+                g.classList.add('open');
+                anyMatch = true;
+            } else {
+                g.style.display = 'none';
+                g.classList.remove('open');
+            }
+        });
+
+        flatLinks.forEach(function (lnk) {
+            var text = (lnk.textContent || '').toLowerCase();
+            var matched = text.indexOf(q) !== -1;
+            lnk.style.display = matched ? '' : 'none';
+            if (matched) anyMatch = true;
+        });
+
+        if (emptyEl) {
+            emptyEl.style.display = anyMatch ? 'none' : 'flex';
+        }
+    }
+
+    input.addEventListener('input', applyFilter);
+
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            if (input.value) {
+                input.value = '';
+                applyFilter();
+            } else {
+                input.blur();
+            }
+        } else if (e.key === 'Enter') {
+            var q = (input.value || '').trim();
+            if (!q) return;
+            var firstLink = navList.querySelector('.nav_group:not([style*="display: none"]) .nav_sublink:not([style*="display: none"]), :scope > .nav_link:not([data-nav-keep]):not([style*="display: none"])');
+            if (firstLink && firstLink.getAttribute('href') && firstLink.getAttribute('href') !== '#') {
+                window.location.href = firstLink.getAttribute('href');
+            }
+        }
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+            input.value = '';
+            applyFilter();
+            input.focus();
+        });
+    }
+
+    if (triggerBtn) {
+        triggerBtn.addEventListener('click', function () {
+            if (navbar && !navbar.classList.contains('show')) {
+                navbar.classList.add('show');
+                var header = document.getElementById('header');
+                var bodyEl = document.getElementById('body-pd');
+                if (header) header.classList.add('body-pd');
+                if (bodyEl) bodyEl.classList.add('body-pd');
+                if (window.innerWidth < 768) {
+                    var backdrop = document.getElementById('navBackdrop');
+                    if (backdrop) backdrop.classList.add('visible');
+                    document.body.style.overflow = 'hidden';
+                }
+            }
+            setTimeout(function () { input.focus(); }, 120);
+        });
+    }
+})();
 
 (function () {
     var btn      = document.getElementById('sidebarToggleBtn');
