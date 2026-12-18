@@ -815,6 +815,9 @@ $notifications_html = ob_get_clean();
     <link href="<?= BASE_URL ?>assets/css/dashboard.css?v=<?= time() ?>" rel="stylesheet">
     <link href="<?= BASE_URL ?>assets/css/tasks_workspace.css?v=<?= time() ?>" rel="stylesheet">
     <link href="<?= BASE_URL ?>assets/css/dark-mode.css?v=<?= filemtime(__DIR__ . '/../assets/css/dark-mode.css') ?>" rel="stylesheet">
+    <?php if ($role === 'client' || $role === 'client_sub'): ?>
+    <link href="<?= BASE_URL ?>assets/css/client-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/client-mobile.css') ?>" rel="stylesheet">
+    <?php endif; ?>
     <script defer src="<?= BASE_URL ?>assets/js/theme-toggle.js?v=<?= filemtime(__DIR__ . '/../assets/js/theme-toggle.js') ?>"></script>
     <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
     <script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
@@ -1031,7 +1034,7 @@ $notifications_html = ob_get_clean();
     </style>
 </head>
 
-<body id="body-pd">
+<body id="body-pd"<?= ($role === 'client' || $role === 'client_sub') ? ' class="is-client-portal"' : '' ?>>
 
 <div id="navBackdrop"></div>
 

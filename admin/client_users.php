@@ -116,34 +116,99 @@ $stmt_users = $conn->prepare("
 ");
 $stmt_users->bind_param("i", $client_id);
 $stmt_users->execute();
-$sub_users = $stmt_users->get_result();
+$sub_users_list = $stmt_users->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt_users->close();
 ?>
 
 <div class="height-100">
     <div class="projects-container">
         <!-- Page Header -->
-        <div class="page-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
-            <div class="page-title-section">
-                <h1>Manage Client Users</h1>
-                <p>Add and manage team members from your company who will participate in these projects</p>
+        <div class="cm-page-head">
+            <div>
+                <h1><i class="fas fa-users" style="color:var(--cm-primary);"></i> Manage Client Users</h1>
+                <p>Add and manage team members from your company who participate in your projects</p>
             </div>
-            <button class="btn btn-primary" onclick="document.getElementById('userFormModal').style.display='flex'" style="background:#024442; border:none; padding:8px 20px; font-weight:700;">+ Add User</button>
+            <button type="button" class="cm-btn cm-btn--primary" onclick="document.getElementById('userFormModal').style.display='flex'" style="width:auto; min-height:42px; padding:8px 18px;">
+                <i class="fas fa-user-plus"></i> Add User
+            </button>
         </div>
 
         <?php if ($error): ?>
-            <div class="alert alert-danger" style="margin-bottom: 20px;"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger" style="margin-bottom: 16px; border-radius:10px;"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
         <?php if ($success): ?>
-            <div class="alert alert-success" style="margin-bottom: 20px; color:#10b981; background:#ecfdf5; border:1px solid #a7f3d0; padding:12px; border-radius:8px;"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success" style="margin-bottom: 16px; color:#10b981; background:#ecfdf5; border:1px solid #a7f3d0; padding:12px; border-radius:10px;"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
 
-        <!-- Users Table -->
-        <div class="card" style="padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0; background: white;">
-            <?php if ($sub_users->num_rows > 0): ?>
+        <!-- Mobile Team Cards (<= 767px) -->
+        <div class="cm-mobile-only">
+            <?php if (!empty($sub_users_list)): ?>
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                    <?php foreach ($sub_users_list as $usr):
+                        $canInv = !empty($usr['can_view_invoices']);
+                        $initials = strtoupper(substr(trim($usr['name'] ?? 'U'), 0, 1));
+                    ?>
+                    <div class="cm-user-card">
+                        <div class="cm-user-head">
+                            <div class="cm-user-avatar"><?= htmlspecialchars($initials) ?></div>
+                            <div style="flex:1; min-width:0;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <strong style="font-size:15px; color:var(--cm-text);"><?= htmlspecialchars($usr['name']) ?></strong>
+                                    <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px;background:<?= ($usr['gender']==='Female')?'#fce7f3':'#e0f2fe' ?>;color:<?= ($usr['gender']==='Female')?'#be185d':'#0369a1' ?>;">
+                                        <?= htmlspecialchars($usr['gender'] ?? 'Male') ?>
+                                    </span>
+                                </div>
+                                <div style="font-size:12.5px; color:var(--cm-muted);">@<?= htmlspecialchars($usr['username']) ?></div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--cm-text-2); background:var(--cm-surface-2); border-radius:10px; padding:10px 12px;">
+                            <div><i class="fas fa-envelope" style="width:18px; color:var(--cm-muted);"></i> <?= !empty($usr['email']) ? '<a href="mailto:' . htmlspecialchars($usr['email']) . '" style="color:inherit;text-decoration:none;">' . htmlspecialchars($usr['email']) . '</a>' : '—' ?></div>
+                            <div><i class="fas fa-phone" style="width:18px; color:var(--cm-muted);"></i> <?= !empty($usr['phone']) ? '<a href="tel:' . htmlspecialchars($usr['phone']) . '" style="color:inherit;text-decoration:none;">' . htmlspecialchars($usr['phone']) . '</a>' : '—' ?></div>
+                            <div style="font-size:12px; color:var(--cm-muted);"><i class="fas fa-clock" style="width:18px;"></i> Last login: <?= $usr['last_login'] ? date('M d, Y H:i', strtotime($usr['last_login'])) : 'Never' ?></div>
+                        </div>
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:4px; border-top:1px solid var(--cm-border-soft);">
+                            <form method="POST" style="display:inline-flex; align-items:center; gap:8px; margin:0;">
+                                <?= gfx_csrf_field() ?>
+                                <input type="hidden" name="action" value="toggle_invoice_access">
+                                <input type="hidden" name="uid" value="<?= (int)$usr['user_id'] ?>">
+                                <label class="cu-switch">
+                                    <input type="checkbox" name="can_view_invoices" value="1" <?= $canInv ? 'checked' : '' ?> onchange="this.form.submit()">
+                                    <span class="cu-slider"></span>
+                                </label>
+                                <span style="font-size:12.5px; font-weight:700; color:<?= $canInv ? 'var(--cm-success)' : 'var(--cm-muted)' ?>;">
+                                    Invoices: <?= $canInv ? 'Allowed' : 'Hidden' ?>
+                                </span>
+                            </form>
+
+                            <form method="POST" style="margin:0;" onsubmit="return confirm('Are you sure you want to remove this user from your company profile?');">
+                                <?= gfx_csrf_field() ?>
+                                <input type="hidden" name="action" value="delete_sub_user">
+                                <input type="hidden" name="uid" value="<?= (int)$usr['user_id'] ?>">
+                                <button type="submit" class="cm-btn cm-btn--danger" style="width:auto; min-height:38px; padding:6px 14px; font-size:12.5px;">
+                                    <i class="fas fa-trash-alt"></i> Delete
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php else: ?>
+                <div class="cm-card" style="text-align: center; color: var(--cm-muted); padding: 40px 20px;">
+                    <i class="fas fa-users-cog" style="font-size:40px; opacity:0.45; margin-bottom:12px; display:block;"></i>
+                    <p style="margin:0;">No sub-users have been added yet. Give access to other people in your company using the button above.</p>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Desktop Users Table (>= 768px) -->
+        <div class="cm-card cm-desktop-only">
+            <?php if (!empty($sub_users_list)): ?>
                 <div style="overflow-x:auto;">
-                    <table class="table" style="width: 100%; border-collapse: collapse; font-size: 14.5px;">
+                    <table class="table" style="width: 100%; border-collapse: collapse; font-size: 14.5px; margin-bottom:0;">
                         <thead>
-                            <tr style="border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569; font-weight:700;">
+                            <tr style="border-bottom: 2px solid var(--cm-border); text-align: left; color: var(--cm-text-2); font-weight:700;">
                                 <th style="padding: 12px 10px;">Name</th>
                                 <th style="padding: 12px 10px;">Username</th>
                                 <th style="padding: 12px 10px;">Email</th>
@@ -155,11 +220,11 @@ $sub_users = $stmt_users->get_result();
                             </tr>
                         </thead>
                         <tbody>
-                            <?php while ($usr = $sub_users->fetch_assoc()):
+                            <?php foreach ($sub_users_list as $usr):
                                 $canInv = !empty($usr['can_view_invoices']);
                             ?>
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 14px 10px; font-weight:700; color:#1e293b;">
+                                <tr style="border-bottom: 1px solid var(--cm-border-soft);">
+                                    <td style="padding: 14px 10px; font-weight:700; color:var(--cm-text);">
                                         <?= htmlspecialchars($usr['name']) ?>
                                         <span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:10px;margin-left:6px;background:<?= ($usr['gender']==='Female')?'#fce7f3':'#e0f2fe' ?>;color:<?= ($usr['gender']==='Female')?'#be185d':'#0369a1' ?>;">
                                             <?= htmlspecialchars($usr['gender'] ?? 'Male') ?>
@@ -195,13 +260,13 @@ $sub_users = $stmt_users->get_result();
                                         </form>
                                     </td>
                                 </tr>
-                            <?php endwhile; ?>
+                            <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
             <?php else: ?>
-                <div style="text-align: center; color: #94a3b8; padding: 40px;">
-                    <i class="fas fa-users-cog" style="font-size:40px; color:#cbd5e1; margin-bottom:12px;"></i>
+                <div style="text-align: center; color: var(--cm-muted); padding: 40px;">
+                    <i class="fas fa-users-cog" style="font-size:40px; opacity:0.45; margin-bottom:12px; display:block;"></i>
                     <p>No sub-users have been added yet. Give access to other people in your company using the button above.</p>
                 </div>
             <?php endif; ?>

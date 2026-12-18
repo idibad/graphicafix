@@ -73,75 +73,76 @@ $client = $stmt_cli->get_result()->fetch_assoc();
 <div class="height-100">
     <div class="projects-container">
         <!-- Page Header -->
-        <div class="page-header">
-            <div class="page-title-section">
-                <h1>Company Information</h1>
-                <p>Submit and keep your corporate profile, contact details, and logo up to date</p>
+        <div class="cm-page-head">
+            <div>
+                <h1><i class="fas fa-building" style="color:var(--cm-primary);"></i> Company Information</h1>
+                <p>Keep your corporate profile, contact details, and logo up to date</p>
             </div>
         </div>
 
         <?php if (isset($error)): ?>
-            <div class="alert alert-danger" style="margin-bottom: 20px;"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger" style="margin-bottom: 16px; border-radius:10px;"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- Edit Profile Form -->
-        <div class="card" style="padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0; background: white; max-width: 800px; margin: 0 auto;">
+        <div class="cm-card" style="max-width: 800px; margin: 0 auto;">
             <form method="POST" enctype="multipart/form-data">
+                <?= gfx_csrf_field() ?>
                 <input type="hidden" name="update_client_info" value="1">
                 
-                <h3 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 700; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
-                    <i class="fas fa-building" style="color: #024442; margin-right: 8px;"></i> Company Profile Details
+                <h3 style="margin: 0 0 18px 0; font-size: 17px; font-weight: 800; color: var(--cm-text); border-bottom: 1px solid var(--cm-border-soft); padding-bottom: 12px;">
+                    <i class="fas fa-building" style="color: var(--cm-primary); margin-right: 8px;"></i> Company Profile Details
                 </h3>
 
                 <!-- Logo Section -->
-                <div style="display: flex; gap: 24px; align-items: center; margin-bottom: 24px; flex-wrap: wrap; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #f1f5f9;">
+                <div style="display: flex; gap: 18px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; background: var(--cm-surface-2); padding: 14px; border-radius: 12px; border: 1px solid var(--cm-border-soft);">
                     <div style="flex-shrink: 0;">
                         <?php if (!empty($client['logo'])): ?>
-                            <img src="<?= htmlspecialchars($client['logo']) ?>" alt="Current Logo" style="width: 100px; height: 100px; object-fit: contain; background: white; border-radius: 8px; border: 1px solid #e2e8f0; padding: 4px;">
+                            <img src="<?= htmlspecialchars($client['logo']) ?>" alt="Current Logo" style="width: 84px; height: 84px; object-fit: contain; background: white; border-radius: 10px; border: 1px solid var(--cm-border); padding: 4px;">
                         <?php else: ?>
-                            <div style="width: 100px; height: 100px; background: #e2e8f0; border-radius: 8px; border: 1px solid #cbd5e1; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24px;">
+                            <div style="width: 84px; height: 84px; background: var(--cm-border-soft); border-radius: 10px; border: 1px solid var(--cm-border); display:flex; align-items:center; justify-content:center; color:var(--cm-muted); font-size:24px;">
                                 <i class="fas fa-image"></i>
                             </div>
                         <?php endif; ?>
                     </div>
-                    <div>
-                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 14px;">Upload Corporate Logo</label>
-                        <input type="file" name="logo" accept="image/*" style="font-size: 13px;">
-                        <small style="color: #64748b; display: block; margin-top: 4px;">PNG, JPG, or SVG. Max size 2MB.</small>
+                    <div style="flex:1; min-width:180px;">
+                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px; color:var(--cm-text);">Upload Corporate Logo</label>
+                        <input type="file" name="logo" accept="image/*" style="font-size: 13px; max-width:100%;">
+                        <small style="color: var(--cm-muted); display: block; margin-top: 4px;">PNG, JPG, GIF, or WEBP. Max size 5MB.</small>
                     </div>
                 </div>
 
-                <!-- Form Fields -->
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <!-- Form Fields (2-col on desktop, 1-col on mobile) -->
+                <div class="cm-form-grid-2">
                     <div class="form-group" style="margin: 0;">
-                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px;">Client/Contact Name <span style="color:#ef4444;">*</span></label>
-                        <input type="text" name="client_name" value="<?= htmlspecialchars($client['client_name']) ?>" style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;" required>
+                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px; color:var(--cm-text-2);">Client/Contact Name <span style="color:var(--cm-danger);">*</span></label>
+                        <input type="text" name="client_name" value="<?= htmlspecialchars($client['client_name']) ?>" style="width: 100%; border: 1px solid var(--cm-border); border-radius: 10px; padding: 10px 12px; font-size: 14.5px; background:var(--cm-surface); color:var(--cm-text); font-family: inherit;" required>
                     </div>
                     <div class="form-group" style="margin: 0;">
-                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px;">Company Name</label>
-                        <input type="text" name="company" value="<?= htmlspecialchars($client['company']) ?>" style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;">
-                    </div>
-                </div>
-
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-                    <div class="form-group" style="margin: 0;">
-                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px;">Contact Email Address</label>
-                        <input type="email" name="email" value="<?= htmlspecialchars($client['email']) ?>" style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;">
-                    </div>
-                    <div class="form-group" style="margin: 0;">
-                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px;">Contact Phone Number</label>
-                        <input type="text" name="phone" value="<?= htmlspecialchars($client['phone']) ?>" style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;">
+                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px; color:var(--cm-text-2);">Company Name</label>
+                        <input type="text" name="company" value="<?= htmlspecialchars($client['company']) ?>" style="width: 100%; border: 1px solid var(--cm-border); border-radius: 10px; padding: 10px 12px; font-size: 14.5px; background:var(--cm-surface); color:var(--cm-text); font-family: inherit;">
                     </div>
                 </div>
 
-                <div class="form-group" style="margin-bottom: 24px;">
-                    <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13.5px;">Company Address</label>
-                    <textarea name="address" rows="3" style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;"><?= htmlspecialchars($client['address']) ?></textarea>
+                <div class="cm-form-grid-2">
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px; color:var(--cm-text-2);">Contact Email Address</label>
+                        <input type="email" name="email" value="<?= htmlspecialchars($client['email']) ?>" style="width: 100%; border: 1px solid var(--cm-border); border-radius: 10px; padding: 10px 12px; font-size: 14.5px; background:var(--cm-surface); color:var(--cm-text); font-family: inherit;">
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px; color:var(--cm-text-2);">Contact Phone Number</label>
+                        <input type="tel" name="phone" value="<?= htmlspecialchars($client['phone']) ?>" style="width: 100%; border: 1px solid var(--cm-border); border-radius: 10px; padding: 10px 12px; font-size: 14.5px; background:var(--cm-surface); color:var(--cm-text); font-family: inherit;">
+                    </div>
                 </div>
 
-                <div style="border-top: 1px solid #e2e8f0; padding-top: 20px; display: flex; justify-content: flex-end; gap: 12px;">
-                    <button type="button" class="btn btn-secondary" onclick="window.location='index.php'" style="background: #f1f5f9; border: 1px solid #cbd5e1; color:#334155; padding: 8px 20px; border-radius:6px; font-weight:700;">Cancel</button>
-                    <button type="submit" class="btn btn-primary" style="background: #024442; border: none; padding: 8px 24px; border-radius: 6px; color: white; font-weight:700; cursor: pointer;">Save Company Info</button>
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px; color:var(--cm-text-2);">Company Address</label>
+                    <textarea name="address" rows="3" style="width: 100%; border: 1px solid var(--cm-border); border-radius: 10px; padding: 10px 12px; font-size: 14.5px; background:var(--cm-surface); color:var(--cm-text); font-family: inherit;"><?= htmlspecialchars($client['address']) ?></textarea>
+                </div>
+
+                <div style="border-top: 1px solid var(--cm-border-soft); padding-top: 16px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+                    <button type="button" class="cm-btn cm-btn--outline" onclick="window.location='index.php'" style="width:auto; min-width:100px;">Cancel</button>
+                    <button type="submit" class="cm-btn cm-btn--primary" style="width:auto; min-width:170px;">Save Company Info</button>
                 </div>
             </form>
         </div>

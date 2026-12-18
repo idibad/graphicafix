@@ -343,23 +343,23 @@ $stmt_files->close();
 
 <div class="height-100">
     <!-- Project Header -->
-    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 24px; margin-bottom: 24px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
-            <div>
-                <h1 style="margin: 0; color:#0f172a; font-size: 26px; font-weight: 700;"><?= htmlspecialchars($project['project_name']) ?></h1>
-                <div style="margin-top: 6px; color:#64748b; font-size: 14px;">
+    <div class="cm-pd-header" style="background: var(--cm-surface, #ffffff); border-radius: 14px; border: 1px solid var(--cm-border, #e2e8f0); padding: 24px; margin-bottom: 24px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+            <div style="min-width:0; flex:1;">
+                <h1 class="cm-pd-title" style="margin: 0; color:var(--cm-text, #0f172a); font-size: 26px; font-weight: 800; line-height:1.25;"><?= htmlspecialchars($project['project_name']) ?></h1>
+                <div style="margin-top: 6px; color:var(--cm-muted, #64748b); font-size: 13.5px;">
                     <i class="fas fa-building text-muted"></i> <?= htmlspecialchars($project['client_name']) ?>
                 </div>
             </div>
-            <div style="display:flex; gap:10px;">
-                <a href="client_projects.php" class="btn btn-secondary btn-sm" style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; font-weight:600; padding:8px 16px; border-radius:8px; text-decoration:none;">
-                    <i class="fas fa-arrow-left"></i> Back to Projects
+            <div style="display:flex; gap:10px; flex-shrink:0;">
+                <a href="client_projects.php" class="btn btn-secondary btn-sm" style="background:var(--cm-surface-2, #f1f5f9); border:1px solid var(--cm-border, #cbd5e1); color:var(--cm-text-2, #334155); font-weight:700; padding:8px 14px; border-radius:9px; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                    <i class="fas fa-arrow-left"></i> Projects
                 </a>
             </div>
         </div>
 
         <!-- Meta Details -->
-        <div style="display:flex; gap:24px; flex-wrap:wrap; margin-top:20px; border-top:1px solid #f1f5f9; padding-top:16px; font-size:13.5px; color:#64748b;">
+        <div class="cm-pd-meta" style="display:flex; gap:24px; flex-wrap:wrap; margin-top:18px; border-top:1px solid var(--cm-border-soft, #f1f5f9); padding-top:14px; font-size:13.5px; color:var(--cm-muted, #64748b);">
             <div>
                 <strong>Status:</strong>
                 <span class="badge" style="background: <?= $project['status'] === 'Completed' ? '#ecfdf5;color:#10b981;' : ($project['status'] === 'In Progress' ? '#e0f2fe;color:#0284c7;' : '#fef3c7;color:#d97706;') ?>">
@@ -489,7 +489,7 @@ $stmt_files->close();
     </style>
 
     <!-- Navigation Tabs (Horizontally Scrollable Inline) -->
-    <div class="pm-nav-tabs-wrapper">
+    <div class="pm-nav-tabs-wrapper cm-pd-tabs-wrap">
         <ul class="nav nav-tabs pm-nav-tabs">
             <li class="nav-item">
                 <a class="nav-link <?= $active_tab === 'overview' ? 'active' : '' ?>" href="client_project_details.php?id=<?= $project_id ?>&tab=overview">

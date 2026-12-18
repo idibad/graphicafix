@@ -2449,119 +2449,188 @@ a.stat-card:active {
             FROM invoices 
             WHERE client_id = {$client_id} AND status != 'draft'
         ")->fetch_assoc();
+        $can_see_client_billing = ($role === 'client') || !empty($client_sub_can_view_invoices);
+        $total_due_val = (float)($inv_stats['total_due'] ?? 0);
+        $pending_inv_cnt = intval($inv_stats['pending'] ?? 0);
     ?>
-        <div class="admin-stats-grid" style="grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 24px;">
-            <a href="client_projects.php" class="stat-card" title="View all my projects">
-                <div class="stat-icon" style="color:var(--primary);"><i class="fas fa-folder-open"></i></div>
-                <div class="stat-value"><?= intval($proj_stats['total']) ?></div>
-                <div class="stat-label">Total Projects</div>
+        <!-- Client KPI Grid (2x2 on mobile, 4-5 col on desktop) -->
+        <div class="cm-kpi-grid">
+            <?php if ($can_see_client_billing): ?>
+            <a href="client_invoices.php" class="cm-kpi-card <?= $total_due_val > 0 ? 'is-danger' : 'is-success' ?> cm-span-2-mobile" title="View outstanding balance">
+                <div class="cm-kpi-top">
+                    <span class="cm-kpi-label">Outstanding Due</span>
+                    <span class="cm-kpi-icon <?= $total_due_val > 0 ? 'is-red' : 'is-green' ?>"><i class="fas fa-receipt"></i></span>
+                </div>
+                <div class="cm-kpi-value" style="color:<?= $total_due_val > 0 ? 'var(--cm-danger)' : 'var(--cm-success)' ?>;">
+                    PKR <?= number_format($total_due_val, 0) ?>
+                </div>
+                <div class="cm-kpi-sub"><?= $pending_inv_cnt > 0 ? ($pending_inv_cnt . ' pending invoice' . ($pending_inv_cnt === 1 ? '' : 's') . ' · Tap to pay') : 'All invoices settled' ?></div>
             </a>
-            <a href="client_projects.php?filter=active" class="stat-card blue" title="View active projects in progress">
-                <div class="stat-icon" style="color:#0984e3;"><i class="fas fa-spinner"></i></div>
-                <div class="stat-value"><?= intval($proj_stats['active']) ?></div>
-                <div class="stat-label">In Progress</div>
+            <?php endif; ?>
+
+            <a href="client_projects.php" class="cm-kpi-card" title="View all my projects">
+                <div class="cm-kpi-top">
+                    <span class="cm-kpi-label">Total Projects</span>
+                    <span class="cm-kpi-icon"><i class="fas fa-folder-open"></i></span>
+                </div>
+                <div class="cm-kpi-value"><?= intval($proj_stats['total']) ?></div>
+                <div class="cm-kpi-sub">Shared workspaces</div>
             </a>
-            <a href="client_projects.php?filter=completed" class="stat-card green" title="View delivered projects">
-                <div class="stat-icon" style="color:#00b894;"><i class="fas fa-check-circle"></i></div>
-                <div class="stat-value"><?= intval($proj_stats['completed']) ?></div>
-                <div class="stat-label">Completed</div>
+
+            <a href="client_projects.php?filter=active" class="cm-kpi-card" title="View active projects in progress">
+                <div class="cm-kpi-top">
+                    <span class="cm-kpi-label">In Progress</span>
+                    <span class="cm-kpi-icon is-blue"><i class="fas fa-spinner"></i></span>
+                </div>
+                <div class="cm-kpi-value"><?= intval($proj_stats['active']) ?></div>
+                <div class="cm-kpi-sub">Active delivery</div>
+            </a>
+
+            <a href="client_projects.php?filter=completed" class="cm-kpi-card is-success" title="View delivered projects">
+                <div class="cm-kpi-top">
+                    <span class="cm-kpi-label">Completed</span>
+                    <span class="cm-kpi-icon is-green"><i class="fas fa-check-circle"></i></span>
+                </div>
+                <div class="cm-kpi-value"><?= intval($proj_stats['completed']) ?></div>
+                <div class="cm-kpi-sub">Delivered projects</div>
+            </a>
+        </div>
+
+        <!-- Mobile-First Quick Actions -->
+        <div class="cm-quick-grid">
+            <?php if ($can_see_client_billing): ?>
+            <a href="client_invoices.php" class="cm-quick-tile">
+                <i class="fas fa-file-invoice-dollar"></i>
+                <span>My Invoices</span>
+            </a>
+            <?php endif; ?>
+            <a href="client_projects.php" class="cm-quick-tile">
+                <i class="fas fa-folder-open"></i>
+                <span>Projects</span>
+            </a>
+            <a href="client_progress_reports.php" class="cm-quick-tile">
+                <i class="fas fa-chart-line"></i>
+                <span>Reports</span>
             </a>
             <?php if ($role === 'client'): ?>
-            <a href="client_invoices.php" class="stat-card orange" title="View pending invoices">
-                <div class="stat-icon" style="color:#e17055;"><i class="fas fa-file-invoice"></i></div>
-                <div class="stat-value"><?= intval($inv_stats['pending']) ?></div>
-                <div class="stat-label">Pending Invoices</div>
+            <a href="client_users.php" class="cm-quick-tile">
+                <i class="fas fa-users"></i>
+                <span>Team Users</span>
             </a>
-            <a href="client_invoices.php" class="stat-card red" title="View outstanding balance">
-                <div class="stat-icon" style="color:#d63031;"><i class="fas fa-receipt"></i></div>
-                <div class="stat-value" style="font-size:1.65rem;">PKR <?= number_format($inv_stats['total_due'] ?? 0, 0) ?></div>
-                <div class="stat-label">Outstanding Due</div>
+            <?php else: ?>
+            <a href="profile.php" class="cm-quick-tile">
+                <i class="fas fa-user-circle"></i>
+                <span>My Profile</span>
             </a>
             <?php endif; ?>
         </div>
 
-        <div class="row g-4">
+        <div class="row g-3 g-lg-4">
             <!-- Projects List -->
             <div class="col-lg-8">
-                <!-- How to Use Video Guide -->
-                <div class="card mb-4" style="padding:24px; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-                        <h3 style="margin: 0; font-size: 16px; font-weight: 700; color: #1e293b;">
-                            <i class="fab fa-youtube" style="color:#ef4444; margin-right:8px;"></i> How to Use the Client Portal
+                <div class="cm-card mb-3 mb-lg-4">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:16px;">
+                        <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--cm-text); display:flex; align-items:center; gap:8px;">
+                            <i class="fas fa-folder-open" style="color:var(--cm-primary);"></i> My Projects
                         </h3>
-                        <span style="background:#e0f2fe; color:#0284c7; font-size:11.5px; font-weight:700; padding:4px 10px; border-radius:20px;">
-                            Video Tutorial
-                        </span>
+                        <a href="client_projects.php" style="font-size:12.5px; font-weight:700; color:var(--cm-primary); text-decoration:none;">View All &rarr;</a>
                     </div>
-                    <div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
-                        <iframe src="https://www.youtube.com/embed/r6KaII-FkR4?rel=0" 
-                                title="Client Portal Tutorial" 
-                                frameborder="0" 
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
-                                allowfullscreen 
-                                style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border:0;">
-                        </iframe>
-                    </div>
-                    <div style="margin-top: 12px; font-size: 13px; color: #64748b; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                        <span><i class="fas fa-info-circle" style="color:#024442;"></i> Watch this quick video guide to learn how to track deliverables, review milestones, and collaborate with us.</span>
-                        <a href="https://youtu.be/r6KaII-FkR4?si=Bav6a-KWEmLB0sha" target="_blank" style="color: #024442; font-weight: 700; text-decoration: none; font-size: 12.5px; display:inline-flex; align-items:center; gap:5px;">
-                            Watch on YouTube <i class="fas fa-external-link-alt" style="font-size:11px;"></i>
-                        </a>
-                    </div>
-                </div>
-
-                <div class="card" style="padding:24px; border-radius: 12px; border: 1px solid #e2e8f0;">
-                    <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 700; color: #1e293b;"><i class="fas fa-folder-open" style="color:#024442;"></i> My Projects</h3>
                     <?php
                     $proj_query = $conn->query("SELECT * FROM projects WHERE client_id = {$client_id} AND visibility IN ('client', 'public') ORDER BY created_at DESC LIMIT 5");
                     if ($proj_query && $proj_query->num_rows > 0):
                     ?>
-                        <div style="display:flex; flex-direction:column; gap:16px;">
-                            <?php while ($proj = $proj_query->fetch_assoc()): ?>
-                                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding-bottom:12px;">
-                                    <div>
-                                        <a href="client_projects.php?id=<?= $proj['id'] ?>" style="font-weight:700; color:#1e293b; text-decoration:none; font-size:14.5px;"><?= htmlspecialchars($proj['project_name']) ?></a>
-                                        <div style="font-size:12px; color:#64748b; margin-top:2px;">Status: <span style="font-weight:600; color:#334155;"><?= $proj['status'] ?></span></div>
+                        <div style="display:flex; flex-direction:column; gap:14px;">
+                            <?php while ($proj = $proj_query->fetch_assoc()):
+                                $pSt = (string)($proj['status'] ?? '');
+                                $pBadge = $pSt === 'Completed' ? 'cm-badge--paid' : ($pSt === 'In Progress' ? 'cm-badge--info' : 'cm-badge--sent');
+                                $pPct = max(0, min(100, intval($proj['progress'] ?? 0)));
+                            ?>
+                                <a href="client_project_details.php?id=<?= (int)$proj['id'] ?>" style="display:block; text-decoration:none; padding:12px 14px; border-radius:12px; border:1px solid var(--cm-border-soft); background:var(--cm-surface-2); transition:border-color 0.15s ease;">
+                                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+                                        <div style="font-weight:700; color:var(--cm-text); font-size:14.5px; line-height:1.35; min-width:0;"><?= htmlspecialchars($proj['project_name']) ?></div>
+                                        <span class="cm-badge <?= $pBadge ?>" style="flex-shrink:0;"><?= htmlspecialchars($pSt) ?></span>
                                     </div>
-                                    <div style="display:flex; align-items:center; gap:12px;">
-                                        <div style="font-weight:700; color:#024442; font-size:14px;"><?= $proj['progress'] ?>%</div>
-                                        <div style="width:100px; background:#e2e8f0; height:8px; border-radius:4px; overflow:hidden;">
-                                            <div style="background:#024442; width:<?= $proj['progress'] ?>%; height:100%;"></div>
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <div class="cm-progress-track" style="flex:1;">
+                                            <div class="cm-progress-fill <?= $pPct >= 100 ? 'is-complete' : '' ?>" style="width:<?= $pPct ?>%;"></div>
                                         </div>
+                                        <span style="font-weight:800; color:var(--cm-primary); font-size:12.5px; min-width:34px; text-align:right;"><?= $pPct ?>%</span>
                                     </div>
-                                </div>
+                                </a>
                             <?php endwhile; ?>
                         </div>
-                        <a href="client_projects.php" class="btn btn-secondary-custom" style="display:block; width:100%; text-align:center; margin-top:12px; text-decoration:none;">View All Projects →</a>
                     <?php else: ?>
-                        <div style="text-align:center; color:#94a3b8; padding:30px;">No projects associated with your account yet.</div>
+                        <div style="text-align:center; color:var(--cm-muted); padding:28px 16px;">No projects associated with your account yet.</div>
                     <?php endif; ?>
+                </div>
+
+                <!-- How to Use Video Guide (Compact & Collapsible on Mobile) -->
+                <div class="cm-card">
+                    <details open class="cm-video-details">
+                        <summary style="list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                            <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: var(--cm-text); display:flex; align-items:center; gap:8px;">
+                                <i class="fab fa-youtube" style="color:#ef4444;"></i> How to Use the Client Portal
+                            </h3>
+                            <span class="cm-badge cm-badge--info">Video Guide</span>
+                        </summary>
+                        <div style="margin-top:14px; position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px; background: #000;">
+                            <iframe src="https://www.youtube.com/embed/r6KaII-FkR4?rel=0" 
+                                    title="Client Portal Tutorial" 
+                                    frameborder="0" 
+                                    loading="lazy"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                                    allowfullscreen 
+                                    style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border:0;">
+                            </iframe>
+                        </div>
+                        <div style="margin-top: 12px; font-size: 12.5px; color: var(--cm-muted); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                            <span><i class="fas fa-info-circle" style="color:var(--cm-primary);"></i> Learn how to track deliverables, review milestones, and manage invoices.</span>
+                            <a href="https://youtu.be/r6KaII-FkR4?si=Bav6a-KWEmLB0sha" target="_blank" style="color: var(--cm-primary); font-weight: 700; text-decoration: none; display:inline-flex; align-items:center; gap:5px;">
+                                Open on YouTube <i class="fas fa-external-link-alt" style="font-size:11px;"></i>
+                            </a>
+                        </div>
+                    </details>
                 </div>
             </div>
 
-            <!-- Invoices / Quick Links Sidebar -->
+            <!-- Invoices / Account Info Sidebar -->
             <div class="col-lg-4">
-                <?php if ($role === 'client'): ?>
-                <div class="card" style="padding:24px; margin-bottom:20px; border-radius: 12px; border: 1px solid #e2e8f0;">
-                    <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 700; color: #1e293b;"><i class="fas fa-file-invoice-dollar" style="color:#d97706;"></i> Billing Summary</h3>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:12px; font-size:14px;">
-                        <span style="color:#64748b; font-weight:500;">Pending Invoices:</span>
-                        <strong style="color:#d97706;"><?= intval($inv_stats['pending']) ?></strong>
+                <?php if ($can_see_client_billing): ?>
+                <div class="cm-card mb-3 mb-lg-4">
+                    <h3 style="margin: 0 0 14px 0; font-size: 16px; font-weight: 800; color: var(--cm-text); display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-file-invoice-dollar" style="color:var(--cm-warning);"></i> Billing Summary
+                    </h3>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:10px; font-size:14px;">
+                        <span style="color:var(--cm-muted); font-weight:500;">Pending Invoices</span>
+                        <strong style="color:var(--cm-warning);"><?= $pending_inv_cnt ?></strong>
                     </div>
                     <div style="display:flex; justify-content:space-between; margin-bottom:16px; font-size:14px;">
-                        <span style="color:#64748b; font-weight:500;">Total Due:</span>
-                        <strong style="color:#ef4444;">PKR <?= number_format($inv_stats['total_due'] ?? 0, 2) ?></strong>
+                        <span style="color:var(--cm-muted); font-weight:500;">Total Due</span>
+                        <strong style="color:<?= $total_due_val > 0 ? 'var(--cm-danger)' : 'var(--cm-success)' ?>;">PKR <?= number_format($total_due_val, 2) ?></strong>
                     </div>
-                    <a href="client_invoices.php" class="btn btn-primary" style="display:block; width:100%; text-align:center; background:#024442; border:none; text-decoration:none; padding:8px 0; border-radius:6px; color:white; font-weight:700;">Manage Invoices</a>
+                    <a href="client_invoices.php" class="cm-btn cm-btn--primary">
+                        <i class="fas fa-file-invoice"></i> <?= $total_due_val > 0 ? 'Pay / Manage Invoices' : 'View Invoices' ?>
+                    </a>
                 </div>
                 <?php endif; ?>
 
-                <div class="card" style="padding:24px; border-radius: 12px; border: 1px solid #e2e8f0;">
-                    <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 700; color: #1e293b;"><i class="fas fa-info-circle" style="color:#0284c7;"></i> Account Info</h3>
-                    <div style="font-size:13.5px; color:#475569; line-height:1.6;">
-                        <strong>User:</strong> <?= htmlspecialchars($name) ?><br>
-                        <strong>Role:</strong> <span style="text-transform: capitalize;"><?= $role === 'client' ? 'Primary Contact' : 'Client Participant' ?></span><br>
-                        <strong>Email:</strong> <?= htmlspecialchars($email) ?><br>
+                <div class="cm-card">
+                    <h3 style="margin: 0 0 14px 0; font-size: 16px; font-weight: 800; color: var(--cm-text); display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-info-circle" style="color:#0284c7;"></i> Account Info
+                    </h3>
+                    <div style="display:flex; flex-direction:column; gap:8px; font-size:13.5px; color:var(--cm-text-2);">
+                        <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                            <span style="color:var(--cm-muted);">User</span>
+                            <strong style="color:var(--cm-text);"><?= htmlspecialchars($name) ?></strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                            <span style="color:var(--cm-muted);">Role</span>
+                            <strong style="color:var(--cm-text);"><?= $role === 'client' ? 'Primary Contact' : 'Client Participant' ?></strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                            <span style="color:var(--cm-muted);">Email</span>
+                            <strong style="color:var(--cm-text); word-break:break-all;"><?= htmlspecialchars($email) ?></strong>
+                        </div>
                     </div>
                 </div>
             </div>
