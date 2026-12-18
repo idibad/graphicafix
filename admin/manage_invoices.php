@@ -527,25 +527,19 @@ function quotBadge($s) {
                     <td>
                         <?php
                         $invPendSubs = $pending_subs_by_inv[(int)$inv['id']] ?? [];
-                        if (!empty($invPendSubs)):
-                            $pendTotal = 0.0;
-                            foreach ($invPendSubs as $ps_t) {
-                                $pendTotal += (float)$ps_t['amount'];
-                            }
+                        $hasLegacyProof = !empty($inv['payment_screenshot']);
+                        if (!empty($invPendSubs) || $hasLegacyProof):
                             $pendCount = count($invPendSubs);
+                            $legacyUploadedFmt = !empty($inv['payment_uploaded_at']) ? date('M d, Y · h:i A', strtotime($inv['payment_uploaded_at'])) : '';
                         ?>
-                            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-                                <button type="button"
-                                    onclick="openPendingReceivingsModal(<?= (int)$inv['id'] ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($inv['client_name'] ?? 'Client'), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($rowCurr), ENT_QUOTES, 'UTF-8') ?>, <?= json_encode((float)$inv['amount_due']) ?>)"
-                                    style="display:inline-flex; align-items:center; gap:6px; background:#fffbeb; color:#b45309; border:1px solid #fcd34d; border-radius:7px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">
-                                    <i class="fas fa-clock"></i> Pending Receivings (<?= $pendCount ?>)
-                                </button>
-                                <span style="font-size:11px; color:#64748b; font-weight:600;"><?= htmlspecialchars($rowCurr) ?> <?= number_format($pendTotal, 2) ?> awaiting review</span>
-                            </div>
-                        <?php elseif ($inv['payment_screenshot']): ?>
-                            <a href="javascript:void(0)" onclick="showScreenshot('<?= htmlspecialchars($inv['payment_screenshot']) ?>')" style="color: #024442; font-weight: 700; text-decoration: underline;" title="Uploaded: <?= date('M d, H:i', strtotime($inv['payment_uploaded_at'])) ?>">
-                                <i class="fas fa-image"></i> View Screenshot
-                            </a>
+                            <button type="button"
+                                onclick="openReceiptDrawer(<?= (int)$inv['id'] ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($inv['client_name'] ?? 'Client'), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($rowCurr), ENT_QUOTES, 'UTF-8') ?>, <?= json_encode((float)$inv['amount_due']) ?>, <?= htmlspecialchars(json_encode((string)($inv['status'] ?? '')), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)($inv['payment_screenshot'] ?? '')), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($legacyUploadedFmt), ENT_QUOTES, 'UTF-8') ?>)"
+                                style="display:inline-flex; align-items:center; gap:6px; background:<?= $pendCount > 0 ? '#fffbeb' : '#f0f9f8' ?>; color:<?= $pendCount > 0 ? '#b45309' : '#024442' ?>; border:1px solid <?= $pendCount > 0 ? '#fcd34d' : '#99f6e4' ?>; border-radius:7px; padding:5px 11px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">
+                                <i class="fas fa-receipt"></i> View Receipt
+                                <?php if ($pendCount > 0): ?>
+                                    <span style="background:#f59e0b; color:#fff; font-size:10px; padding:1px 6px; border-radius:10px; font-weight:800;"><?= $pendCount ?></span>
+                                <?php endif; ?>
+                            </button>
                         <?php else: ?>
                             <span style="color:#aaa; font-style:italic; font-size:12px;">No proof</span>
                         <?php endif; ?>
@@ -557,14 +551,6 @@ function quotBadge($s) {
                             <a href="invoice_details.php?id=<?= $inv['id'] ?>#invoice-history" class="action-btn" title="History & Receivings"><i class="fas fa-history"></i></a>
                             <a href="edit_invoice.php?id=<?= $inv['id'] ?>"    class="action-btn" title="Edit"><i class="fas fa-pencil-alt"></i>️</a>
                             <a href="generate_invoice_pdf.php?id=<?= $inv['id'] ?>" class="action-btn" title="PDF" target="_blank"><i class="fas fa-inbox"></i></a>
-                            <?php if (empty($invPendSubs) && $inv['payment_screenshot'] && $inv['status'] !== 'paid'): ?>
-                                <button type="button"
-                                   class="action-btn" style="color:#22c55e;cursor:pointer;" title="Approve Payment"
-                                   onclick="submitFinanceAction('approve_payment', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Approve this payment proof and mark invoice as PAID?')"><i class="fas fa-thumbs-up"></i></button>
-                                <button type="button"
-                                   class="action-btn action-danger" style="color:#ef4444;cursor:pointer;" title="Reject Payment"
-                                   onclick="submitFinanceAction('reject_payment', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Reject this payment proof?')"><i class="fas fa-thumbs-down"></i></button>
-                            <?php endif; ?>
                             <?php if (!in_array($inv['status'],['paid','cancelled'])): ?>
                             <button type="button"
                                class="action-btn" style="cursor:pointer;" title="Mark Paid"
@@ -849,73 +835,95 @@ function submitSubDecision(action, subId, amtLabel) {
     document.getElementById('submissionActionForm').submit();
 }
 
-function openPendingReceivingsModal(invId, invNumber, clientName, currency, amountDue) {
-    document.getElementById('prModalTitle').textContent = 'Pending Receivings — ' + invNumber;
-    document.getElementById('prModalSub').textContent = clientName + ' · Outstanding Due: ' + currency + ' ' + Number(amountDue).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
-    const body = document.getElementById('prModalBody');
+function openReceiptDrawer(invId, invNumber, clientName, currency, amountDue, invStatus, legacyProof, legacyUploadedAt) {
+    document.getElementById('rdDrawerTitle').textContent = 'Receipt — ' + invNumber;
+    document.getElementById('rdDrawerSub').textContent = clientName + ' · Balance Due: ' + currency + ' ' + Number(amountDue).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    const body = document.getElementById('rdDrawerBody');
     const list = pendingSubsByInv[invId] || [];
 
-    if (!list.length) {
-        body.innerHTML = '<div style="text-align:center;padding:36px 16px;color:#94a3b8;">No pending receivings for this invoice.</div>';
-    } else {
-        let html = '<div style="display:flex;flex-direction:column;gap:16px;">';
+    function renderReceiptPreview(path) {
+        if (!path) return '';
+        const isPdf = /\.pdf$/i.test(path);
+        if (isPdf) {
+            return '<div style="margin-bottom:14px;">'
+                + '<a href="' + escPrHtml(path) + '" target="_blank" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:18px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;color:#024442;font-weight:700;font-size:13.5px;text-decoration:none;"><i class="fas fa-file-pdf" style="color:#dc2626;font-size:20px;"></i> Open PDF Receipt</a>'
+                + '</div>';
+        }
+        return '<div style="margin-bottom:14px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px;text-align:center;">'
+            + '<a href="' + escPrHtml(path) + '" target="_blank" title="Click to open full-size receipt" style="display:block;">'
+            + '<img src="' + escPrHtml(path) + '" alt="Payment Receipt" style="max-width:100%;max-height:280px;object-fit:contain;border-radius:6px;">'
+            + '</a>'
+            + '<div style="font-size:11px;color:#94a3b8;margin-top:6px;"><i class="fas fa-external-link-alt"></i> Click image to open full size</div>'
+            + '</div>';
+    }
+
+    if (list.length > 0) {
+        let html = '<div style="display:flex;flex-direction:column;gap:18px;">';
         list.forEach(function(ps) {
             const cur = escPrHtml(ps.currency || currency || 'PKR');
             const amtNum = Number(ps.amount || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
             const amtLabel = cur + ' ' + amtNum;
-            const path = ps.receipt_path || '';
-            const isPdf = /\.pdf$/i.test(path);
-
-            let receiptHtml = '';
-            if (path) {
-                if (isPdf) {
-                    receiptHtml = '<a href="' + escPrHtml(path) + '" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;color:#024442;font-weight:700;font-size:12.5px;text-decoration:none;"><i class="fas fa-file-pdf" style="color:#dc2626;"></i> Open PDF Receipt</a>';
-                } else {
-                    receiptHtml = '<div style="margin-top:10px;">'
-                        + '<a href="' + escPrHtml(path) + '" target="_blank" title="Click to view full receipt" style="display:inline-block;">'
-                        + '<img src="' + escPrHtml(path) + '" alt="Payment Receipt" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px;border:1px solid #cbd5e1;background:#fff;padding:4px;">'
-                        + '</a></div>';
-                }
-            }
 
             let actionsHtml = '';
             if (canReviewSubs) {
-                actionsHtml = '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:10px;">'
-                    + '<input type="text" id="rejReason_' + Number(ps.id) + '" placeholder="Optional rejection reason (if rejecting)..." style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;box-sizing:border-box;">'
-                    + '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">'
-                    + '<button type="button" onclick="submitSubDecision(\'reject_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:8px 16px;border-radius:8px;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;font-size:13px;font-weight:700;cursor:pointer;"><i class="fas fa-times"></i> Reject</button>'
-                    + '<button type="button" onclick="submitSubDecision(\'approve_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:8px 18px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;"><i class="fas fa-check"></i> Approve &amp; Auto-Calculate</button>'
+                actionsHtml = '<div style="margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:10px;">'
+                    + '<input type="text" id="rejReason_' + Number(ps.id) + '" placeholder="Optional rejection reason..." style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;box-sizing:border-box;">'
+                    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">'
+                    + '<button type="button" onclick="submitSubDecision(\'approve_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:10px 14px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-check"></i> Approve</button>'
+                    + '<button type="button" onclick="submitSubDecision(\'reject_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:10px 14px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-times"></i> Reject</button>'
                     + '</div></div>';
             }
 
-            html += '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">'
-                + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
-                + '<div>'
-                + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
-                + '<strong style="font-size:18px;color:#0f172a;">' + amtLabel + '</strong>'
-                + '<span style="font-size:11px;font-weight:700;background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:10px;">' + escPrHtml(ps.payment_method || 'Bank Transfer') + '</span>'
+            html += '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;">'
+                + renderReceiptPreview(ps.receipt_path || '')
+                + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:9px;padding:12px;">'
+                + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Amount Paid</div><div style="font-size:16px;font-weight:800;color:#0f172a;margin-top:2px;">' + amtLabel + '</div></div>'
+                + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Method</div><div style="font-size:13.5px;font-weight:700;color:#024442;margin-top:3px;">' + escPrHtml(ps.payment_method || 'Bank Transfer') + '</div></div>'
+                + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Submitted By</div><div style="font-size:12.5px;color:#334155;font-weight:600;margin-top:2px;">' + escPrHtml(ps.submitted_by_name || 'Client') + '</div></div>'
+                + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Date &amp; Time</div><div style="font-size:12px;color:#475569;margin-top:2px;">' + escPrHtml(ps.created_at_fmt || '') + '</div></div>'
+                + (ps.reference_note ? '<div style="grid-column:1 / -1;border-top:1px solid #f1f5f9;padding-top:8px;"><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Reference / Note</div><div style="font-size:13px;color:#1e293b;margin-top:2px;">' + escPrHtml(ps.reference_note) + '</div></div>' : '')
                 + '</div>'
-                + (ps.reference_note ? '<div style="font-size:12.5px;color:#334155;margin-top:4px;">Reference: <strong>' + escPrHtml(ps.reference_note) + '</strong></div>' : '')
-                + '<div style="font-size:12px;color:#64748b;margin-top:4px;">Submitted by <strong>' + escPrHtml(ps.submitted_by_name || 'Client') + '</strong> · ' + escPrHtml(ps.created_at_fmt || '') + '</div>'
-                + '</div>'
-                + '<span style="font-size:11px;font-weight:700;background:#fffbeb;color:#b45309;border:1px solid #fcd34d;padding:3px 9px;border-radius:12px;">Pending Approval</span>'
-                + '</div>'
-                + receiptHtml
                 + actionsHtml
                 + '</div>';
         });
         html += '</div>';
         body.innerHTML = html;
+    } else if (legacyProof) {
+        const dueLabel = currency + ' ' + Number(amountDue).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+        let legacyActions = '';
+        if (canReviewSubs && invStatus !== 'paid' && invStatus !== 'cancelled') {
+            legacyActions = '<div style="margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;display:grid;grid-template-columns:1fr 1fr;gap:10px;">'
+                + '<button type="button" onclick="submitFinanceAction(\'approve_payment\', ' + Number(invId) + ', \'invoice\', \'invoices\', \'Approve this payment receipt and mark invoice as PAID?\')" style="padding:10px 14px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-check"></i> Approve</button>'
+                + '<button type="button" onclick="submitFinanceAction(\'reject_payment\', ' + Number(invId) + ', \'invoice\', \'invoices\', \'Reject this payment receipt?\')" style="padding:10px 14px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-times"></i> Reject</button>'
+                + '</div>';
+        }
+        body.innerHTML = '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;">'
+            + renderReceiptPreview(legacyProof)
+            + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:9px;padding:12px;">'
+            + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Balance Due</div><div style="font-size:15px;font-weight:800;color:#0f172a;margin-top:2px;">' + escPrHtml(dueLabel) + '</div></div>'
+            + '<div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Status</div><div style="font-size:13px;font-weight:700;color:#024442;margin-top:3px;text-transform:capitalize;">' + escPrHtml(invStatus) + '</div></div>'
+            + (legacyUploadedAt ? '<div style="grid-column:1 / -1;border-top:1px solid #f1f5f9;padding-top:8px;"><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Uploaded On</div><div style="font-size:12.5px;color:#475569;margin-top:2px;">' + escPrHtml(legacyUploadedAt) + '</div></div>' : '')
+            + '</div>'
+            + legacyActions
+            + '</div>';
+    } else {
+        body.innerHTML = '<div style="text-align:center;padding:40px 16px;color:#94a3b8;">No receipt uploaded for this invoice.</div>';
     }
 
-    const modal = document.getElementById('pendingReceivingsModal');
-    modal.classList.add('active');
-    modal.style.display = 'flex';
+    const overlay = document.getElementById('receiptReviewDrawerOverlay');
+    const drawer  = document.getElementById('receiptReviewDrawer');
+    overlay.style.display = 'block';
+    requestAnimationFrame(function() {
+        drawer.style.transform = 'translateX(0)';
+    });
 }
-function closePendingReceivingsModal() {
-    const modal = document.getElementById('pendingReceivingsModal');
-    modal.classList.remove('active');
-    modal.style.display = 'none';
+function closeReceiptDrawer() {
+    const overlay = document.getElementById('receiptReviewDrawerOverlay');
+    const drawer  = document.getElementById('receiptReviewDrawer');
+    drawer.style.transform = 'translateX(100%)';
+    setTimeout(function() {
+        overlay.style.display = 'none';
+    }, 240);
 }
 </script>
 
@@ -926,21 +934,21 @@ function closePendingReceivingsModal() {
     <input type="hidden" name="rejection_reason" id="subRejField" value="">
 </form>
 
-<!-- Pending Receivings Modal -->
-<div id="pendingReceivingsModal" class="modal-overlay" onclick="if(event.target===this)closePendingReceivingsModal()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10000;align-items:center;justify-content:center;padding:20px;">
-    <div class="modal-content" style="background:#fff;border-radius:14px;max-width:620px;width:100%;max-height:86vh;display:flex;flex-direction:column;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#fff;flex-shrink:0;">
+<!-- Receipt & Payment Review Slide-Over Drawer -->
+<div id="receiptReviewDrawerOverlay" onclick="if(event.target===this)closeReceiptDrawer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:10000;transition:opacity .25s;">
+    <div id="receiptReviewDrawer" style="position:fixed;top:0;right:0;bottom:0;width:100%;max-width:480px;background:#fff;box-shadow:-12px 0 40px rgba(0,0,0,0.22);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .25s ease;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#fff;flex-shrink:0;">
             <div>
-                <h4 style="margin:0;color:#0f172a;font-size:16.5px;font-weight:700;display:flex;align-items:center;gap:8px;">
-                    <i class="fas fa-clock" style="color:#d97706;"></i> <span id="prModalTitle">Pending Receivings</span>
+                <h4 style="margin:0;color:#0f172a;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                    <i class="fas fa-receipt" style="color:#024442;"></i> <span id="rdDrawerTitle">Payment Receipt</span>
                 </h4>
-                <div id="prModalSub" style="font-size:12.5px;color:#64748b;margin-top:3px;"></div>
+                <div id="rdDrawerSub" style="font-size:12.5px;color:#64748b;margin-top:3px;"></div>
             </div>
-            <button type="button" onclick="closePendingReceivingsModal()" aria-label="Close" style="background:none;border:none;font-size:24px;font-weight:600;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
+            <button type="button" onclick="closeReceiptDrawer()" aria-label="Close" style="background:none;border:none;font-size:26px;font-weight:600;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
         </div>
-        <div id="prModalBody" style="overflow-y:auto;padding:20px 24px;flex:1;"></div>
+        <div id="rdDrawerBody" style="overflow-y:auto;padding:20px 24px;flex:1;"></div>
         <div style="padding:14px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;justify-content:flex-end;flex-shrink:0;">
-            <button type="button" onclick="closePendingReceivingsModal()" class="btn btn-secondary btn-sm" style="padding:7px 18px;border-radius:7px;font-weight:600;cursor:pointer;">Close</button>
+            <button type="button" onclick="closeReceiptDrawer()" class="btn btn-secondary btn-sm" style="padding:8px 18px;border-radius:8px;font-weight:600;cursor:pointer;">Close</button>
         </div>
     </div>
 </div>
