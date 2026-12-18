@@ -21,8 +21,19 @@ if ($portal_role === 'student') {
         ORDER BY e.enrolled_at DESC LIMIT 6
     ");
 
-    // Notices
-    $notices = $conn->query("SELECT *, notice_title as title, content as message, created_at FROM notices ORDER BY created_at DESC LIMIT 4");
+    // Notices (filtered by audience for this student)
+    require_once __DIR__ . '/../core/notice_audience_helper.php';
+    gfx_ensure_notices_audience_schema($conn);
+    $raw_notices_res = $conn->query("SELECT *, notice_id as id, notice_title as title, content as message, created_at FROM notices ORDER BY created_at DESC LIMIT 25");
+    $notices = [];
+    if ($raw_notices_res) {
+        while ($nr = $raw_notices_res->fetch_assoc()) {
+            if (gfx_notice_visible_to_user($nr, $user_id, 'student', false)) {
+                $notices[] = $nr;
+                if (count($notices) >= 4) break;
+            }
+        }
+    }
 } else {
     // Teacher stats
     $my_course_cnt = $conn->query("SELECT COUNT(*) as c FROM courses WHERE instructor_id = $user_id OR instructor_id IS NULL")->fetch_assoc()['c'] ?? 0;
@@ -162,7 +173,7 @@ if ($portal_role === 'student') {
                 <div class="d-card">
                     <h4 style="font-size:1.15rem; font-weight:800; color:#024442; margin:0 0 16px;"><i class="fas fa-bullhorn"></i> Campus Noticeboard</h4>
                     <div style="display:flex; flex-direction:column; gap:12px;">
-                        <?php if($notices && $notices->num_rows > 0): while($n = $notices->fetch_assoc()): ?>
+                        <?php if (!empty($notices)): foreach ($notices as $n): ?>
                             <a href="../admin/notice_details.php?id=<?= $n['id'] ?>" style="text-decoration:none; display:block;">
                                 <div style="padding:12px; border-left:4px solid var(--accent); background:#f8fafc; border-radius:0 8px 8px 0; transition: background 0.2s;" onmouseover="this.style.background='#eaede0'" onmouseout="this.style.background='#f8fafc'">
                                     <div style="font-size:13.5px; font-weight:800; color:#1e293b;"><?= htmlspecialchars($n['title']) ?></div>
@@ -170,7 +181,7 @@ if ($portal_role === 'student') {
                                     <div style="font-size:11px; color:#94a3b8;"><i class="fas fa-user"></i> <?= htmlspecialchars($n['created_by'] ?? $n['teacher_name'] ?? 'Campus Admin') ?> &middot; <?= date('M d', strtotime($n['created_at'])) ?></div>
                                 </div>
                             </a>
-                        <?php endwhile; else: ?>
+                        <?php endforeach; else: ?>
                             <p class="text-muted text-center my-4" style="font-size:13px;">No notices posted.</p>
                         <?php endif; ?>
                     </div>

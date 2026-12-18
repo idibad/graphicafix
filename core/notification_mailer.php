@@ -1114,11 +1114,30 @@ if (!function_exists('notifyStudentQueryAnswered')) {
 
 if (!function_exists('notifyNoticePublished')) {
     /**
-     * Sends an email notification to active team members / staff when a new notice is published.
+     * Sends an email + push notification to the selected notice audience when a new notice is published.
+     *
+     * @param array|null $audience Optional normalized audience array ['audience_type', 'audience_roles', 'audience_users']
      */
-    function notifyNoticePublished($conn, $notice_id, $title, $content, $date, $posted_by = 'Management') {
+    function notifyNoticePublished($conn, $notice_id, $title, $content, $date, $posted_by = 'Management', $audience = null) {
         $notice_id = intval($notice_id);
         if (!$conn || empty($title)) return false;
+
+        require_once __DIR__ . '/notice_audience_helper.php';
+
+        $aud_type  = 'all';
+        $aud_roles = [];
+        $aud_users = [];
+        if (is_array($audience)) {
+            $aud_type  = strtolower(trim((string)($audience['audience_type'] ?? $audience['type'] ?? 'all')));
+            $aud_roles = is_array($audience['audience_roles'] ?? ($audience['roles'] ?? null)) ? ($audience['audience_roles'] ?? $audience['roles']) : [];
+            $aud_users = is_array($audience['audience_users'] ?? ($audience['users'] ?? null)) ? ($audience['audience_users'] ?? $audience['users']) : [];
+        }
+
+        $badge = gfx_format_notice_audience_badge([
+            'audience_type'  => $aud_type,
+            'audience_roles' => !empty($aud_roles) ? json_encode($aud_roles) : null,
+            'audience_users' => !empty($aud_users) ? json_encode($aud_users) : null,
+        ]);
 
         $siteUrl = defined('BASE_URL') ? rtrim(BASE_URL, '/') : 'https://graphicafix.com';
         $ctaUrl  = $siteUrl . '/admin/notice_details.php?id=' . $notice_id;
@@ -1128,6 +1147,15 @@ if (!function_exists('notifyNoticePublished')) {
 
         $formattedDate = !empty($date) ? date('M d, Y', strtotime($date)) : date('M d, Y');
         $postedByClean = !empty($posted_by) ? htmlspecialchars($posted_by) : 'Management';
+
+        $audienceRowHtml = '';
+        if ($aud_type !== 'all') {
+            $audienceRowHtml = "
+            <tr>
+                <td style='padding:8px 0; color:#64748b; font-weight:600; border-bottom:1px solid #f1f5f9;'>Audience:</td>
+                <td style='padding:8px 0; color:#024442; font-weight:700; border-bottom:1px solid #f1f5f9;'>" . htmlspecialchars($badge['short']) . "</td>
+            </tr>";
+        }
 
         $body = "
         <p style='margin:0 0 16px 0;'>Dear Team Member,</p>
@@ -1142,6 +1170,7 @@ if (!function_exists('notifyNoticePublished')) {
                 <td style='padding:8px 0; color:#64748b; font-weight:600; border-bottom:1px solid #f1f5f9;'>Date:</td>
                 <td style='padding:8px 0; color:#0f172a; font-weight:600; border-bottom:1px solid #f1f5f9;'>{$formattedDate}</td>
             </tr>
+            {$audienceRowHtml}
             <tr>
                 <td style='padding:8px 0; color:#64748b; font-weight:600;'>Posted By:</td>
                 <td style='padding:8px 0; color:#024442; font-weight:700;'>{$postedByClean}</td>
@@ -1155,37 +1184,46 @@ if (!function_exists('notifyNoticePublished')) {
             </div>";
         }
 
-        // Fetch all active internal staff/users with valid emails
-        $usersRes = $conn->query("
-            SELECT DISTINCT email, name 
-            FROM users 
-            WHERE email IS NOT NULL 
-              AND email != '' 
-              AND email LIKE '%@%'
-              AND (status = 'active' OR status IS NULL)
-              AND role IN ('super_admin', 'superadmin', 'admin', 'pm', 'hrm', 'user', 'teacher')
-        ");
+        $recipients = gfx_resolve_notice_recipients($conn, $aud_type, $aud_roles, $aud_users);
 
         $sentCount = 0;
-        if ($usersRes && $usersRes->num_rows > 0) {
-            while ($u = $usersRes->fetch_assoc()) {
-                if (!empty($u['email'])) {
-                    @sendNotificationEmail($u['email'], $subject, $heading, $body, "View Notice & Print PDF", $ctaUrl);
-                    $sentCount++;
-                }
+        $emailed = [];
+        $push_uids = [];
+        foreach ($recipients as $u) {
+            $uid = intval($u['user_id'] ?? 0);
+            if ($uid > 0) {
+                $push_uids[] = $uid;
+            }
+            $em = strtolower(trim((string)($u['email'] ?? '')));
+            if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL) && !isset($emailed[$em])) {
+                $emailed[$em] = true;
+                @sendNotificationEmail($em, $subject, $heading, $body, "View Notice & Print PDF", $ctaUrl);
+                $sentCount++;
             }
         }
 
-        // Broadcast Web Push notification to all active internal staff
+        // Dispatch Web Push notification strictly to the selected audience
         try {
-            PushService::sendToAllStaff(
-                $conn,
-                'announcements',
-                'Official Notice: ' . $title,
-                !empty($content) ? $content : ('Posted by ' . ($posted_by ?: 'Management')),
-                'admin/notice_details.php?id=' . $notice_id,
-                ['tag' => 'notice-' . $notice_id]
-            );
+            if ($aud_type === 'all') {
+                PushService::sendToAllStaff(
+                    $conn,
+                    'announcements',
+                    'Official Notice: ' . $title,
+                    !empty($content) ? $content : ('Posted by ' . ($posted_by ?: 'Management')),
+                    'admin/notice_details.php?id=' . $notice_id,
+                    ['tag' => 'notice-' . $notice_id]
+                );
+            } elseif (!empty($push_uids)) {
+                PushService::sendToUsers(
+                    $conn,
+                    $push_uids,
+                    'announcements',
+                    'Official Notice: ' . $title,
+                    !empty($content) ? $content : ('Posted by ' . ($posted_by ?: 'Management')),
+                    'admin/notice_details.php?id=' . $notice_id,
+                    ['tag' => 'notice-' . $notice_id]
+                );
+            }
         } catch (Throwable $e) {}
 
         return $sentCount;

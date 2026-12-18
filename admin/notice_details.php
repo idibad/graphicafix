@@ -1,11 +1,14 @@
 <?php
 // admin/notice_details.php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/notice_audience_helper.php';
+gfx_ensure_notices_audience_schema($conn);
 
 // Auth check
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php'); exit;
 }
+$current_uid = intval($_SESSION['user_id']);
 
 $notice_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 
@@ -24,17 +27,37 @@ if (!$notice) {
     include 'dashboard_footer.php'; exit;
 }
 
-// Fetch 5 other recent notices for sidebar
+if (!gfx_notice_visible_to_user($notice, $current_uid, $role, true)) {
+    echo "<div class='container py-5'><div class='card border-0 shadow-sm text-center p-5'><h2 class='text-danger'>Access Restricted</h2><p class='text-muted'>This notice is restricted to a specific target audience.</p><a href='index.php' class='btn btn-primary btn-sm align-self-center mt-3'>Back to Dashboard</a></div></div>";
+    include 'dashboard_footer.php'; exit;
+}
+
+// Resolve user names if notice targets specific users
+$user_name_map = [];
+$aud_decoded = gfx_decode_notice_audience($notice);
+if ($aud_decoded['type'] === 'users' && !empty($aud_decoded['users'])) {
+    $in_ids = implode(',', array_map('intval', $aud_decoded['users']));
+    $u_res = @$conn->query("SELECT user_id, name FROM users WHERE user_id IN ($in_ids)");
+    if ($u_res) {
+        while ($ur = $u_res->fetch_assoc()) {
+            $user_name_map[intval($ur['user_id'])] = $ur['name'];
+        }
+    }
+}
+$aud_badge = gfx_format_notice_audience_badge($notice, $user_name_map);
+
+// Fetch up to 5 other recent visible notices for sidebar
 $recent_stmt = $conn->prepare("
-    SELECT notice_id, notice_title, date 
+    SELECT notice_id, notice_title, date, audience_type, audience_roles, audience_users
     FROM notices 
     WHERE notice_id != ? 
     ORDER BY date DESC, notice_id DESC 
-    LIMIT 5
+    LIMIT 25
 ");
 $recent_stmt->bind_param("i", $notice_id);
 $recent_stmt->execute();
-$recent_notices = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$raw_recent = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$recent_notices = array_slice(gfx_filter_notices_for_user($raw_recent, $current_uid, $role, true), 0, 5);
 ?>
 
 <div class="height-100">
@@ -45,15 +68,18 @@ $recent_notices = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         <div class="td-header-left">
             <span class="td-id">NOTICE BOARD DETAILS</span>
             <h1 class="td-title"><?= htmlspecialchars($notice['notice_title']) ?></h1>
-            <div class="td-subtitle">
-                <span class="badge" style="background:var(--primary-color); color:white; font-size:10px;"><i class="fas fa-calendar-alt"></i> Posted: <?= date('M d, Y', strtotime($notice['date'])) ?></span>
+            <div class="td-subtitle" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+                <span class="badge" style="background:var(--primary, #024442); color:#fff; font-size:10.5px;"><i class="fas fa-calendar-alt"></i> Posted: <?= date('M d, Y', strtotime($notice['date'])) ?></span>
                 <?php if (!empty($notice['created_by'])): ?>
-                    <span class="badge" style="background:#e2e8f0; color:#334155; font-size:10px; margin-left:6px;"><i class="fas fa-user"></i> By: <?= htmlspecialchars($notice['created_by']) ?></span>
+                    <span class="badge" style="background:#e2e8f0; color:#334155; font-size:10.5px;"><i class="fas fa-user"></i> By: <?= htmlspecialchars($notice['created_by']) ?></span>
                 <?php endif; ?>
+                <span class="badge" title="<?= htmlspecialchars($aud_badge['tooltip']) ?>" style="background:<?= $aud_badge['bg'] ?>; color:<?= $aud_badge['color'] ?>; border:1px solid <?= $aud_badge['border'] ?>; font-size:10.5px;">
+                    <i class="fas <?= $aud_badge['icon'] ?>"></i> Audience: <?= htmlspecialchars($aud_badge['label']) ?>
+                </span>
             </div>
         </div>
         <div class="td-header-right" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&auto=1" target="_blank" class="btn-primary-custom" style="display:inline-flex; align-items:center; gap:8px; text-decoration:none; padding:9px 18px; border-radius:10px; font-weight:700; font-size:13.5px; background:var(--primary-color); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,0.12);">
+            <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&auto=1" target="_blank" class="btn-primary-custom" style="display:inline-flex; align-items:center; gap:8px; text-decoration:none; padding:9px 18px; border-radius:10px; font-weight:700; font-size:13.5px; background:var(--primary, #024442); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,0.12);">
                 <i class="fas fa-print"></i> Print Notice (PDF)
             </a>
             <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&pdf=1" class="btn-secondary-custom" style="display:inline-flex; align-items:center; gap:8px; text-decoration:none; padding:9px 16px; border-radius:10px; font-weight:600; font-size:13.5px;" title="Download Official PDF file directly">
@@ -87,7 +113,7 @@ $recent_notices = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
                     Print an official notice document featuring the Graphicafix logo on top left, date, subject, description, and signature authorization.
                 </p>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&auto=1" target="_blank" class="btn-primary-custom" style="display:flex; justify-content:center; align-items:center; gap:8px; text-decoration:none; padding:10px 14px; border-radius:8px; font-weight:700; font-size:13px; background:var(--primary-color); color:#fff;">
+                    <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&auto=1" target="_blank" class="btn-primary-custom" style="display:flex; justify-content:center; align-items:center; gap:8px; text-decoration:none; padding:10px 14px; border-radius:8px; font-weight:700; font-size:13px; background:var(--primary, #024442); color:#fff;">
                         <i class="fas fa-print"></i> Print Clean PDF
                     </a>
                     <a href="print_notice.php?id=<?= $notice['notice_id'] ?>&pdf=1" class="btn-secondary-custom" style="display:flex; justify-content:center; align-items:center; gap:8px; text-decoration:none; padding:9px 14px; border-radius:8px; font-weight:600; font-size:13px;">
@@ -106,7 +132,7 @@ $recent_notices = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
                             $rn_date = date('M d, Y', strtotime($rn['date']));
                         ?>
                             <a href="notice_details.php?id=<?= $rn['notice_id'] ?>" style="display:block; text-decoration: none; border-bottom: 1px solid #f1f5f9; padding-bottom: 10px;">
-                                <strong style="font-size: 13px; color: var(--primary-color); display: block; line-height: 1.4;"><?= htmlspecialchars($rn['notice_title']) ?></strong>
+                                <strong style="font-size: 13px; color: var(--primary, #024442); display: block; line-height: 1.4;"><?= htmlspecialchars($rn['notice_title']) ?></strong>
                                 <span class="text-muted" style="font-size: 10.5px; display: block; margin-top: 3px;"><i class="fas fa-calendar-alt" style="font-size: 9px; color: #94a3b8;"></i> <?= $rn_date ?></span>
                             </a>
                         <?php endforeach; ?>
@@ -151,7 +177,7 @@ $recent_notices = $recent_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
 .sidebar-card { background: white; border-radius: 16px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); border: 1px solid #f0f3f2; }
 .sidebar-header { font-size: 15px; font-weight: 700; color: #333; margin-bottom: 15px; padding-bottom: 12px; border-bottom: 2px solid #f1f5f9; display: flex; align-items: center; gap: 8px; }
-.sidebar-header i { color: var(--primary-color); }
+.sidebar-header i { color: var(--primary, #024442); }
 
 @media (max-width: 991px) {
     .td-grid { grid-template-columns: 1fr; }

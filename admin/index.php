@@ -147,9 +147,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $role === 'teacher') {
 }
 
 // ── 3. Base Queries (Admin & Staff) ──
-$notice_query = "SELECT * FROM notices ORDER BY `date` DESC";
+require_once __DIR__ . '/../core/notice_audience_helper.php';
+gfx_ensure_notices_audience_schema($conn);
+$notice_query = "SELECT * FROM notices ORDER BY `date` DESC, notice_id DESC";
 $notice_result = mysqli_query($conn, $notice_query);
-$notice_cout = mysqli_num_rows($notice_result);
+$visible_notices = [];
+if ($notice_result) {
+    while ($nrow = mysqli_fetch_assoc($notice_result)) {
+        if (gfx_notice_visible_to_user($nrow, intval($user_id ?? 0), $role, true)) {
+            $visible_notices[] = $nrow;
+        }
+    }
+}
+$notice_cout = count($visible_notices);
 $notice_count = $notice_cout;
 
 // Fetch tasks based on role (includes grouped task assignments)
@@ -1780,15 +1790,12 @@ a.stat-card:active {
                 <a href="manage_notices.php" class="view-all-link">Manage &rarr;</a>
             </div>
             <?php
-                mysqli_data_seek($notice_result, 0);
-                $nc = 0;
-                while($nd = mysqli_fetch_assoc($notice_result)):
-                    if ($nc >= 3) break; $nc++;
+                foreach (array_slice($visible_notices, 0, 3) as $nd):
             ?>
             <a href="notice_details.php?id=<?= $nd['notice_id'] ?>" class="notice-item" style="display:block; text-decoration:none;">
                 <div class="notice-title"><?= htmlspecialchars($nd['notice_title']) ?></div>
             </a>
-            <?php endwhile; ?>
+            <?php endforeach; ?>
         </div>
     </div>
 
@@ -1880,15 +1887,12 @@ a.stat-card:active {
                 <?php endif; ?>
             </div>
             <?php
-                mysqli_data_seek($notice_result, 0);
-                $nc = 0;
-                while($nd = mysqli_fetch_assoc($notice_result)):
-                    if ($nc >= 3) break; $nc++;
+                foreach (array_slice($visible_notices, 0, 3) as $nd):
             ?>
             <a href="notice_details.php?id=<?= $nd['notice_id'] ?>" class="notice-item" style="display:block; text-decoration:none;">
                 <div class="notice-title"><?= htmlspecialchars($nd['notice_title']) ?></div>
             </a>
-            <?php endwhile; ?>
+            <?php endforeach; ?>
         </div>
     </div>
     <?php endif; ?>
@@ -2214,16 +2218,13 @@ a.stat-card:active {
                 <div class="d-card" style="margin-bottom:20px;">
                     <h3 class="d-card-title"><i class="fas fa-bullhorn" style="color:#f59e0b;"></i> Latest Notices</h3>
                     <?php 
-                    mysqli_data_seek($notice_result, 0);
-                    $nc = 0;
-                    while($nd = mysqli_fetch_assoc($notice_result)):
-                        if ($nc >= 3) break; $nc++;
+                    foreach (array_slice($visible_notices, 0, 3) as $nd):
                     ?>
                     <div style="padding:12px 15px; border-left:3px solid var(--accent); background:#f9fbfc; border-radius:0 8px 8px 0; margin-bottom:10px;">
                         <div style="font-weight:700; font-size:14px; color:#333; margin-bottom:3px;"><?= htmlspecialchars($nd['notice_title']) ?></div>
                         <div style="font-size:12px; color:#888;"><?= date('M d, Y', strtotime($nd['date'])) ?></div>
                     </div>
-                    <?php endwhile; ?>
+                    <?php endforeach; ?>
                     <a href="teacher_notices.php" style="display:block; text-align:center; color:var(--primary); font-weight:600; font-size:13px; text-decoration:none; margin-top:10px;">View All Notices →</a>
                 </div>
                 
@@ -2392,16 +2393,13 @@ a.stat-card:active {
                 <div class="d-card" style="margin-bottom:20px;">
                     <h3 class="d-card-title"><i class="fas fa-bullhorn" style="color:#f59e0b;"></i> Latest Notices</h3>
                     <?php 
-                    mysqli_data_seek($notice_result, 0);
-                    $nc2 = 0;
-                    while($nd2 = mysqli_fetch_assoc($notice_result)):
-                        if ($nc2 >= 3) break; $nc2++;
+                    foreach (array_slice($visible_notices, 0, 3) as $nd2):
                     ?>
                     <div style="padding:12px 15px; border-left:3px solid var(--accent); background:#f9fbfc; border-radius:0 8px 8px 0; margin-bottom:10px;">
                         <div style="font-weight:700; font-size:14px; color:#333; margin-bottom:3px;"><?= htmlspecialchars($nd2['notice_title']) ?></div>
                         <div style="font-size:12px; color:#888;"><?= date('M d, Y', strtotime($nd2['date'])) ?></div>
                     </div>
-                    <?php endwhile; ?>
+                    <?php endforeach; ?>
                     <a href="teacher_notices.php" style="display:block; text-align:center; color:var(--primary); font-weight:600; font-size:13px; text-decoration:none; margin-top:10px;">View All Notices →</a>
                 </div>
 
@@ -2762,10 +2760,9 @@ a.stat-card:active {
                 </div>
                 <div class="notices-body">
                     <?php
-                    mysqli_data_seek($notice_result, 0);
                     $nc = 0;
-                    while($notice = mysqli_fetch_assoc($notice_result)):
-                        if ($nc >= 4) break; $nc++;
+                    foreach (array_slice($visible_notices, 0, 4) as $notice):
+                        $nc++;
                         $notice_time = isset($notice['created_at']) ? date('M d, g:i A', strtotime($notice['created_at'])) : '';
                     ?>
                     <a href="notice_details.php?id=<?= $notice['notice_id'] ?>" class="notice-item">
@@ -2776,7 +2773,7 @@ a.stat-card:active {
                         </div>
                         <?php endif; ?>
                     </a>
-                    <?php endwhile; ?>
+                    <?php endforeach; ?>
                     <?php if ($nc === 0): ?>
                     <div style="text-align:center; padding:20px 10px; font-size:0.84rem; color:#94a3b8;">No company notices yet.</div>
                     <?php endif; ?>

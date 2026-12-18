@@ -9,6 +9,7 @@ error_reporting(0);
 ini_set('display_errors', '0');
 
 require_once __DIR__ . '/../core/config.php';
+require_once __DIR__ . '/../core/notice_audience_helper.php';
 
 // Auth check — internal staff only (block clients and students)
 if (empty($_SESSION['user_id'])) {
@@ -34,6 +35,7 @@ if (!$notice_id) {
 if (!$conn) {
     die('Database connection error.');
 }
+gfx_ensure_notices_audience_schema($conn);
 
 $stmt = $conn->prepare("SELECT * FROM notices WHERE notice_id = ?");
 $stmt->bind_param("i", $notice_id);
@@ -43,6 +45,26 @@ $notice = $stmt->get_result()->fetch_assoc();
 if (!$notice) {
     die('Notice not found or deleted.');
 }
+
+if (!gfx_notice_visible_to_user($notice, $pn_uid, $pn_user['role'] ?? '', true)) {
+    http_response_code(403);
+    die('Access Denied. This notice is restricted to a specific audience.');
+}
+
+// Resolve audience label for document display
+$pn_user_map = [];
+$pn_aud = gfx_decode_notice_audience($notice);
+if ($pn_aud['type'] === 'users' && !empty($pn_aud['users'])) {
+    $in_ids = implode(',', array_map('intval', $pn_aud['users']));
+    $u_res = @$conn->query("SELECT user_id, name FROM users WHERE user_id IN ($in_ids)");
+    if ($u_res) {
+        while ($ur = $u_res->fetch_assoc()) {
+            $pn_user_map[intval($ur['user_id'])] = $ur['name'];
+        }
+    }
+}
+$pn_aud_badge = gfx_format_notice_audience_badge($notice, $pn_user_map);
+$audienceLabel = $pn_aud_badge['label'];
 
 // Prepare Notice Data
 $title       = trim($notice['notice_title'] ?? 'Official Notice');
@@ -196,6 +218,7 @@ if (isset($_GET['pdf']) || isset($_GET['dl'])) {
         <div class="subject-box">
             <div class="subject-label">Subject</div>
             <div class="subject-title">' . htmlspecialchars($title) . '</div>
+            <div style="font-size: 11px; color: #475569; margin-top: 6px;"><strong>Audience:</strong> ' . htmlspecialchars($audienceLabel) . '</div>
         </div>
 
         <div class="notice-body">
@@ -612,6 +635,7 @@ if (isset($_GET['pdf']) || isset($_GET['dl'])) {
             <div class="doc-subject-container">
                 <div class="doc-subject-label">Subject / Purpose</div>
                 <div class="doc-subject-title"><?= htmlspecialchars($title) ?></div>
+                <div style="font-size: 12px; color: #475569; margin-top: 6px;"><strong>Target Audience:</strong> <?= htmlspecialchars($audienceLabel) ?></div>
             </div>
 
             <!-- Description / Body Content -->

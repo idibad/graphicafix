@@ -1,5 +1,7 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/notice_audience_helper.php';
+gfx_ensure_notices_audience_schema($conn);
 
 if (!in_array($role, ['teacher', 'super_admin', 'superadmin', 'admin', 'pm'])) {
     header("Location: index.php?error=unauthorized");
@@ -12,9 +14,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['post_notice'])) {
     $title = trim($_POST['title']);
     $msg = trim($_POST['message']);
     $by = ($_SESSION['name'] ?? 'Instructor') . " (#$user_id)";
+    $preset = $_POST['audience_preset'] ?? 'students';
+    if ($preset === 'students_teachers') {
+        $aud = gfx_normalize_notice_audience('roles', ['student', 'teacher'], []);
+    } elseif ($preset === 'all') {
+        $aud = gfx_normalize_notice_audience('all', [], []);
+    } else {
+        $aud = gfx_normalize_notice_audience('roles', ['student'], []);
+    }
     
-    $stmt = $conn->prepare("INSERT INTO notices (notice_title, content, `date`, created_at, created_by) VALUES (?, ?, CURDATE(), NOW(), ?)");
-    $stmt->bind_param("sss", $title, $msg, $by);
+    $stmt = $conn->prepare("INSERT INTO notices (notice_title, content, `date`, created_at, created_by, audience_type, audience_roles, audience_users) VALUES (?, ?, CURDATE(), NOW(), ?, ?, ?, ?)");
+    $stmt->bind_param("ssssss", $title, $msg, $by, $aud['audience_type'], $aud['audience_roles_json'], $aud['audience_users_json']);
     $stmt->execute();
     logActivity($conn, 'post_teacher_announcement', "Posted announcement '$title'", 'announcement', $conn->insert_id);
     header("Location: teacher_announcements.php?posted=1"); exit;
@@ -42,11 +52,17 @@ $notices = $conn->query("SELECT *, notice_id as id, notice_title as title, conte
     <?php if(isset($_GET['posted'])): ?><div class="alert alert-success fw-bold">Broadcast sent to campus noticeboard!</div><?php endif; ?>
 
     <div class="row g-4">
-        <?php if($notices && $notices->num_rows > 0): while($n = $notices->fetch_assoc()): ?>
+        <?php if($notices && $notices->num_rows > 0): while($n = $notices->fetch_assoc()):
+            if (!gfx_notice_visible_to_user($n, $user_id, $role, true)) continue;
+            $audBadge = gfx_format_notice_audience_badge($n);
+        ?>
             <div class="col-md-6">
                 <div class="d-card p-4 h-100 d-flex flex-column" style="border: 1px solid var(--border-color);">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-                        <span class="badge bg-success text-white"><i class="fas fa-satellite-dish"></i> Active Broadcast</span>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span class="badge bg-success text-white"><i class="fas fa-satellite-dish"></i> Active Broadcast</span>
+                            <span class="badge" title="<?= htmlspecialchars($audBadge['tooltip']) ?>" style="background:<?= $audBadge['bg'] ?>;color:<?= $audBadge['color'] ?>;border:1px solid <?= $audBadge['border'] ?>;"><i class="fas <?= $audBadge['icon'] ?>"></i> <?= htmlspecialchars($audBadge['short']) ?></span>
+                        </div>
                         <a href="teacher_announcements.php?del=<?= $n['id'] ?>" class="text-danger" onclick="return confirm('Delete broadcast?')"><i class="fas fa-trash"></i></a>
                     </div>
                     <h4 style="font-weight:800; color:var(--text-dark); margin:4px 0 12px;"><?= htmlspecialchars($n['title']) ?></h4>
@@ -77,6 +93,14 @@ $notices = $conn->query("SELECT *, notice_id as id, notice_title as title, conte
                     <div class="form-group mb-3">
                         <label class="fw-bold fs-6 mb-2">Headline / Subject</label>
                         <input type="text" name="title" class="form-control" required placeholder="e.g. Server Maintenance tonight at 10 PM">
+                    </div>
+                    <div class="form-group mb-3">
+                        <label class="fw-bold fs-6 mb-2">Target Audience</label>
+                        <select name="audience_preset" class="form-select">
+                            <option value="students" selected>Students Only</option>
+                            <option value="students_teachers">Students &amp; Teachers</option>
+                            <option value="all">Everyone (All Staff &amp; Campus)</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label class="fw-bold fs-6 mb-2">Notice Message Body</label>

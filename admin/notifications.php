@@ -114,7 +114,10 @@ if ($newTasks && $newTasks->num_rows > 0) {
     }
 }
 
-// 2. Notices → everyone (user_id = 0)
+// 2. Notices → everyone (user_id = 0) — only for 'all' audience notices; targeted notices are created per-user on publish
+require_once __DIR__ . '/../core/notice_audience_helper.php';
+gfx_ensure_notices_audience_schema($conn);
+
 $noticePK = 'id';
 $_pkRes = $conn->query("SHOW KEYS FROM notices WHERE Key_name = 'PRIMARY'");
 if ($_pkRes && $_pkRow = $_pkRes->fetch_assoc()) { $noticePK = $_pkRow['Column_name']; }
@@ -124,6 +127,7 @@ $newNotices = $conn->query("
     FROM notices nc
     LEFT JOIN notifications nb ON nb.type = 'notice' AND nb.reference_id = nc.`{$noticePK}`
     WHERE nb.id IS NULL
+      AND (nc.audience_type IS NULL OR nc.audience_type = '' OR nc.audience_type = 'all')
 ");
 if ($newNotices && $newNotices->num_rows > 0) {
     $ins = $conn->prepare("INSERT INTO notifications (type, title, message, link, reference_id, user_id, created_at)
