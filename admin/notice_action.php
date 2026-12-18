@@ -95,28 +95,12 @@ if ($action === 'add') {
         $new_notice_id = $conn->insert_id;
         $notif_link = 'notice_details.php?id=' . $new_notice_id;
 
-        // In-app notification targeted to selected audience
-        if ($aud['audience_type'] === 'all') {
-            $notifStmt = $conn->prepare("INSERT INTO notifications (type, title, message, link, reference_id, user_id, created_at) VALUES ('notice', 'New Notice Posted', ?, ?, ?, 0, NOW())");
-            if ($notifStmt) {
-                $notifStmt->bind_param("ssi", $title, $notif_link, $new_notice_id);
-                @$notifStmt->execute();
-                $notifStmt->close();
-            }
-        } else {
-            $recipients = gfx_resolve_notice_recipients($conn, $aud['audience_type'], $aud['audience_roles'], $aud['audience_users']);
-            if (!empty($recipients)) {
-                $notifStmt = $conn->prepare("INSERT INTO notifications (type, title, message, link, reference_id, user_id, created_at) VALUES ('notice', 'New Notice Posted', ?, ?, ?, ?, NOW())");
-                if ($notifStmt) {
-                    foreach ($recipients as $rcp) {
-                        $rcp_uid = intval($rcp['user_id']);
-                        if ($rcp_uid <= 0) continue;
-                        $notifStmt->bind_param("ssii", $title, $notif_link, $new_notice_id, $rcp_uid);
-                        @$notifStmt->execute();
-                    }
-                    $notifStmt->close();
-                }
-            }
+        // Single in-app notification row per notice (audience visibility is enforced per-user in notifications.php)
+        $notifStmt = $conn->prepare("INSERT INTO notifications (type, title, message, link, reference_id, user_id, created_at) VALUES ('notice', 'New Notice Posted', ?, ?, ?, 0, NOW())");
+        if ($notifStmt) {
+            $notifStmt->bind_param("ssi", $title, $notif_link, $new_notice_id);
+            @$notifStmt->execute();
+            $notifStmt->close();
         }
 
         // Email + Push broadcast notification (strictly targeted to selected audience)

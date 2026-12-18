@@ -11,7 +11,46 @@
  */
 
 $_notif_uid      = intval($_SESSION['user_id'] ?? 0);
-$_notif_is_admin = in_array(strtolower($_SESSION['role'] ?? ''), ['super_admin', 'superadmin', 'admin']);
+$_notif_role     = strtolower($_SESSION['role'] ?? '');
+$_notif_is_admin = in_array($_notif_role, ['super_admin', 'superadmin', 'admin']);
+
+require_once __DIR__ . '/../core/notice_audience_helper.php';
+gfx_ensure_notices_audience_schema($conn);
+
+if (!function_exists('gfx_filter_notice_notif_rows')) {
+    function gfx_filter_notice_notif_rows(mysqli $conn, array $rows, int $uid, string $role): array {
+        $notice_ids = [];
+        foreach ($rows as $r) {
+            if (($r['type'] ?? '') === 'notice' && !empty($r['reference_id'])) {
+                $nid = intval($r['reference_id']);
+                if ($nid > 0) $notice_ids[$nid] = $nid;
+            }
+        }
+        $notices_map = [];
+        if (!empty($notice_ids)) {
+            $in = implode(',', $notice_ids);
+            $nres = @$conn->query("SELECT notice_id, audience_type, audience_roles, audience_users FROM notices WHERE notice_id IN ($in)");
+            if ($nres) {
+                while ($nr = $nres->fetch_assoc()) {
+                    $notices_map[intval($nr['notice_id'])] = $nr;
+                }
+            }
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            if (($r['type'] ?? '') === 'notice') {
+                $nid = intval($r['reference_id'] ?? 0);
+                if ($nid > 0 && isset($notices_map[$nid])) {
+                    if (!gfx_notice_visible_to_user($notices_map[$nid], $uid, $role, true)) {
+                        continue;
+                    }
+                }
+            }
+            $out[] = $r;
+        }
+        return $out;
+    }
+}
 
 // ── AJAX actions ──────────────────────────────────────────────────────────────
 if (isset($_GET['notif_action'])) {
@@ -73,13 +112,15 @@ if (isset($_GET['notif_action'])) {
     if ($_GET['notif_action'] === 'get_count') {
         if ($_notif_is_admin) {
             $res = $conn->query("SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0 AND is_deleted = 0");
+            echo json_encode(['count' => (int)$res->fetch_assoc()['cnt']]);
         } else {
-            $stmt = $conn->prepare("SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0 AND is_deleted = 0 AND (user_id = ? OR user_id = 0)");
+            $stmt = $conn->prepare("SELECT id, type, reference_id FROM notifications WHERE is_read = 0 AND is_deleted = 0 AND (user_id = ? OR user_id = 0)");
             $stmt->bind_param("i", $_notif_uid);
             $stmt->execute();
-            $res = $stmt->get_result();
+            $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $visible = gfx_filter_notice_notif_rows($conn, $rows, $_notif_uid, $_notif_role);
+            echo json_encode(['count' => count($visible)]);
         }
-        echo json_encode(['count' => (int)$res->fetch_assoc()['cnt']]);
         exit;
     }
 
@@ -114,10 +155,7 @@ if ($newTasks && $newTasks->num_rows > 0) {
     }
 }
 
-// 2. Notices → everyone (user_id = 0) — only for 'all' audience notices; targeted notices are created per-user on publish
-require_once __DIR__ . '/../core/notice_audience_helper.php';
-gfx_ensure_notices_audience_schema($conn);
-
+// 2. Notices → single row per notice (user_id = 0); audience visibility is filtered per-user on fetch
 $noticePK = 'id';
 $_pkRes = $conn->query("SHOW KEYS FROM notices WHERE Key_name = 'PRIMARY'");
 if ($_pkRes && $_pkRow = $_pkRes->fetch_assoc()) { $noticePK = $_pkRow['Column_name']; }
@@ -127,7 +165,6 @@ $newNotices = $conn->query("
     FROM notices nc
     LEFT JOIN notifications nb ON nb.type = 'notice' AND nb.reference_id = nc.`{$noticePK}`
     WHERE nb.id IS NULL
-      AND (nc.audience_type IS NULL OR nc.audience_type = '' OR nc.audience_type = 'all')
 ");
 if ($newNotices && $newNotices->num_rows > 0) {
     $ins = $conn->prepare("INSERT INTO notifications (type, title, message, link, reference_id, user_id, created_at)
@@ -328,19 +365,20 @@ if ($_notif_is_admin) {
         WHERE is_deleted = 0
         ORDER BY created_at DESC LIMIT 15
     ");
+    $allNotifs = $notifs ? $notifs->fetch_all(MYSQLI_ASSOC) : [];
 } else {
     $stmt = $conn->prepare("
         SELECT * FROM notifications
         WHERE is_deleted = 0
           AND (user_id = ? OR user_id = 0)
-        ORDER BY created_at DESC LIMIT 15
+        ORDER BY created_at DESC LIMIT 40
     ");
     $stmt->bind_param("i", $_notif_uid);
     $stmt->execute();
     $notifs = $stmt->get_result();
+    $rawNotifs = $notifs ? $notifs->fetch_all(MYSQLI_ASSOC) : [];
+    $allNotifs = array_slice(gfx_filter_notice_notif_rows($conn, $rawNotifs, $_notif_uid, $_notif_role), 0, 15);
 }
-
-$allNotifs   = $notifs ? $notifs->fetch_all(MYSQLI_ASSOC) : [];
 $unreadCount = 0;
 foreach ($allNotifs as $n) { if (!$n['is_read']) $unreadCount++; }
 
