@@ -2,9 +2,10 @@
 include 'dashboard_header.php';
 require_once __DIR__ . '/../core/invoice_history_helper.php';
 
-// Verify role access
-if ($role !== 'client') {
-    header("Location: index.php");
+// Verify role access (main client OR sub-user granted invoice visibility)
+$can_access_client_invoices = ($role === 'client') || ($role === 'client_sub' && !empty($data['can_view_invoices']));
+if (!$can_access_client_invoices) {
+    header("Location: index.php?error=unauthorized");
     exit;
 }
 
@@ -122,7 +123,7 @@ if (!empty($invoices_list)) {
             $hrow['meta'] = $meta;
             $hrow['created_at_fmt'] = date('M d, Y · h:i A', strtotime($hrow['created_at']));
             $history_by_invoice[$iid][] = $hrow;
-            if (count($recent_history) < 25) {
+            if (count($recent_history) < 200) {
                 $recent_history[] = $hrow;
             }
         }
@@ -228,20 +229,46 @@ if (!empty($invoices_list)) {
 
         <!-- Invoice & Payment History Timeline (All Client Invoices) -->
         <div class="card" style="padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0; background: white;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding-bottom:14px; margin-bottom:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; border-bottom:1px solid #f1f5f9; padding-bottom:16px; margin-bottom:18px;">
                 <div>
-                    <h2 style="margin:0; font-size:17px; font-weight:700; color:#0f172a;"><i class="fas fa-history" style="color:#024442;"></i> Invoice &amp; Payment History</h2>
+                    <h2 style="margin:0; font-size:17px; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-history" style="color:#024442;"></i> Invoice &amp; Payment History
+                        <span id="histCountBadge" style="background:#f1f5f9; color:#475569; font-size:12px; padding:2px 9px; border-radius:10px; font-weight:700;"><?= count($recent_history) ?></span>
+                    </h2>
                     <p style="margin:3px 0 0; font-size:13px; color:#64748b;">Automatic log of invoice updates, payment receipts, and balance changes</p>
                 </div>
+                <?php if (!empty($recent_history)): ?>
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <div style="position:relative;">
+                        <i class="fas fa-search" style="position:absolute; left:11px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:12.5px; pointer-events:none;"></i>
+                        <input type="text" id="histSearchInput" oninput="filterClientHistory()" placeholder="Search invoice, amount, note..." style="padding:8px 12px 8px 32px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; color:#1e293b; min-width:210px; outline:none;">
+                    </div>
+                    <select id="histInvoiceFilter" onchange="filterClientHistory()" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; color:#1e293b; background:#fff; min-width:170px;">
+                        <option value="all">All Invoices</option>
+                        <?php foreach ($invoices_list as $invOpt): ?>
+                            <option value="<?= (int)$invOpt['id'] ?>"><?= htmlspecialchars($invOpt['invoice_number']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endif; ?>
             </div>
             <?php if (!empty($recent_history)): ?>
-                <div style="display:flex; flex-direction:column; gap:14px;">
+                <div id="clientHistoryList" style="display:flex; flex-direction:column; gap:14px;">
                     <?php foreach ($recent_history as $rh):
                         $m = $rh['meta'];
                         $hCur = htmlspecialchars($rh['currency'] ?: 'PKR');
                         $delta = (float)($rh['amount_delta'] ?? 0);
+                        $searchBlob = strtolower(
+                            ($rh['invoice_number'] ?? '') . ' ' .
+                            ($rh['title'] ?? '') . ' ' .
+                            ($rh['description'] ?? '') . ' ' .
+                            ($rh['payment_method'] ?? '') . ' ' .
+                            ($m['label'] ?? '') . ' ' .
+                            ($rh['created_at_fmt'] ?? '') . ' ' .
+                            ($delta > 0 ? number_format($delta, 2) : '')
+                        );
                     ?>
-                    <div style="display:flex; gap:14px; padding-bottom:14px; border-bottom:1px solid #f1f5f9;">
+                    <div class="client-history-row" data-invoice-id="<?= (int)$rh['invoice_id'] ?>" data-search="<?= htmlspecialchars($searchBlob, ENT_QUOTES, 'UTF-8') ?>" style="display:flex; gap:14px; padding-bottom:14px; border-bottom:1px solid #f1f5f9;">
                         <div style="width:36px; height:36px; border-radius:10px; background:<?= $m['bg'] ?>; color:<?= $m['color'] ?>; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:15px;">
                             <i class="<?= $m['icon'] ?>"></i>
                         </div>
@@ -277,6 +304,10 @@ if (!empty($invoices_list)) {
                     </div>
                     <?php endforeach; ?>
                 </div>
+                <div id="histNoMatch" style="display:none; text-align:center; padding:30px 16px; color:#94a3b8;">
+                    <i class="fas fa-search" style="font-size:26px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                    <p style="margin:0; font-size:13.5px;">No history entries match your current search or invoice filter.</p>
+                </div>
             <?php else: ?>
                 <div style="text-align:center; padding:28px; color:#94a3b8;">
                     <i class="fas fa-history" style="font-size:30px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
@@ -301,9 +332,9 @@ function openClientInvoiceHistory(invId, invNumber) {
     const container = document.getElementById('histModalBody');
     const items = clientInvoiceHistoryData[invId] || [];
     if (!items.length) {
-        container.innerHTML = '<div style="text-align:center;padding:30px;color:#94a3b8;"><i class="fas fa-history" style="font-size:28px;color:#cbd5e1;margin-bottom:8px;display:block;"></i>No history entries recorded for this invoice yet.</div>';
+        container.innerHTML = '<div style="text-align:center;padding:40px 20px;color:#94a3b8;"><i class="fas fa-history" style="font-size:32px;color:#cbd5e1;margin-bottom:10px;display:block;"></i><div style="font-size:14px;">No history entries recorded for this invoice yet.</div></div>';
     } else {
-        let html = '<div style="display:flex;flex-direction:column;gap:14px;">';
+        let html = '<div style="display:flex;flex-direction:column;gap:12px;">';
         items.forEach(function(item) {
             const meta = item.meta || {icon:'fas fa-edit', color:'#475569', bg:'#f1f5f9', label:'Updated'};
             const cur = escapeHtmlInv(item.currency || 'PKR');
@@ -322,16 +353,16 @@ function openClientInvoiceHistory(invId, invNumber) {
             if (item.attachment_path) {
                 attHtml = '<a href="' + escapeHtmlInv(item.attachment_path) + '" target="_blank" style="color:#024442;font-weight:700;text-decoration:underline;"><i class="fas fa-paperclip"></i> View Receipt</a>';
             }
-            html += '<div style="display:flex;gap:12px;padding-bottom:12px;border-bottom:1px solid #f1f5f9;">'
-                + '<div style="width:34px;height:34px;border-radius:9px;background:' + meta.bg + ';color:' + meta.color + ';display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="' + meta.icon + '"></i></div>'
+            html += '<div style="display:flex;gap:14px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">'
+                + '<div style="width:36px;height:36px;border-radius:10px;background:' + meta.bg + ';color:' + meta.color + ';display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:14px;"><i class="' + meta.icon + '"></i></div>'
                 + '<div style="flex:1;min-width:0;">'
-                + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">'
-                + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong style="color:#0f172a;font-size:13.5px;">' + escapeHtmlInv(item.title) + '</strong>'
-                + '<span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px;background:' + meta.bg + ';color:' + meta.color + ';">' + escapeHtmlInv(meta.label) + '</span>' + deltaHtml + '</div>'
-                + '<span style="font-size:11.5px;color:#94a3b8;">' + escapeHtmlInv(item.created_at_fmt) + '</span>'
+                + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
+                + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="color:#0f172a;font-size:13.5px;">' + escapeHtmlInv(item.title) + '</strong>'
+                + '<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:' + meta.bg + ';color:' + meta.color + ';">' + escapeHtmlInv(meta.label) + '</span>' + deltaHtml + '</div>'
+                + '<span style="font-size:11.5px;color:#94a3b8;white-space:nowrap;">' + escapeHtmlInv(item.created_at_fmt) + '</span>'
                 + '</div>'
-                + (item.description ? '<div style="font-size:12.5px;color:#475569;margin-top:4px;line-height:1.5;">' + escapeHtmlInv(item.description) + '</div>' : '')
-                + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:5px;font-size:11.5px;color:#64748b;">' + balHtml + attHtml + '</div>'
+                + (item.description ? '<div style="font-size:13px;color:#475569;margin-top:6px;line-height:1.55;">' + escapeHtmlInv(item.description) + '</div>' : '')
+                + '<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:12px;color:#64748b;">' + balHtml + attHtml + '</div>'
                 + '</div></div>';
         });
         html += '</div>';
@@ -341,6 +372,29 @@ function openClientInvoiceHistory(invId, invNumber) {
 }
 function closeClientInvoiceHistory() {
     document.getElementById('invoiceHistoryModal').style.display = 'none';
+}
+
+function filterClientHistory() {
+    const q = (document.getElementById('histSearchInput')?.value || '').trim().toLowerCase();
+    const invFilter = document.getElementById('histInvoiceFilter')?.value || 'all';
+    const rows = document.querySelectorAll('#clientHistoryList .client-history-row');
+    let visibleCount = 0;
+    rows.forEach(function(row) {
+        const rowInv = row.getAttribute('data-invoice-id') || '';
+        const rowText = row.getAttribute('data-search') || '';
+        const matchInv = (invFilter === 'all' || rowInv === invFilter);
+        const matchText = (q === '' || rowText.indexOf(q) !== -1);
+        if (matchInv && matchText) {
+            row.style.display = 'flex';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+        }
+    });
+    const badge = document.getElementById('histCountBadge');
+    if (badge) badge.textContent = String(visibleCount);
+    const emptyEl = document.getElementById('histNoMatch');
+    if (emptyEl) emptyEl.style.display = (visibleCount === 0) ? 'block' : 'none';
 }
 
 function showScreenshot(src) {
@@ -356,13 +410,16 @@ function closeScreenshotModal() {
 </script>
 
 <!-- Invoice History Modal -->
-<div id="invoiceHistoryModal" class="modal-overlay" onclick="if(event.target===this)closeClientInvoiceHistory()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:16px;">
-    <div class="modal-content" style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:82vh;display:flex;flex-direction:column;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,0.2);">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
-            <h4 style="margin:0;color:#0f172a;font-size:16px;"><i class="fas fa-history" style="color:#024442;"></i> <span id="histModalTitle">Invoice History</span></h4>
-            <span style="font-size:24px;font-weight:bold;cursor:pointer;color:#64748b;line-height:1;" onclick="closeClientInvoiceHistory()">&times;</span>
+<div id="invoiceHistoryModal" class="modal-overlay" onclick="if(event.target===this)closeClientInvoiceHistory()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:20px;">
+    <div class="modal-content" style="background:#fff;border-radius:14px;max-width:660px;width:100%;max-height:84vh;display:flex;flex-direction:column;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#fff;flex-shrink:0;">
+            <h4 style="margin:0;color:#0f172a;font-size:16.5px;font-weight:700;display:flex;align-items:center;gap:8px;"><i class="fas fa-history" style="color:#024442;"></i> <span id="histModalTitle">Invoice History</span></h4>
+            <button type="button" onclick="closeClientInvoiceHistory()" aria-label="Close" style="background:none;border:none;font-size:24px;font-weight:600;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
         </div>
-        <div id="histModalBody" style="overflow-y:auto;padding-right:4px;"></div>
+        <div id="histModalBody" style="overflow-y:auto;padding:20px 24px;flex:1;"></div>
+        <div style="padding:14px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;justify-content:flex-end;flex-shrink:0;">
+            <button type="button" onclick="closeClientInvoiceHistory()" class="btn btn-secondary btn-sm" style="padding:7px 18px;border-radius:7px;font-weight:600;cursor:pointer;">Close</button>
+        </div>
     </div>
 </div>
 

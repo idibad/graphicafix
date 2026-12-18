@@ -929,13 +929,13 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
 </style>
 
 <!-- Record Payment / Receiving Modal -->
-<div id="recordPaymentModal" class="modal-overlay" onclick="if(event.target===this)closeRecordPaymentModal()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:16px;">
-    <div class="modal-content" style="background:#fff;border-radius:12px;max-width:480px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.2);">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px;">
-            <h3 style="margin:0;font-size:17px;color:#0f172a;"><i class="fas fa-hand-holding-usd" style="color:#16a34a;"></i> Record Payment Receiving</h3>
-            <span style="font-size:24px;cursor:pointer;color:#64748b;line-height:1;" onclick="closeRecordPaymentModal()">&times;</span>
+<div id="recordPaymentModal" class="modal-overlay" onclick="if(event.target===this)closeRecordPaymentModal()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:20px;">
+    <div class="modal-content" style="background:#fff;border-radius:14px;max-width:480px;width:100%;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#fff;">
+            <h3 style="margin:0;font-size:16.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;"><i class="fas fa-hand-holding-usd" style="color:#16a34a;"></i> Record Payment Receiving</h3>
+            <button type="button" onclick="closeRecordPaymentModal()" aria-label="Close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
         </div>
-        <form method="POST" action="invoice_details.php?id=<?= intval($id) ?>" enctype="multipart/form-data">
+        <form method="POST" action="invoice_details.php?id=<?= intval($id) ?>" enctype="multipart/form-data" style="padding:20px 24px;">
             <?= gfx_csrf_field() ?>
             <input type="hidden" name="record_payment" value="1">
             <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;display:flex;justify-content:space-between;">

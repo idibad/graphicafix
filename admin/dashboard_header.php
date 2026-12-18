@@ -49,6 +49,7 @@ $is_manager       = ($role === 'manager');
 $is_pm            = ($role === 'pm');
 $is_hrm           = ($role === 'hrm');
 $is_any_admin     = ($is_super_admin || $is_admin_officer);
+$client_sub_can_view_invoices = ($role === 'client_sub' && !empty($data['can_view_invoices']));
 
 $can_edit = ($is_super_admin || $is_admin_officer || $role === 'pm' || $role === 'manager');
 $can_create_project = ($is_super_admin || $role === 'pm');
@@ -64,7 +65,8 @@ if ($role === 'student') {
 }
 
 // 2. Enforce centralized page-level role allowlist across ALL roles (clients, staff, HR, sales, PM, manager, admin, teacher)
-if (function_exists('gfx_is_admin_page_allowed') && !gfx_is_admin_page_allowed($role, $current_admin_script)) {
+$allow_client_sub_invoices = ($role === 'client_sub' && $current_admin_script === 'client_invoices.php' && $client_sub_can_view_invoices);
+if (!$allow_client_sub_invoices && function_exists('gfx_is_admin_page_allowed') && !gfx_is_admin_page_allowed($role, $current_admin_script)) {
     if ($role === 'client' || $role === 'client_sub') {
         header("Location: index.php?error=unauthorized");
     } else {
@@ -418,7 +420,7 @@ $menus = [
             ]
         ],
     ],
-    'client_sub' => [
+    'client_sub' => array_values(array_filter([
         [
             'title' => 'Dashboard',
             'link'  => 'index.php',
@@ -436,6 +438,14 @@ $menus = [
                 ['title' => 'Progress Reports', 'link' => 'client_progress_reports.php', 'icon' => 'fas fa-chart-line'],
             ]
         ],
+        $client_sub_can_view_invoices ? [
+            'title' => 'Billing & Invoices',
+            'link'  => '#',
+            'icon'  => 'fas fa-file-invoice',
+            'submenus' => [
+                ['title' => 'My Invoices',      'link' => 'client_invoices.php',     'icon' => 'fas fa-file-invoice-dollar'],
+            ]
+        ] : null,
         [
             'title' => 'Settings',
             'link'  => '#',
@@ -444,7 +454,7 @@ $menus = [
                 ['title' => 'My Profile',       'link' => 'profile.php',             'icon' => 'fas fa-user-circle'],
             ]
         ],
-    ],
+    ])),
     'hrm' => [ // Human Resources Role
         [
             'title' => 'Executive & Dashboard',

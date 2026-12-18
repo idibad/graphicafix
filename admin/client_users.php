@@ -14,6 +14,10 @@ if ($client_id <= 0) {
     exit;
 }
 
+if (function_exists('gfx_ensure_client_sub_invoice_column')) {
+    gfx_ensure_client_sub_invoice_column($conn);
+}
+
 $error = '';
 $success = '';
 
@@ -27,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_user'])) {
     $sub_phone    = trim($_POST['phone'] ?? '');
     $sub_username = trim($_POST['username'] ?? '');
     $sub_password = trim($_POST['password'] ?? '');
+    $sub_can_inv  = !empty($_POST['can_view_invoices']) ? 1 : 0;
 
     if (empty($sub_name) || empty($sub_username) || empty($sub_password)) {
         $error = "Name, Username, and Password are required.";
@@ -44,10 +49,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_user'])) {
             $status = 'active';
 
             $insert = $conn->prepare("
-                INSERT INTO users (name, gender, email, phone, username, role, password, client_id, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                INSERT INTO users (name, gender, email, phone, username, role, password, client_id, status, can_view_invoices, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
             ");
-            $insert->bind_param("sssssssis", $sub_name, $sub_gender, $sub_email, $sub_phone, $sub_username, $sub_role, $hashed_pass, $client_id, $status);
+            $insert->bind_param("sssssssisi", $sub_name, $sub_gender, $sub_email, $sub_phone, $sub_username, $sub_role, $hashed_pass, $client_id, $status, $sub_can_inv);
             
             if ($insert->execute()) {
                 $success = "Client User Added Successfully!";
@@ -65,7 +70,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_user'])) {
     }
 }
 
-// 2. DELETE SUB-USER (POST + CSRF + ownership check)
+// 2. TOGGLE INVOICE VISIBILITY FOR SUB-USER
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'toggle_invoice_access' && isset($_POST['uid'])) {
+    gfx_require_csrf(false, 'client_users.php');
+    $uid = intval($_POST['uid']);
+    $new_val = !empty($_POST['can_view_invoices']) ? 1 : 0;
+
+    $stmt_upd = $conn->prepare("UPDATE users SET can_view_invoices = ? WHERE user_id = ? AND client_id = ? AND role = 'client_sub'");
+    $stmt_upd->bind_param("iii", $new_val, $uid, $client_id);
+    if ($stmt_upd->execute() && $stmt_upd->affected_rows >= 0) {
+        $success = $new_val ? "Invoice access enabled for sub-user." : "Invoice access disabled for sub-user.";
+    } else {
+        $error = "Unable to update invoice access.";
+    }
+    $stmt_upd->close();
+}
+
+// 3. DELETE SUB-USER (POST + CSRF + ownership check)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_sub_user' && isset($_POST['uid'])) {
     gfx_require_csrf(false, 'client_users.php');
     $uid = intval($_POST['uid']);
@@ -88,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
 
 // Fetch all sub-users for this client
 $stmt_users = $conn->prepare("
-    SELECT user_id, name, gender, email, phone, username, last_login, created_at 
+    SELECT user_id, name, gender, email, phone, username, can_view_invoices, last_login, created_at 
     FROM users 
     WHERE client_id = ? AND role = 'client_sub'
     ORDER BY created_at DESC
@@ -129,11 +150,14 @@ $sub_users = $stmt_users->get_result();
                                 <th style="padding: 12px 10px;">Phone</th>
                                 <th style="padding: 12px 10px;">Joined Date</th>
                                 <th style="padding: 12px 10px;">Last Login</th>
+                                <th style="padding: 12px 10px; text-align: center;">Show Invoices</th>
                                 <th style="padding: 12px 10px; text-align: center;">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php while ($usr = $sub_users->fetch_assoc()): ?>
+                            <?php while ($usr = $sub_users->fetch_assoc()):
+                                $canInv = !empty($usr['can_view_invoices']);
+                            ?>
                                 <tr style="border-bottom: 1px solid #f1f5f9;">
                                     <td style="padding: 14px 10px; font-weight:700; color:#1e293b;">
                                         <?= htmlspecialchars($usr['name']) ?>
@@ -146,6 +170,20 @@ $sub_users = $stmt_users->get_result();
                                     <td style="padding: 14px 10px;"><?= htmlspecialchars($usr['phone'] ?: '—') ?></td>
                                     <td style="padding: 14px 10px;"><?= date('M d, Y', strtotime($usr['created_at'])) ?></td>
                                     <td style="padding: 14px 10px;"><?= $usr['last_login'] ? date('M d, Y H:i', strtotime($usr['last_login'])) : 'Never' ?></td>
+                                    <td style="padding: 14px 10px; text-align: center;">
+                                        <form method="POST" style="display:inline-flex; align-items:center; gap:8px; margin:0;">
+                                            <?= gfx_csrf_field() ?>
+                                            <input type="hidden" name="action" value="toggle_invoice_access">
+                                            <input type="hidden" name="uid" value="<?= (int)$usr['user_id'] ?>">
+                                            <label class="cu-switch" title="<?= $canInv ? 'Click to hide invoices from this user' : 'Click to show invoices to this user' ?>">
+                                                <input type="checkbox" name="can_view_invoices" value="1" <?= $canInv ? 'checked' : '' ?> onchange="this.form.submit()">
+                                                <span class="cu-slider"></span>
+                                            </label>
+                                            <span style="font-size:12px; font-weight:700; color:<?= $canInv ? '#16a34a' : '#94a3b8' ?>;">
+                                                <?= $canInv ? 'Allowed' : 'Hidden' ?>
+                                            </span>
+                                        </form>
+                                    </td>
                                     <td style="padding: 14px 10px; text-align: center;">
                                         <form method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to remove this user from your company profile?');">
                                             <?= gfx_csrf_field() ?>
@@ -179,6 +217,7 @@ $sub_users = $stmt_users->get_result();
             <span style="font-size: 24px; font-weight: bold; cursor: pointer;" onclick="document.getElementById('userFormModal').style.display='none'">&times;</span>
         </div>
         <form method="POST">
+            <?= gfx_csrf_field() ?>
             <input type="hidden" name="add_user" value="1">
             <div class="form-group" style="margin-bottom: 16px;">
                 <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px;">Full Name <span style="color:#ef4444;">*</span></label>
@@ -203,10 +242,21 @@ $sub_users = $stmt_users->get_result();
                 <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px;">Phone Number</label>
                 <input type="text" name="phone" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;" placeholder="Phone Number">
             </div>
-            <div class="form-group" style="margin-bottom: 24px;">
+            <div class="form-group" style="margin-bottom: 16px;">
                 <label style="font-weight: 700; display: block; margin-bottom: 6px; font-size: 13px;">Password <span style="color:#ef4444;">*</span></label>
                 <input type="password" name="password" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;" required placeholder="Enter a secure password">
-                <small style="color: #64748b; display: block; margin-top: 4px;">This user will have limited rights (cannot view invoices or manage users).</small>
+            </div>
+            <div class="form-group" style="margin-bottom: 24px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px;">
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; margin:0;">
+                    <div>
+                        <div style="font-weight:700; font-size:13.5px; color:#1e293b;">Show Invoices to this Sub-User</div>
+                        <div style="font-size:12px; color:#64748b; margin-top:2px;">Allow viewing company invoices, payment history, and downloading PDFs</div>
+                    </div>
+                    <span class="cu-switch">
+                        <input type="checkbox" name="can_view_invoices" value="1">
+                        <span class="cu-slider"></span>
+                    </span>
+                </label>
             </div>
             
             <div style="display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
@@ -216,5 +266,46 @@ $sub_users = $stmt_users->get_result();
         </form>
     </div>
 </div>
+
+<style>
+.cu-switch {
+    position: relative;
+    display: inline-block;
+    width: 42px;
+    height: 22px;
+    flex-shrink: 0;
+}
+.cu-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.cu-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: #cbd5e1;
+    transition: .25s;
+    border-radius: 22px;
+}
+.cu-slider:before {
+    position: absolute;
+    content: "";
+    height: 16px;
+    width: 16px;
+    left: 3px;
+    bottom: 3px;
+    background-color: #fff;
+    transition: .25s;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+.cu-switch input:checked + .cu-slider {
+    background-color: #024442;
+}
+.cu-switch input:checked + .cu-slider:before {
+    transform: translateX(20px);
+}
+</style>
 
 <?php include 'dashboard_footer.php'; ?>

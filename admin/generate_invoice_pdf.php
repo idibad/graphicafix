@@ -17,8 +17,11 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 // Fetch current user details
+if (function_exists('gfx_ensure_client_sub_invoice_column')) {
+    gfx_ensure_client_sub_invoice_column($conn);
+}
 $username = $_SESSION['username'];
-$user_stmt = $conn->prepare("SELECT role, client_id FROM users WHERE username = ?");
+$user_stmt = $conn->prepare("SELECT role, client_id, can_view_invoices FROM users WHERE username = ?");
 $user_stmt->bind_param("s", $username);
 $user_stmt->execute();
 $current_user_data = $user_stmt->get_result()->fetch_assoc();
@@ -27,6 +30,7 @@ if (!$current_user_data) {
 }
 $role = strtolower($current_user_data['role']);
 $client_id = intval($current_user_data['client_id'] ?? 0);
+$can_view_invoices = !empty($current_user_data['can_view_invoices']);
 
 $id = intval($_GET['id'] ?? 0);
 if (!$id) die('Invalid ID.');
@@ -40,8 +44,12 @@ if (!$inv) die('Invoice not found.');
 // Authorize access
 if (in_array($role, ['super_admin', 'superadmin'])) {
     // Allowed
-} elseif ($role === 'client' || $role === 'client_sub') {
+} elseif ($role === 'client') {
     if (intval($inv['client_id']) !== $client_id || $client_id <= 0) {
+        die('Access Denied. You do not have permission to view this invoice.');
+    }
+} elseif ($role === 'client_sub') {
+    if (!$can_view_invoices || intval($inv['client_id']) !== $client_id || $client_id <= 0) {
         die('Access Denied. You do not have permission to view this invoice.');
     }
 } else {

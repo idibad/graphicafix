@@ -143,8 +143,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($paid_diff > 0.00) {
         gfx_log_invoice_history($conn, $id, [
             'event_type'         => 'payment_received',
-            'title'              => ($amount_due <= 0) ? 'Final Payment Received' : 'Payment Received',
-            'description'        => "Received {$currency} " . number_format($paid_diff, 2) . ". Total paid: {$currency} " . number_format($amount_paid, 2) . "; Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
+            'title'              => ($amount_due <= 0) ? 'Full Payment Received' : 'Payment Received',
+            'description'        => "Amount received: {$currency} " . number_format($paid_diff, 2) . ". Total received: {$currency} " . number_format($amount_paid, 2) . " · Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
             'amount_delta'       => $paid_diff,
             'amount_paid_after'  => $amount_paid,
             'amount_due_after'   => $amount_due,
@@ -156,10 +156,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
     } elseif ($paid_diff < 0.00) {
         gfx_log_invoice_history($conn, $id, [
-            'event_type'         => 'payment_adjusted',
-            'title'              => 'Payment Amount Adjusted',
-            'description'        => "Paid amount adjusted by {$currency} " . number_format($paid_diff, 2) . " (from {$currency} " . number_format($old_paid, 2) . " to {$currency} " . number_format($amount_paid, 2) . "). Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
-            'amount_delta'       => $paid_diff,
+            'event_type'         => ($amount_paid > 0) ? 'payment_received' : 'updated',
+            'title'              => ($amount_paid > 0) ? 'Payment Received Updated' : 'Received Amount Cleared',
+            'description'        => ($amount_paid > 0)
+                ? "Amount received updated to {$currency} " . number_format($amount_paid, 2) . ". Remaining due: {$currency} " . number_format($amount_due, 2) . "."
+                : "Received amount reset to {$currency} 0.00. Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
+            'amount_delta'       => ($amount_paid > 0) ? $amount_paid : 0.00,
             'amount_paid_after'  => $amount_paid,
             'amount_due_after'   => $amount_due,
             'total_amount_after' => $total_amount,

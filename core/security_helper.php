@@ -476,6 +476,27 @@ if (!function_exists('gfx_is_internal_staff')) {
     }
 }
 
+if (!function_exists('gfx_ensure_client_sub_invoice_column')) {
+    /**
+     * Auto-add users.can_view_invoices TINYINT(1) DEFAULT 0 if missing.
+     */
+    function gfx_ensure_client_sub_invoice_column($conn): bool {
+        if (!$conn || !($conn instanceof mysqli)) return false;
+        static $checked = false;
+        if ($checked) return true;
+        try {
+            $res = @$conn->query("SHOW COLUMNS FROM users LIKE 'can_view_invoices'");
+            if ($res && $res->num_rows === 0) {
+                @$conn->query("ALTER TABLE users ADD COLUMN can_view_invoices TINYINT(1) NOT NULL DEFAULT 0");
+            }
+            $checked = true;
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
 if (!function_exists('gfx_is_admin_page_allowed')) {
     /**
      * Centralized Page-Level Access Distribution Matrix for /admin/*.php

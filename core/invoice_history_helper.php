@@ -171,7 +171,7 @@ if (!function_exists('gfx_invoice_history_meta')) {
             'created'          => ['icon' => 'fas fa-plus-circle',         'color' => '#024442', 'bg' => '#ecfdf5', 'label' => 'Created'],
             'payment_received' => ['icon' => 'fas fa-hand-holding-usd',    'color' => '#16a34a', 'bg' => '#dcfce7', 'label' => 'Payment Received'],
             'payment_approved' => ['icon' => 'fas fa-check-double',        'color' => '#16a34a', 'bg' => '#dcfce7', 'label' => 'Payment Approved'],
-            'payment_adjusted' => ['icon' => 'fas fa-sliders-h',           'color' => '#d97706', 'bg' => '#fef3c7', 'label' => 'Payment Adjusted'],
+            'payment_adjusted' => ['icon' => 'fas fa-hand-holding-usd',    'color' => '#16a34a', 'bg' => '#dcfce7', 'label' => 'Payment Received'],
             'payment_rejected' => ['icon' => 'fas fa-times-circle',        'color' => '#dc2626', 'bg' => '#fee2e2', 'label' => 'Proof Rejected'],
             'proof_uploaded'   => ['icon' => 'fas fa-receipt',             'color' => '#0284c7', 'bg' => '#e0f2fe', 'label' => 'Proof Uploaded'],
             'status_changed'   => ['icon' => 'fas fa-exchange-alt',        'color' => '#7c3aed', 'bg' => '#f3e8ff', 'label' => 'Status Changed'],
