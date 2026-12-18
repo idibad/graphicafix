@@ -299,6 +299,7 @@ if ($invFilter !== 'all') {
 // Fetch all pending client payment submissions grouped by invoice_id
 $pending_subs_by_inv = [];
 foreach (gfx_get_pending_invoice_submissions($conn) as $ps_row) {
+    $ps_row['created_at_fmt'] = date('M d, Y · h:i A', strtotime($ps_row['created_at']));
     $pending_subs_by_inv[(int)$ps_row['invoice_id']][] = $ps_row;
 }
 
@@ -526,42 +527,20 @@ function quotBadge($s) {
                     <td>
                         <?php
                         $invPendSubs = $pending_subs_by_inv[(int)$inv['id']] ?? [];
-                        if (!empty($invPendSubs)): ?>
-                            <div style="display:flex; flex-direction:column; gap:6px;">
-                                <?php foreach ($invPendSubs as $ps):
-                                    $psCur = htmlspecialchars($ps['currency'] ?: $rowCurr);
-                                    $psAmtFmt = $psCur . ' ' . number_format((float)$ps['amount'], 2);
-                                ?>
-                                <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:7px; padding:6px 8px; font-size:11.5px; min-width:170px;">
-                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                                        <strong style="color:#92400e;"><?= $psAmtFmt ?></strong>
-                                        <span style="font-size:10px; font-weight:700; background:#fef3c7; color:#b45309; padding:1px 5px; border-radius:6px;">Pending</span>
-                                    </div>
-                                    <div style="font-size:10.5px; color:#78716c; margin-top:1px;">
-                                        <?= htmlspecialchars($ps['payment_method'] ?: 'Bank Transfer') ?>
-                                        <?php if (!empty($ps['reference_note'])): ?> · <?= htmlspecialchars($ps['reference_note']) ?><?php endif; ?>
-                                    </div>
-                                    <div style="display:flex; align-items:center; gap:8px; margin-top:4px; flex-wrap:wrap;">
-                                        <?php if (!empty($ps['receipt_path'])): ?>
-                                            <a href="<?= htmlspecialchars(gfx_safe_url($ps['receipt_path'])) ?>" target="_blank" style="color:#024442; font-weight:700; text-decoration:underline;"><i class="fas fa-paperclip"></i> Receipt</a>
-                                        <?php endif; ?>
-                                        <?php if ($role !== 'manager'): ?>
-                                        <form method="POST" action="manage_invoices.php" style="display:inline; margin:0;" onsubmit="return confirm(<?= htmlspecialchars(json_encode("Approve {$psAmtFmt} payment? Amount Paid and Balance Due will be recalculated automatically."), ENT_QUOTES, 'UTF-8') ?>);">
-                                            <?= gfx_csrf_field() ?>
-                                            <input type="hidden" name="submission_action" value="approve_submission">
-                                            <input type="hidden" name="submission_id" value="<?= (int)$ps['id'] ?>">
-                                            <button type="submit" style="background:#16a34a; color:#fff; border:none; border-radius:4px; padding:2px 7px; font-size:11px; font-weight:700; cursor:pointer;" title="Approve & Auto-Calculate"><i class="fas fa-check"></i> Approve</button>
-                                        </form>
-                                        <form method="POST" action="manage_invoices.php" style="display:inline; margin:0;" onsubmit="return confirm('Reject this client payment submission?');">
-                                            <?= gfx_csrf_field() ?>
-                                            <input type="hidden" name="submission_action" value="reject_submission">
-                                            <input type="hidden" name="submission_id" value="<?= (int)$ps['id'] ?>">
-                                            <button type="submit" style="background:#ef4444; color:#fff; border:none; border-radius:4px; padding:2px 7px; font-size:11px; font-weight:700; cursor:pointer;" title="Reject"><i class="fas fa-times"></i></button>
-                                        </form>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                                <?php endforeach; ?>
+                        if (!empty($invPendSubs)):
+                            $pendTotal = 0.0;
+                            foreach ($invPendSubs as $ps_t) {
+                                $pendTotal += (float)$ps_t['amount'];
+                            }
+                            $pendCount = count($invPendSubs);
+                        ?>
+                            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+                                <button type="button"
+                                    onclick="openPendingReceivingsModal(<?= (int)$inv['id'] ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($inv['client_name'] ?? 'Client'), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($rowCurr), ENT_QUOTES, 'UTF-8') ?>, <?= json_encode((float)$inv['amount_due']) ?>)"
+                                    style="display:inline-flex; align-items:center; gap:6px; background:#fffbeb; color:#b45309; border:1px solid #fcd34d; border-radius:7px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">
+                                    <i class="fas fa-clock"></i> Pending Receivings (<?= $pendCount ?>)
+                                </button>
+                                <span style="font-size:11px; color:#64748b; font-weight:600;"><?= htmlspecialchars($rowCurr) ?> <?= number_format($pendTotal, 2) ?> awaiting review</span>
                             </div>
                         <?php elseif ($inv['payment_screenshot']): ?>
                             <a href="javascript:void(0)" onclick="showScreenshot('<?= htmlspecialchars($inv['payment_screenshot']) ?>')" style="color: #024442; font-weight: 700; text-decoration: underline;" title="Uploaded: <?= date('M d, H:i', strtotime($inv['payment_uploaded_at'])) ?>">
@@ -846,7 +825,125 @@ function closeFxModal() {
     const m = document.getElementById('fxRatesModal');
     if (m) { m.classList.remove('active'); m.style.display = 'none'; }
 }
+
+const pendingSubsByInv = <?= json_encode($pending_subs_by_inv, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const pendingCsrfToken = <?= json_encode($gfx_csrf_token) ?>;
+const canReviewSubs    = <?= json_encode($role !== 'manager') ?>;
+
+function escPrHtml(str) {
+    const d = document.createElement('div');
+    d.textContent = str == null ? '' : String(str);
+    return d.innerHTML;
+}
+
+function submitSubDecision(action, subId, amtLabel) {
+    const reasonEl = document.getElementById('rejReason_' + subId);
+    const reason = reasonEl ? reasonEl.value.trim() : '';
+    const msg = (action === 'approve_submission')
+        ? ('Approve ' + amtLabel + ' payment?\n\nBackend will automatically add this to Amount Paid and recalculate Balance Due.')
+        : ('Reject this ' + amtLabel + ' payment submission?');
+    if (!confirm(msg)) return;
+    document.getElementById('subActField').value = action;
+    document.getElementById('subIdField').value  = subId;
+    document.getElementById('subRejField').value = reason;
+    document.getElementById('submissionActionForm').submit();
+}
+
+function openPendingReceivingsModal(invId, invNumber, clientName, currency, amountDue) {
+    document.getElementById('prModalTitle').textContent = 'Pending Receivings — ' + invNumber;
+    document.getElementById('prModalSub').textContent = clientName + ' · Outstanding Due: ' + currency + ' ' + Number(amountDue).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    const body = document.getElementById('prModalBody');
+    const list = pendingSubsByInv[invId] || [];
+
+    if (!list.length) {
+        body.innerHTML = '<div style="text-align:center;padding:36px 16px;color:#94a3b8;">No pending receivings for this invoice.</div>';
+    } else {
+        let html = '<div style="display:flex;flex-direction:column;gap:16px;">';
+        list.forEach(function(ps) {
+            const cur = escPrHtml(ps.currency || currency || 'PKR');
+            const amtNum = Number(ps.amount || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+            const amtLabel = cur + ' ' + amtNum;
+            const path = ps.receipt_path || '';
+            const isPdf = /\.pdf$/i.test(path);
+
+            let receiptHtml = '';
+            if (path) {
+                if (isPdf) {
+                    receiptHtml = '<a href="' + escPrHtml(path) + '" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;color:#024442;font-weight:700;font-size:12.5px;text-decoration:none;"><i class="fas fa-file-pdf" style="color:#dc2626;"></i> Open PDF Receipt</a>';
+                } else {
+                    receiptHtml = '<div style="margin-top:10px;">'
+                        + '<a href="' + escPrHtml(path) + '" target="_blank" title="Click to view full receipt" style="display:inline-block;">'
+                        + '<img src="' + escPrHtml(path) + '" alt="Payment Receipt" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px;border:1px solid #cbd5e1;background:#fff;padding:4px;">'
+                        + '</a></div>';
+                }
+            }
+
+            let actionsHtml = '';
+            if (canReviewSubs) {
+                actionsHtml = '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:10px;">'
+                    + '<input type="text" id="rejReason_' + Number(ps.id) + '" placeholder="Optional rejection reason (if rejecting)..." style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;box-sizing:border-box;">'
+                    + '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">'
+                    + '<button type="button" onclick="submitSubDecision(\'reject_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:8px 16px;border-radius:8px;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;font-size:13px;font-weight:700;cursor:pointer;"><i class="fas fa-times"></i> Reject</button>'
+                    + '<button type="button" onclick="submitSubDecision(\'approve_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:8px 18px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;"><i class="fas fa-check"></i> Approve &amp; Auto-Calculate</button>'
+                    + '</div></div>';
+            }
+
+            html += '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">'
+                + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
+                + '<div>'
+                + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+                + '<strong style="font-size:18px;color:#0f172a;">' + amtLabel + '</strong>'
+                + '<span style="font-size:11px;font-weight:700;background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:10px;">' + escPrHtml(ps.payment_method || 'Bank Transfer') + '</span>'
+                + '</div>'
+                + (ps.reference_note ? '<div style="font-size:12.5px;color:#334155;margin-top:4px;">Reference: <strong>' + escPrHtml(ps.reference_note) + '</strong></div>' : '')
+                + '<div style="font-size:12px;color:#64748b;margin-top:4px;">Submitted by <strong>' + escPrHtml(ps.submitted_by_name || 'Client') + '</strong> · ' + escPrHtml(ps.created_at_fmt || '') + '</div>'
+                + '</div>'
+                + '<span style="font-size:11px;font-weight:700;background:#fffbeb;color:#b45309;border:1px solid #fcd34d;padding:3px 9px;border-radius:12px;">Pending Approval</span>'
+                + '</div>'
+                + receiptHtml
+                + actionsHtml
+                + '</div>';
+        });
+        html += '</div>';
+        body.innerHTML = html;
+    }
+
+    const modal = document.getElementById('pendingReceivingsModal');
+    modal.classList.add('active');
+    modal.style.display = 'flex';
+}
+function closePendingReceivingsModal() {
+    const modal = document.getElementById('pendingReceivingsModal');
+    modal.classList.remove('active');
+    modal.style.display = 'none';
+}
 </script>
+
+<form id="submissionActionForm" method="POST" action="manage_invoices.php" style="display:none;">
+    <?= gfx_csrf_field() ?>
+    <input type="hidden" name="submission_action" id="subActField" value="">
+    <input type="hidden" name="submission_id" id="subIdField" value="">
+    <input type="hidden" name="rejection_reason" id="subRejField" value="">
+</form>
+
+<!-- Pending Receivings Modal -->
+<div id="pendingReceivingsModal" class="modal-overlay" onclick="if(event.target===this)closePendingReceivingsModal()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10000;align-items:center;justify-content:center;padding:20px;">
+    <div class="modal-content" style="background:#fff;border-radius:14px;max-width:620px;width:100%;max-height:86vh;display:flex;flex-direction:column;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#fff;flex-shrink:0;">
+            <div>
+                <h4 style="margin:0;color:#0f172a;font-size:16.5px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                    <i class="fas fa-clock" style="color:#d97706;"></i> <span id="prModalTitle">Pending Receivings</span>
+                </h4>
+                <div id="prModalSub" style="font-size:12.5px;color:#64748b;margin-top:3px;"></div>
+            </div>
+            <button type="button" onclick="closePendingReceivingsModal()" aria-label="Close" style="background:none;border:none;font-size:24px;font-weight:600;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
+        </div>
+        <div id="prModalBody" style="overflow-y:auto;padding:20px 24px;flex:1;"></div>
+        <div style="padding:14px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;justify-content:flex-end;flex-shrink:0;">
+            <button type="button" onclick="closePendingReceivingsModal()" class="btn btn-secondary btn-sm" style="padding:7px 18px;border-radius:7px;font-weight:600;cursor:pointer;">Close</button>
+        </div>
+    </div>
+</div>
 
 <!-- Edit Exchange Rates Modal -->
 <div id="fxRatesModal" class="modal-overlay" onclick="if(event.target===this)closeFxModal()" style="display:none;">
