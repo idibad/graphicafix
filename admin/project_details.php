@@ -405,12 +405,109 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_project_comment']
     }
 }
 
+// 9. Super Admin ONLY: Upload / Delete Progress Report for this Project
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_project_progress_report'])) {
+    if (!$is_super_admin) {
+        header("Location: project_details.php?id={$project_id}&error=unauthorized");
+        exit;
+    }
+    $r_title   = trim($_POST['report_title'] ?? '');
+    $r_period  = trim($_POST['report_period'] ?? '');
+    $r_date    = gfx_sanitize_date($_POST['report_date'] ?? '', date('Y-m-d'));
+    $r_prog_raw = trim((string)($_POST['progress_percent'] ?? ''));
+    $r_prog    = ($r_prog_raw !== '' && is_numeric($r_prog_raw)) ? max(0, min(100, intval($r_prog_raw))) : null;
+    $r_summary = trim($_POST['report_summary'] ?? '');
+    $r_notify  = !empty($_POST['notify_client']);
+
+    if ($r_title !== '') {
+        $r_file_path = null;
+        $r_file_name = null;
+        $r_file_size = 0;
+
+        if (!empty($_FILES['report_file']['name']) && ($_FILES['report_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $upload_rel = "uploads/projects/" . $project_id . "/progress_reports/";
+            $up = gfx_handle_safe_upload(
+                $_FILES['report_file'],
+                ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'jpg', 'jpeg', 'png', 'webp', 'zip', 'rar'],
+                25 * 1024 * 1024,
+                __DIR__ . '/' . $upload_rel,
+                'pr_' . $project_id
+            );
+            if (!$up['ok']) {
+                echo "<script>alert(" . json_encode($up['error']) . "); window.location='project_details.php?id={$project_id}&tab=progress-reports';</script>";
+                exit;
+            }
+            $r_file_path = $upload_rel . $up['filename'];
+            $r_file_name = $up['orig_name'];
+            $r_file_size = (int)$up['size'];
+        }
+
+        $ins_pr = $conn->prepare("
+            INSERT INTO project_progress_reports
+                (project_id, title, report_period, report_date, progress_percent, summary, file_path, file_name, file_size, uploaded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        $ins_pr->bind_param("isssisssii", $project_id, $r_title, $r_period, $r_date, $r_prog, $r_summary, $r_file_path, $r_file_name, $r_file_size, $user_id);
+        $ins_pr->execute();
+        $ins_pr->close();
+
+        logActivity($conn, 'progress_report_upload', "Uploaded progress report '{$r_title}' for project #{$project_id}", 'project', $project_id);
+
+        if ($r_notify && function_exists('notifyProjectClient')) {
+            $sub = "New Progress Report: {$r_title} — {$project['project_name']}";
+            $head = "New Project Progress Report Available";
+            $body = "<p>A new progress report has been uploaded for your project <strong>" . htmlspecialchars($project['project_name']) . "</strong>.</p>
+                     <div style='background:#f8fafc;border-left:4px solid #024442;padding:12px;margin:14px 0;'>
+                        <strong>Report:</strong> " . htmlspecialchars($r_title) . "<br>" .
+                        ($r_period !== '' ? "<strong>Period:</strong> " . htmlspecialchars($r_period) . "<br>" : "") .
+                        ($r_prog !== null ? "<strong>Progress:</strong> {$r_prog}%<br>" : "") .
+                        ($r_summary !== '' ? "<p style='margin-top:8px;'>" . nl2br(htmlspecialchars($r_summary)) . "</p>" : "") .
+                     "</div>
+                     <p>Log in to your client portal under <strong>Progress Reports</strong> to view and download the report.</p>";
+            notifyProjectClient($conn, $project_id, $sub, $head, $body);
+        }
+
+        echo "<script>alert('Progress report published successfully.'); window.location='project_details.php?id={$project_id}&tab=progress-reports';</script>";
+        exit;
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_project_progress_report'])) {
+    if (!$is_super_admin) {
+        header("Location: project_details.php?id={$project_id}&error=unauthorized");
+        exit;
+    }
+    $rep_id = intval($_POST['report_id'] ?? 0);
+    if ($rep_id > 0) {
+        $sel_pr = $conn->prepare("SELECT id, title, file_path FROM project_progress_reports WHERE id = ? AND project_id = ? LIMIT 1");
+        $sel_pr->bind_param("ii", $rep_id, $project_id);
+        $sel_pr->execute();
+        $pr_row = $sel_pr->get_result()->fetch_assoc();
+        $sel_pr->close();
+
+        if ($pr_row) {
+            $del_pr = $conn->prepare("DELETE FROM project_progress_reports WHERE id = ? AND project_id = ?");
+            $del_pr->bind_param("ii", $rep_id, $project_id);
+            $del_pr->execute();
+            $del_pr->close();
+            if (!empty($pr_row['file_path'])) {
+                $full_pr = __DIR__ . '/' . ltrim($pr_row['file_path'], '/\\');
+                if (is_file($full_pr)) @unlink($full_pr);
+            }
+            logActivity($conn, 'progress_report_delete', "Deleted progress report '{$pr_row['title']}' from project #{$project_id}", 'project', $project_id);
+        }
+    }
+    echo "<script>alert('Progress report deleted.'); window.location='project_details.php?id={$project_id}&tab=progress-reports';</script>";
+    exit;
+}
+
 // ── Read Data for Views ──────────────────────────────────────────────────────
 $active_tab = $_GET['tab'] ?? 'overview';
 $allowed_tabs = ['overview', 'deliverables', 'tasks', 'updates', 'invoices'];
 if ($is_super_admin) {
     $allowed_tabs[] = 'client-requests';
     $allowed_tabs[] = 'client-queries';
+    $allowed_tabs[] = 'progress-reports';
 }
 if (!in_array($active_tab, $allowed_tabs)) $active_tab = 'overview';
 
@@ -442,6 +539,13 @@ $client_queries = $res_q ? $res_q->fetch_all(MYSQLI_ASSOC) : [];
 // Broadcasts
 $res_bc = $conn->query("SELECT b.*, u.name as author_name FROM project_broadcasts b JOIN users u ON b.created_by = u.user_id WHERE b.project_id = {$project_id} ORDER BY b.created_at DESC");
 $broadcasts = $res_bc ? $res_bc->fetch_all(MYSQLI_ASSOC) : [];
+
+// Progress Reports (Super Admin Upload Only)
+$pr_res = $conn->prepare("SELECT r.*, u.name AS uploader_name FROM project_progress_reports r LEFT JOIN users u ON r.uploaded_by = u.user_id WHERE r.project_id = ? ORDER BY COALESCE(r.report_date, DATE(r.created_at)) DESC, r.created_at DESC");
+$pr_res->bind_param("i", $project_id);
+$pr_res->execute();
+$project_progress_reports = $pr_res->get_result()->fetch_all(MYSQLI_ASSOC);
+$pr_res->close();
 
 // Invoices
 $stmt_invs = $conn->prepare("SELECT * FROM invoices WHERE project_id = ? ORDER BY created_at DESC");
@@ -772,6 +876,14 @@ if (!function_exists('getUserInitials')) {
                     <i class="fas fa-question-circle"></i> Client Queries
                     <?php if ($kpis['open_client_queries'] > 0): ?>
                         <span class="badge bg-secondary ms-1"><?= $kpis['open_client_queries'] ?></span>
+                    <?php endif; ?>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link <?= $active_tab === 'progress-reports' ? 'active' : '' ?>" href="project_details.php?id=<?= $project_id ?>&tab=progress-reports">
+                    <i class="fas fa-chart-line"></i> Progress Reports
+                    <?php if (count($project_progress_reports) > 0): ?>
+                        <span class="badge bg-success ms-1"><?= count($project_progress_reports) ?></span>
                     <?php endif; ?>
                 </a>
             </li>
@@ -1915,6 +2027,118 @@ if (!function_exists('getUserInitials')) {
                 </div>
             <?php else: ?>
                 <div style="text-align:center; padding:20px; color:#94a3b8; font-size:13px;">No files uploaded.</div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <!-- ======================================================================= -->
+    <!-- TAB: PROGRESS REPORTS (SUPER ADMIN ONLY)                                -->
+    <!-- ======================================================================= -->
+    <?php if ($active_tab === 'progress-reports' && $is_super_admin): ?>
+    <div style="display:grid; grid-template-columns: 360px 1fr; gap:24px; align-items:start;">
+        <!-- Upload Form (Super Admin Only) -->
+        <div class="card" style="padding:20px; border:1px solid #e2e8f0; border-radius:12px; background:#fff;">
+            <h3 style="margin:0 0 14px; font-size:15.5px; font-weight:700; color:#0f172a; border-bottom:1px solid #f1f5f9; padding-bottom:10px;">
+                <i class="fas fa-cloud-upload-alt" style="color:#024442;"></i> Upload Progress Report
+            </h3>
+            <form method="POST" enctype="multipart/form-data">
+                <?= gfx_csrf_field() ?>
+                <input type="hidden" name="upload_project_progress_report" value="1">
+                <div style="margin-bottom:12px;">
+                    <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Report Title <span style="color:#dc2626;">*</span></label>
+                    <input type="text" name="report_title" required placeholder="e.g., Sprint 2 Progress Report" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Period</label>
+                        <input type="text" name="report_period" placeholder="e.g., Dec Week 2" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Report Date</label>
+                        <input type="date" name="report_date" value="<?= date('Y-m-d') ?>" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px;">
+                    </div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Progress % (Optional)</label>
+                    <input type="number" name="progress_percent" min="0" max="100" value="<?= intval($project['progress'] ?? 0) ?>" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Summary / Details</label>
+                    <textarea name="report_summary" rows="4" placeholder="Highlights, milestones completed, next steps..." style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;"></textarea>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:4px;">Report File (PDF, Office, Image, ZIP)</label>
+                    <input type="file" name="report_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip,.rar" style="width:100%; font-size:12.5px;">
+                </div>
+                <div style="margin-bottom:14px;">
+                    <label style="display:flex; align-items:center; gap:7px; font-size:12.5px; color:#334155; cursor:pointer;">
+                        <input type="checkbox" name="notify_client" value="1" checked>
+                        <span>Email client about this report</span>
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%; background:#024442; border:none; font-weight:700; padding:9px 14px; border-radius:8px;">
+                    <i class="fas fa-upload"></i> Publish to Client Portal
+                </button>
+            </form>
+        </div>
+
+        <!-- Reports List -->
+        <div class="card" style="padding:20px; border:1px solid #e2e8f0; border-radius:12px; background:#fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding-bottom:12px; margin-bottom:16px;">
+                <h3 style="margin:0; font-size:15.5px; font-weight:700; color:#0f172a;">
+                    <i class="fas fa-chart-line" style="color:#024442;"></i> Project Progress Reports (<?= count($project_progress_reports) ?>)
+                </h3>
+                <a href="manage_progress_reports.php?project_id=<?= $project_id ?>" style="font-size:12.5px; color:#024442; font-weight:700; text-decoration:none;">
+                    All Projects Manager &rarr;
+                </a>
+            </div>
+            <?php if (!empty($project_progress_reports)): ?>
+                <div style="display:flex; flex-direction:column; gap:14px;">
+                    <?php foreach ($project_progress_reports as $r):
+                        $rDate = !empty($r['report_date']) ? date('M d, Y', strtotime($r['report_date'])) : date('M d, Y', strtotime($r['created_at']));
+                    ?>
+                    <div style="border:1px solid #e2e8f0; border-radius:10px; padding:15px; background:#fafafa;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                            <div>
+                                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:4px;">
+                                    <?php if (!empty($r['report_period'])): ?>
+                                        <span style="font-size:11px; background:#e2e8f0; color:#334155; padding:2px 8px; border-radius:10px; font-weight:600;"><?= htmlspecialchars($r['report_period']) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($r['progress_percent'] !== null): ?>
+                                        <span style="font-size:11px; background:#dcfce7; color:#16a34a; padding:2px 8px; border-radius:10px; font-weight:700;"><?= intval($r['progress_percent']) ?>%</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;"><?= htmlspecialchars($r['title']) ?></div>
+                                <div style="font-size:12px; color:#64748b; margin-top:2px;">
+                                    Date: <?= $rDate ?> · Uploaded by <?= htmlspecialchars($r['uploader_name'] ?: 'Super Admin') ?> on <?= date('M d, Y · h:i A', strtotime($r['created_at'])) ?>
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <?php if (!empty($r['file_path'])): ?>
+                                    <a href="<?= htmlspecialchars(gfx_safe_url($r['file_path'])) ?>" target="_blank" class="btn btn-secondary btn-sm" style="font-size:12px; padding:5px 10px;">
+                                        <i class="fas fa-file-download"></i> <?= htmlspecialchars($r['file_name'] ?: 'Download') ?>
+                                    </a>
+                                <?php endif; ?>
+                                <form method="POST" style="margin:0;" onsubmit="return confirm('Delete this progress report?');">
+                                    <?= gfx_csrf_field() ?>
+                                    <input type="hidden" name="delete_project_progress_report" value="1">
+                                    <input type="hidden" name="report_id" value="<?= (int)$r['id'] ?>">
+                                    <button type="submit" class="btn btn-danger btn-sm" style="font-size:12px; padding:5px 9px;"><i class="fas fa-trash"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                        <?php if (!empty($r['summary'])): ?>
+                            <div style="margin-top:9px; font-size:13px; color:#475569; line-height:1.6; white-space:pre-line;"><?= htmlspecialchars($r['summary']) ?></div>
+                        <?php endif; ?>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php else: ?>
+                <div style="text-align:center; padding:34px 12px; color:#94a3b8;">
+                    <i class="fas fa-chart-line" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                    <p style="margin:0; font-size:13.5px;">No progress reports uploaded for this project yet.</p>
+                </div>
             <?php endif; ?>
         </div>
     </div>

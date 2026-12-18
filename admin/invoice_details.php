@@ -1,5 +1,6 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/invoice_history_helper.php';
 
 // Check permissions
 if (!gfx_can_manage_invoices($role)) {
@@ -8,6 +9,100 @@ if (!gfx_can_manage_invoices($role)) {
 
 $id = intval($_GET['id'] ?? ($_POST['id'] ?? 0));
 if (!$id) { echo "<script>alert('Invalid invoice.');window.location='manage_invoices.php';</script>"; exit; }
+
+// ── Handle Record Partial / Full Payment Receiving ───────────────────────────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['record_payment'])) {
+    gfx_require_csrf(false, "invoice_details.php?id={$id}");
+    if (!gfx_can_manage_invoices($role)) {
+        header('location:index.php?error=unauthorized'); exit;
+    }
+
+    $inv_chk = $conn->prepare("SELECT id, invoice_number, status, total_amount, amount_paid, amount_due, currency FROM invoices WHERE id = ? LIMIT 1");
+    $inv_chk->bind_param("i", $id);
+    $inv_chk->execute();
+    $cur_inv = $inv_chk->get_result()->fetch_assoc();
+    $inv_chk->close();
+
+    if ($cur_inv) {
+        $recv_amount = round(floatval($_POST['received_amount'] ?? 0), 2);
+        $pay_method  = trim($_POST['payment_method'] ?? 'Bank Transfer');
+        $pay_ref     = trim($_POST['reference_note'] ?? '');
+        $receipt_path = null;
+
+        if ($recv_amount <= 0) {
+            $_SESSION['toast_msg'] = 'Please enter a valid payment amount greater than 0.';
+            $_SESSION['toast_type'] = 'error';
+            header("Location: invoice_details.php?id={$id}");
+            exit;
+        }
+
+        if (!empty($_FILES['payment_receipt']['name']) && ($_FILES['payment_receipt']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $up = gfx_handle_safe_upload(
+                $_FILES['payment_receipt'],
+                ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+                10 * 1024 * 1024,
+                __DIR__ . '/uploads/payments/',
+                'recv_' . $id
+            );
+            if ($up['ok']) {
+                $receipt_path = 'uploads/payments/' . $up['filename'];
+            }
+        }
+
+        $old_status = (string)$cur_inv['status'];
+        $total_amt  = round((float)$cur_inv['total_amount'], 2);
+        $old_paid   = round((float)$cur_inv['amount_paid'], 2);
+        $curr_code  = strtoupper(trim((string)($cur_inv['currency'] ?? 'PKR'))) ?: 'PKR';
+
+        $new_paid   = min($total_amt, round($old_paid + $recv_amount, 2));
+        $actual_delta = round($new_paid - $old_paid, 2);
+        if ($actual_delta <= 0) {
+            $actual_delta = $recv_amount;
+            $new_paid = round($old_paid + $recv_amount, 2);
+        }
+        $new_due    = max(0.00, round($total_amt - $new_paid, 2));
+        $new_status = ($new_due <= 0.00 && $total_amt > 0) ? 'paid' : ($old_status === 'draft' ? 'sent' : $old_status);
+
+        if ($receipt_path) {
+            $upd = $conn->prepare("UPDATE invoices SET amount_paid = ?, amount_due = ?, status = ?, paid_at = NOW(), payment_screenshot = ?, payment_uploaded_at = NOW(), updated_at = NOW() WHERE id = ?");
+            $upd->bind_param("ddssi", $new_paid, $new_due, $new_status, $receipt_path, $id);
+        } else {
+            $upd = $conn->prepare("UPDATE invoices SET amount_paid = ?, amount_due = ?, status = ?, paid_at = NOW(), updated_at = NOW() WHERE id = ?");
+            $upd->bind_param("ddsi", $new_paid, $new_due, $new_status, $id);
+        }
+        $upd->execute();
+        $upd->close();
+
+        $desc = "Received {$curr_code} " . number_format($actual_delta, 2) . " via {$pay_method}.";
+        if ($pay_ref !== '') {
+            $desc .= " Reference: {$pay_ref}.";
+        }
+        $desc .= " Total paid: {$curr_code} " . number_format($new_paid, 2) . " · Remaining due: {$curr_code} " . number_format($new_due, 2) . ".";
+
+        gfx_log_invoice_history($conn, $id, [
+            'event_type'         => 'payment_received',
+            'title'              => ($new_due <= 0.00) ? 'Final Payment Received (Fully Paid)' : 'Partial Payment Received',
+            'description'        => $desc,
+            'amount_delta'       => $actual_delta,
+            'amount_paid_after'  => $new_paid,
+            'amount_due_after'   => $new_due,
+            'total_amount_after' => $total_amt,
+            'status_before'      => $old_status,
+            'status_after'       => $new_status,
+            'currency'           => $curr_code,
+            'payment_method'     => $pay_method,
+            'reference_note'     => $pay_ref,
+            'attachment_path'    => $receipt_path,
+            'is_client_visible'  => 1,
+        ]);
+
+        logActivity($conn, 'invoice_payment_received', "Recorded payment of {$curr_code} " . number_format($actual_delta, 2) . " on invoice #{$id} ({$cur_inv['invoice_number']})", 'invoice', $id);
+        $_SESSION['toast_msg'] = "Payment of {$curr_code} " . number_format($actual_delta, 2) . " recorded successfully.";
+        $_SESSION['toast_type'] = 'success';
+    }
+    header("Location: invoice_details.php?id={$id}");
+    exit;
+}
 
 // ── Handle inline actions (POST + CSRF + Double-Validation ONLY) ─────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_action'])) {
@@ -19,6 +114,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
     $confirm = ($_POST['confirm_action'] ?? '') === '1';
 
     if ($confirm) {
+        $prev_stmt = $conn->prepare("SELECT invoice_number, status, total_amount, amount_paid, amount_due, currency, payment_screenshot FROM invoices WHERE id = ? LIMIT 1");
+        $prev_stmt->bind_param("i", $id);
+        $prev_stmt->execute();
+        $prev = $prev_stmt->get_result()->fetch_assoc();
+        $prev_stmt->close();
+
         $stmt_act = null;
         switch ($act) {
             case 'mark_paid':
@@ -43,8 +144,77 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
             $stmt_act->close();
             logActivity($conn, 'invoice_' . $act, "Performed action '{$act}' on invoice #{$id}", 'invoice', $id);
             if ($act === 'delete') {
+                $del_h = $conn->prepare("DELETE FROM invoice_history WHERE invoice_id = ?");
+                if ($del_h) {
+                    $del_h->bind_param("i", $id);
+                    $del_h->execute();
+                    $del_h->close();
+                }
                 echo "<script>alert('Invoice deleted.');window.location='manage_invoices.php';</script>";
                 exit;
+            }
+            if ($prev) {
+                $curr_code  = strtoupper(trim((string)($prev['currency'] ?? 'PKR'))) ?: 'PKR';
+                $old_status = (string)$prev['status'];
+                $total_amt  = round((float)$prev['total_amount'], 2);
+                $old_paid   = round((float)$prev['amount_paid'], 2);
+                $old_due    = round((float)$prev['amount_due'], 2);
+
+                if ($act === 'mark_paid') {
+                    $delta = $old_due > 0 ? $old_due : max(0, round($total_amt - $old_paid, 2));
+                    gfx_log_invoice_history($conn, $id, [
+                        'event_type'         => 'payment_received',
+                        'title'              => 'Marked as Paid',
+                        'description'        => "Full remaining balance of {$curr_code} " . number_format($delta, 2) . " received. Invoice marked as Paid.",
+                        'amount_delta'       => $delta,
+                        'amount_paid_after'  => $total_amt,
+                        'amount_due_after'   => 0.00,
+                        'total_amount_after' => $total_amt,
+                        'status_before'      => $old_status,
+                        'status_after'       => 'paid',
+                        'currency'           => $curr_code,
+                        'is_client_visible'  => 1,
+                    ]);
+                } elseif ($act === 'mark_sent') {
+                    gfx_log_invoice_history($conn, $id, [
+                        'event_type'         => 'status_changed',
+                        'title'              => 'Invoice Sent to Client',
+                        'description'        => "Invoice status updated from " . ucfirst($old_status) . " to Sent.",
+                        'amount_paid_after'  => $old_paid,
+                        'amount_due_after'   => $old_due,
+                        'total_amount_after' => $total_amt,
+                        'status_before'      => $old_status,
+                        'status_after'       => 'sent',
+                        'currency'           => $curr_code,
+                        'is_client_visible'  => 1,
+                    ]);
+                } elseif ($act === 'mark_draft') {
+                    gfx_log_invoice_history($conn, $id, [
+                        'event_type'         => 'status_changed',
+                        'title'              => 'Moved to Draft',
+                        'description'        => "Invoice status reverted from " . ucfirst($old_status) . " to Draft.",
+                        'amount_paid_after'  => $old_paid,
+                        'amount_due_after'   => $old_due,
+                        'total_amount_after' => $total_amt,
+                        'status_before'      => $old_status,
+                        'status_after'       => 'draft',
+                        'currency'           => $curr_code,
+                        'is_client_visible'  => 0,
+                    ]);
+                } elseif ($act === 'cancel') {
+                    gfx_log_invoice_history($conn, $id, [
+                        'event_type'         => 'status_changed',
+                        'title'              => 'Invoice Cancelled',
+                        'description'        => "Invoice status updated from " . ucfirst($old_status) . " to Cancelled.",
+                        'amount_paid_after'  => $old_paid,
+                        'amount_due_after'   => $old_due,
+                        'total_amount_after' => $total_amt,
+                        'status_before'      => $old_status,
+                        'status_after'       => 'cancelled',
+                        'currency'           => $curr_code,
+                        'is_client_visible'  => 1,
+                    ]);
+                }
             }
         }
     }
@@ -77,6 +247,9 @@ $items = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
 // ── Check if converted from a quotation ──────────────────────────────────────
 $quotRow = $conn->query("SELECT id, quotation_number FROM quotations WHERE converted_invoice_id = {$id} LIMIT 1")->fetch_assoc();
+
+// ── Fetch Invoice & Payment History ───────────────────────────────────────────
+$invoice_history = gfx_get_invoice_history($conn, $id, false);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 $cur = htmlspecialchars($inv['currency']);
@@ -134,6 +307,9 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
         <a href="generate_invoice_pdf.php?id=<?= $id ?>&dl=1" class="btn btn-secondary">⬇️ Download PDF</a>
         <a href="edit_invoice.php?id=<?= $id ?>" class="btn btn-secondary"><i class="fas fa-pencil-alt"></i>️ Edit</a>
         <?php if (!in_array($inv['status'], ['paid','cancelled'])): ?>
+        <button type="button"
+           class="btn btn-secondary" style="border-color:#16a34a;color:#16a34a;font-weight:700;"
+           onclick="openRecordPaymentModal()"><i class="fas fa-hand-holding-usd"></i> Record Payment</button>
         <button type="button"
            class="btn btn-primary"
            onclick="submitInvoiceAction('mark_paid', 'Mark this invoice as PAID?')"><i class="fas fa-check-circle"></i> Mark as Paid</button>
@@ -319,6 +495,77 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
         </div>
         <?php endif; ?>
 
+        <!-- Invoice & Payment History -->
+        <div id="invoice-history" class="card" style="padding:0;overflow:hidden;margin-bottom:20px;">
+            <div class="card-header" style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:1px solid #f1f5f9;">
+                <div class="card-title" style="margin:0;">
+                    <i class="fas fa-history" style="color:#024442;"></i> Invoice &amp; Payment History
+                    <span style="margin-left:8px;background:#f1f5f9;color:#475569;font-size:11.5px;padding:2px 8px;border-radius:10px;font-weight:700;"><?= count($invoice_history) ?></span>
+                </div>
+                <?php if (!in_array($inv['status'], ['paid','cancelled'])): ?>
+                <button type="button" onclick="openRecordPaymentModal()" class="btn btn-sm btn-primary" style="font-size:12.5px;padding:6px 12px;">
+                    <i class="fas fa-plus"></i> Record Receiving
+                </button>
+                <?php endif; ?>
+            </div>
+            <div style="padding:20px;">
+                <?php if (!empty($invoice_history)): ?>
+                    <div class="inv-history-list">
+                        <?php foreach ($invoice_history as $h):
+                            $meta = gfx_invoice_history_meta((string)$h['event_type']);
+                            $hCur = htmlspecialchars($h['currency'] ?: $inv['currency'] ?: 'PKR');
+                            $delta = (float)($h['amount_delta'] ?? 0);
+                        ?>
+                        <div class="inv-history-item">
+                            <div class="inv-history-icon" style="background:<?= $meta['bg'] ?>;color:<?= $meta['color'] ?>;">
+                                <i class="<?= $meta['icon'] ?>"></i>
+                            </div>
+                            <div class="inv-history-body">
+                                <div class="inv-history-top">
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <span class="inv-history-title"><?= htmlspecialchars($h['title']) ?></span>
+                                        <span class="inv-history-badge" style="background:<?= $meta['bg'] ?>;color:<?= $meta['color'] ?>;"><?= $meta['label'] ?></span>
+                                        <?php if ($delta > 0): ?>
+                                            <span class="inv-history-amount" style="color:#16a34a;">+ <?= $hCur ?> <?= number_format($delta, 2) ?></span>
+                                        <?php elseif ($delta < 0): ?>
+                                            <span class="inv-history-amount" style="color:#d97706;"><?= $hCur ?> <?= number_format($delta, 2) ?></span>
+                                        <?php endif; ?>
+                                        <?php if (empty($h['is_client_visible'])): ?>
+                                            <span style="font-size:10.5px;background:#f1f5f9;color:#64748b;padding:2px 6px;border-radius:6px;font-weight:600;"><i class="fas fa-eye-slash"></i> Internal</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <span class="inv-history-time"><?= date('M d, Y · h:i A', strtotime($h['created_at'])) ?></span>
+                                </div>
+                                <?php if (!empty($h['description'])): ?>
+                                    <div class="inv-history-desc"><?= nl2br(htmlspecialchars($h['description'])) ?></div>
+                                <?php endif; ?>
+                                <div class="inv-history-meta">
+                                    <span><i class="fas fa-user"></i> <?= htmlspecialchars($h['actor_name'] ?: 'System') ?></span>
+                                    <?php if (!empty($h['payment_method'])): ?>
+                                        <span><i class="fas fa-credit-card"></i> <?= htmlspecialchars($h['payment_method']) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($h['amount_paid_after'] !== null && $h['amount_due_after'] !== null): ?>
+                                        <span>Paid: <strong><?= $hCur ?> <?= number_format((float)$h['amount_paid_after'], 2) ?></strong> · Due: <strong><?= $hCur ?> <?= number_format((float)$h['amount_due_after'], 2) ?></strong></span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($h['attachment_path'])): ?>
+                                        <a href="<?= htmlspecialchars(gfx_safe_url($h['attachment_path'])) ?>" target="_blank" style="color:#024442;font-weight:700;text-decoration:underline;">
+                                            <i class="fas fa-paperclip"></i> View Receipt
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <div style="text-align:center;padding:24px 12px;color:#94a3b8;">
+                        <i class="fas fa-history" style="font-size:28px;color:#cbd5e1;margin-bottom:8px;display:block;"></i>
+                        <div style="font-size:13.5px;">No history entries logged yet. Future updates and payment receivings will appear here automatically.</div>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
     </div><!-- /.inv-detail-main -->
 
     <!-- ── Right: Sidebar ──────────────────────────────────────────────────── -->
@@ -425,6 +672,11 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
                 </button>
                 <?php endif; ?>
                 <?php if (!in_array($inv['status'], ['paid','cancelled'])): ?>
+                <button type="button"
+                   class="quick-action-btn quick-action-green"
+                   onclick="openRecordPaymentModal()">
+                    <span><i class="fas fa-hand-holding-usd"></i></span> Record Payment / Receiving
+                </button>
                 <button type="button"
                    class="quick-action-btn quick-action-green"
                    onclick="submitInvoiceAction('mark_paid', 'Mark this invoice as PAID?')">
@@ -660,7 +912,66 @@ $pct_paid = $inv['total_amount'] > 0 ? min(100, round(($inv['amount_paid'] / $in
 .breakdown-row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #f5f5f5; color: #555; }
 .breakdown-row:last-child { border-bottom: none; }
 .breakdown-total { font-weight: 800; color: #024442; font-size: 14px; padding-top: 8px; border-top: 2px solid #f0f0f0; border-bottom: 1px solid #f5f5f5; }
+
+/* Invoice History */
+.inv-history-list { display: flex; flex-direction: column; gap: 14px; }
+.inv-history-item { display: flex; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid #f1f5f9; }
+.inv-history-item:last-child { padding-bottom: 0; border-bottom: none; }
+.inv-history-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 15px; }
+.inv-history-body { flex: 1; min-width: 0; }
+.inv-history-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.inv-history-title { font-weight: 700; color: #0f172a; font-size: 14px; }
+.inv-history-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.inv-history-amount { font-weight: 800; font-size: 13px; font-family: 'Courier New', monospace; }
+.inv-history-time { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+.inv-history-desc { font-size: 13px; color: #475569; margin-top: 4px; line-height: 1.55; }
+.inv-history-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; font-size: 12px; color: #64748b; }
 </style>
+
+<!-- Record Payment / Receiving Modal -->
+<div id="recordPaymentModal" class="modal-overlay" onclick="if(event.target===this)closeRecordPaymentModal()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+    <div class="modal-content" style="background:#fff;border-radius:12px;max-width:480px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.2);">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px;">
+            <h3 style="margin:0;font-size:17px;color:#0f172a;"><i class="fas fa-hand-holding-usd" style="color:#16a34a;"></i> Record Payment Receiving</h3>
+            <span style="font-size:24px;cursor:pointer;color:#64748b;line-height:1;" onclick="closeRecordPaymentModal()">&times;</span>
+        </div>
+        <form method="POST" action="invoice_details.php?id=<?= intval($id) ?>" enctype="multipart/form-data">
+            <?= gfx_csrf_field() ?>
+            <input type="hidden" name="record_payment" value="1">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;display:flex;justify-content:space-between;">
+                <span style="color:#64748b;">Remaining Balance Due:</span>
+                <strong style="color:#dc2626;"><?= $cur ?> <?= number_format($inv['amount_due'], 2) ?></strong>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:5px;">Amount Received (<?= $cur ?>) <span style="color:#dc2626;">*</span></label>
+                <input type="number" name="received_amount" step="0.01" min="0.01" max="<?= htmlspecialchars((string)$inv['amount_due']) ?>" value="<?= htmlspecialchars(number_format((float)$inv['amount_due'], 2, '.', '')) ?>" required style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:5px;">Payment Method</label>
+                <select name="payment_method" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="JazzCash / EasyPaisa">JazzCash / EasyPaisa</option>
+                    <option value="Online / Card">Online / Card</option>
+                    <option value="Other">Other</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:5px;">Reference / Note (Optional)</label>
+                <input type="text" name="reference_note" placeholder="Transaction ID, installment #, remarks..." style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+            </div>
+            <div class="form-group" style="margin-bottom:18px;">
+                <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:5px;">Receipt / Proof Attachment (Optional)</label>
+                <input type="file" name="payment_receipt" accept=".jpg,.jpeg,.png,.webp,.pdf" style="width:100%;font-size:13px;">
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button type="button" class="btn btn-secondary" onclick="closeRecordPaymentModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-check"></i> Save Receiving</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <form id="invoiceActionForm" method="POST" action="invoice_details.php?id=<?= intval($id) ?>" style="display:none;">
     <?= gfx_csrf_field() ?>
@@ -677,6 +988,12 @@ function submitInvoiceAction(action, confirmMsg) {
 }
 function deleteInvoice(id, num) {
     submitInvoiceAction('delete', 'Permanently delete invoice ' + num + '?\n\nThis cannot be undone.');
+}
+function openRecordPaymentModal() {
+    document.getElementById('recordPaymentModal').style.display = 'flex';
+}
+function closeRecordPaymentModal() {
+    document.getElementById('recordPaymentModal').style.display = 'none';
 }
 </script>
 

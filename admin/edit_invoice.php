@@ -1,5 +1,6 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/invoice_history_helper.php';
 
 // Check permissions
 if (!gfx_can_manage_invoices($role)) {
@@ -73,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $total_amount = round($subtotal + $tax_amount - $discount_amount, 2);
 
     // ── Paid amount logic ─────────────────────────────────────────────────────
-    $existing = $conn->query("SELECT status, amount_paid, paid_at FROM invoices WHERE id={$id}")->fetch_assoc();
+    $existing = $conn->query("SELECT invoice_number, status, total_amount, amount_paid, amount_due, due_date, currency, paid_at FROM invoices WHERE id={$id}")->fetch_assoc();
 
     if ($status === 'paid') {
         // Fully paid — force total
@@ -118,6 +119,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($items as $it) {
         $is->bind_param("isdddissdd", $id, $it['description'], $it['quantity'], $it['unit_price'], $it['total'], $it['sort_order'], $it['unit'], $it['tax_code'], $it['tax_percent'], $it['tax_amount']);
         $is->execute();
+    }
+
+    // ── Log detailed invoice update & payment receiving history ──────────────
+    $old_status = (string)($existing['status'] ?? '');
+    $old_total  = round((float)($existing['total_amount'] ?? 0), 2);
+    $old_paid   = round((float)($existing['amount_paid'] ?? 0), 2);
+    $old_due    = (string)($existing['due_date'] ?? '');
+    $old_curr   = (string)($existing['currency'] ?? $currency);
+
+    $changes = [];
+    if (abs($total_amount - $old_total) >= 0.01) {
+        $changes[] = "Total updated from {$old_curr} " . number_format($old_total, 2) . " to {$currency} " . number_format($total_amount, 2);
+    }
+    if ($due_date !== $old_due) {
+        $changes[] = "Due date changed from " . ($old_due ? date('M d, Y', strtotime($old_due)) : 'N/A') . " to " . date('M d, Y', strtotime($due_date));
+    }
+    if ($old_status !== $status) {
+        $changes[] = "Status changed from " . ucfirst($old_status) . " to " . ucfirst($status);
+    }
+
+    $paid_diff = round($amount_paid - $old_paid, 2);
+    if ($paid_diff > 0.00) {
+        gfx_log_invoice_history($conn, $id, [
+            'event_type'         => 'payment_received',
+            'title'              => ($amount_due <= 0) ? 'Final Payment Received' : 'Payment Received',
+            'description'        => "Received {$currency} " . number_format($paid_diff, 2) . ". Total paid: {$currency} " . number_format($amount_paid, 2) . "; Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
+            'amount_delta'       => $paid_diff,
+            'amount_paid_after'  => $amount_paid,
+            'amount_due_after'   => $amount_due,
+            'total_amount_after' => $total_amount,
+            'status_before'      => $old_status,
+            'status_after'       => $status,
+            'currency'           => $currency,
+            'is_client_visible'  => 1,
+        ]);
+    } elseif ($paid_diff < 0.00) {
+        gfx_log_invoice_history($conn, $id, [
+            'event_type'         => 'payment_adjusted',
+            'title'              => 'Payment Amount Adjusted',
+            'description'        => "Paid amount adjusted by {$currency} " . number_format($paid_diff, 2) . " (from {$currency} " . number_format($old_paid, 2) . " to {$currency} " . number_format($amount_paid, 2) . "). Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
+            'amount_delta'       => $paid_diff,
+            'amount_paid_after'  => $amount_paid,
+            'amount_due_after'   => $amount_due,
+            'total_amount_after' => $total_amount,
+            'status_before'      => $old_status,
+            'status_after'       => $status,
+            'currency'           => $currency,
+            'is_client_visible'  => 1,
+        ]);
+    }
+
+    // Log general invoice update (always record an edit if non-payment details changed or no payment delta happened)
+    if (!empty($changes) || abs($paid_diff) < 0.01) {
+        $upd_desc = !empty($changes)
+            ? implode(' · ', $changes) . '.'
+            : 'Invoice details or line items were updated.';
+        gfx_log_invoice_history($conn, $id, [
+            'event_type'         => ($old_status !== $status && abs($total_amount - $old_total) < 0.01 && $due_date === $old_due) ? 'status_changed' : 'updated',
+            'title'              => ($old_status !== $status && abs($total_amount - $old_total) < 0.01 && $due_date === $old_due) ? ('Status Changed to ' . ucfirst($status)) : 'Invoice Updated',
+            'description'        => $upd_desc,
+            'amount_delta'       => 0.00,
+            'amount_paid_after'  => $amount_paid,
+            'amount_due_after'   => $amount_due,
+            'total_amount_after' => $total_amount,
+            'status_before'      => $old_status,
+            'status_after'       => $status,
+            'currency'           => $currency,
+            'is_client_visible'  => ($status === 'draft' && $old_status === 'draft') ? 0 : 1,
+        ]);
     }
 
     echo "<script>alert('Invoice updated successfully!');window.location='invoice_details.php?id={$id}';</script>";

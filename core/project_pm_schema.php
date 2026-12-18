@@ -140,6 +140,26 @@ if (!function_exists('ensure_project_pm_schema')) {
                 INDEX idx_project_id (project_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+            // 6b. Client Progress Reports (Super Admin Upload Only)
+            $conn->query("CREATE TABLE IF NOT EXISTS project_progress_reports (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                report_period VARCHAR(100) NULL,
+                report_date DATE NULL,
+                progress_percent INT NULL,
+                summary TEXT NULL,
+                file_path VARCHAR(255) NULL,
+                file_name VARCHAR(255) NULL,
+                file_size INT DEFAULT 0,
+                uploaded_by INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_project_id (project_id),
+                INDEX idx_report_date (report_date),
+                INDEX idx_created_at (created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
             // 7. Ensure tasks table has milestone_id and deliverable_id
             $task_cols_res = $conn->query("SHOW COLUMNS FROM tasks");
             if ($task_cols_res) {

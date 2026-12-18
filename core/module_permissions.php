@@ -30,6 +30,7 @@ if (!function_exists('gfx_classified_admin_scripts')) {
             'edit_invoice.php',
             'invoice_details.php',
             'generate_invoice_pdf.php',
+            'manage_progress_reports.php',
         ];
     }
 }

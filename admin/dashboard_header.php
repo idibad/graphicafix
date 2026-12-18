@@ -183,6 +183,7 @@ $menus = [
             'submenus' => [
                 ['title' => 'All Projects',           'link' => 'manage_projects.php',   'icon' => 'fas fa-folder-open'],
                 ['title' => 'Add New Project',        'link' => 'project_add.php',       'icon' => 'fas fa-folder-plus'],
+                ['title' => 'Client Progress Reports','link' => 'manage_progress_reports.php', 'icon' => 'fas fa-chart-line'],
                 ['title' => 'Project Requests',       'link' => 'project_requests.php',  'icon' => 'fas fa-paper-plane'],
                 ['title' => 'Task Board',             'link' => 'tasks.php',             'icon' => 'fas fa-clipboard-list'],
                 ['title' => 'Create New Task',        'link' => 'create_task.php',       'icon' => 'fas fa-plus-circle'],
@@ -388,6 +389,7 @@ $menus = [
             'icon'  => 'fas fa-tasks',
             'submenus' => [
                 ['title' => 'Active Projects',  'link' => 'client_projects.php',     'icon' => 'fas fa-folder-open'],
+                ['title' => 'Progress Reports', 'link' => 'client_progress_reports.php', 'icon' => 'fas fa-chart-line'],
             ]
         ],
         [
@@ -431,6 +433,7 @@ $menus = [
             'icon'  => 'fas fa-tasks',
             'submenus' => [
                 ['title' => 'Active Projects',  'link' => 'client_projects.php',     'icon' => 'fas fa-folder-open'],
+                ['title' => 'Progress Reports', 'link' => 'client_progress_reports.php', 'icon' => 'fas fa-chart-line'],
             ]
         ],
         [

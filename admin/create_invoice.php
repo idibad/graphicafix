@@ -1,5 +1,6 @@
 <?php
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/invoice_history_helper.php';
 
 // Check permissions
 if (!gfx_can_manage_invoices($role)) {
@@ -125,6 +126,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($from_quot) {
         $conn->query("UPDATE quotations SET converted_invoice_id={$inv_id}, status='accepted' WHERE id={$from_quot}");
+    }
+
+    // Log invoice creation (and initial payment if any) to invoice_history
+    $create_desc = "Invoice {$invoice_number} created for {$currency} " . number_format($total_amount, 2) . " (Due: " . date('M d, Y', strtotime($due_date)) . ").";
+    if ($from_quot) {
+        $create_desc .= " Converted from quotation #{$from_quot}.";
+    }
+    gfx_log_invoice_history($conn, (int)$inv_id, [
+        'event_type'         => 'created',
+        'title'              => 'Invoice Created',
+        'description'        => $create_desc,
+        'amount_delta'       => 0.00,
+        'amount_paid_after'  => $amount_paid,
+        'amount_due_after'   => $amount_due,
+        'total_amount_after' => $total_amount,
+        'status_after'       => $status,
+        'currency'           => $currency,
+        'is_client_visible'  => ($status === 'draft') ? 0 : 1,
+    ]);
+    if ($amount_paid > 0) {
+        gfx_log_invoice_history($conn, (int)$inv_id, [
+            'event_type'         => 'payment_received',
+            'title'              => ($amount_due <= 0) ? 'Full Payment Received' : 'Initial Payment Received',
+            'description'        => "Received {$currency} " . number_format($amount_paid, 2) . " on invoice creation. Remaining due: {$currency} " . number_format($amount_due, 2) . ".",
+            'amount_delta'       => $amount_paid,
+            'amount_paid_after'  => $amount_paid,
+            'amount_due_after'   => $amount_due,
+            'total_amount_after' => $total_amount,
+            'status_after'       => $status,
+            'currency'           => $currency,
+            'is_client_visible'  => 1,
+        ]);
     }
 
     echo "<script>alert('Invoice created successfully!');window.location='invoice_details.php?id={$inv_id}';</script>";

@@ -262,8 +262,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_client_comment'])
 
 // ── Data Queries ─────────────────────────────────────────────────────────────
 $active_tab = $_GET['tab'] ?? 'overview';
-$allowed_tabs = ['overview', 'deliverables', 'requests', 'queries', 'updates', 'discussion', 'files'];
+$allowed_tabs = ['overview', 'deliverables', 'requests', 'queries', 'updates', 'reports', 'discussion', 'files'];
 if (!in_array($active_tab, $allowed_tabs)) $active_tab = 'overview';
+
+// Fetch progress reports for this project
+$pr_stmt = $conn->prepare("
+    SELECT r.*, u.name AS uploader_name
+    FROM project_progress_reports r
+    LEFT JOIN users u ON r.uploaded_by = u.user_id
+    WHERE r.project_id = ?
+    ORDER BY COALESCE(r.report_date, DATE(r.created_at)) DESC, r.created_at DESC
+");
+$pr_stmt->bind_param("i", $project_id);
+$pr_stmt->execute();
+$project_reports = $pr_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$pr_stmt->close();
 
 $kpis = getProjectKPIs($conn, $project_id);
 
@@ -510,6 +523,14 @@ $stmt_files->close();
             <li class="nav-item">
                 <a class="nav-link <?= $active_tab === 'updates' ? 'active' : '' ?>" href="client_project_details.php?id=<?= $project_id ?>&tab=updates">
                     <i class="fas fa-bullhorn"></i> Project Updates
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link <?= $active_tab === 'reports' ? 'active' : '' ?>" href="client_project_details.php?id=<?= $project_id ?>&tab=reports">
+                    <i class="fas fa-chart-line"></i> Progress Reports
+                    <?php if (count($project_reports) > 0): ?>
+                        <span class="badge bg-success ms-1"><?= count($project_reports) ?></span>
+                    <?php endif; ?>
                 </a>
             </li>
             <li class="nav-item">
@@ -1046,6 +1067,75 @@ $stmt_files->close();
         <?php else: ?>
             <div style="text-align:center; padding:36px; color:#94a3b8; font-size:14px;">No files shared yet.</div>
         <?php endif; ?>
+    </div>
+    <?php endif; ?>
+
+    <!-- Tab: Progress Reports -->
+    <?php if ($active_tab === 'reports'): ?>
+    <div style="display:flex; flex-direction:column; gap:18px;">
+        <div class="card" style="border:1px solid #e2e8f0; border-radius:12px; background:#fff; padding:22px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid #f1f5f9; padding-bottom:14px; margin-bottom:18px;">
+                <div>
+                    <h2 style="margin:0; font-size:17px; font-weight:700; color:#0f172a;"><i class="fas fa-chart-line" style="color:#024442;"></i> Progress Reports</h2>
+                    <p style="margin:4px 0 0; font-size:13px; color:#64748b;">Official progress reports and downloadable summaries for this project</p>
+                </div>
+                <a href="client_progress_reports.php" style="font-size:12.5px; color:#024442; font-weight:700; text-decoration:none;">
+                    View All Projects Reports &rarr;
+                </a>
+            </div>
+            <?php if (!empty($project_reports)): ?>
+                <div style="display:flex; flex-direction:column; gap:16px;">
+                    <?php foreach ($project_reports as $r):
+                        $rDate = !empty($r['report_date']) ? date('M d, Y', strtotime($r['report_date'])) : date('M d, Y', strtotime($r['created_at']));
+                        $fileExt = !empty($r['file_path']) ? strtoupper(pathinfo($r['file_path'], PATHINFO_EXTENSION)) : '';
+                    ?>
+                    <div style="border:1px solid #e2e8f0; border-radius:10px; padding:18px; background:#fafafa;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap; margin-bottom:10px;">
+                            <div>
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:5px;">
+                                    <?php if (!empty($r['report_period'])): ?>
+                                        <span style="font-size:11.5px; font-weight:600; color:#475569; background:#e2e8f0; padding:2px 9px; border-radius:12px;">
+                                            <i class="fas fa-calendar-alt"></i> <?= htmlspecialchars($r['report_period']) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if ($r['progress_percent'] !== null): ?>
+                                        <span style="font-size:11.5px; font-weight:700; color:#16a34a; background:#dcfce7; padding:2px 9px; border-radius:12px;">
+                                            <?= intval($r['progress_percent']) ?>% Progress
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                                <h3 style="margin:0; font-size:16px; font-weight:700; color:#0f172a;"><?= htmlspecialchars($r['title']) ?></h3>
+                                <div style="font-size:12px; color:#64748b; margin-top:3px;">Report Date: <strong><?= $rDate ?></strong> · Posted <?= date('M d, Y · h:i A', strtotime($r['created_at'])) ?></div>
+                            </div>
+                            <?php if (!empty($r['file_path'])): ?>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <a href="<?= htmlspecialchars(gfx_safe_url($r['file_path'])) ?>" target="_blank" class="btn btn-sm" style="background:#f0f9f8; color:#024442; border:1px solid #024442; font-weight:700; font-size:12px; padding:6px 12px; border-radius:7px; text-decoration:none;">
+                                    <i class="fas fa-eye"></i> View <?= $fileExt ? "({$fileExt})" : '' ?>
+                                </a>
+                                <a href="<?= htmlspecialchars(gfx_safe_url($r['file_path'])) ?>" download="<?= htmlspecialchars($r['file_name'] ?: basename($r['file_path'])) ?>" class="btn btn-sm" style="background:#024442; color:#fff; border:none; font-weight:700; font-size:12px; padding:6px 12px; border-radius:7px; text-decoration:none;">
+                                    <i class="fas fa-download"></i> Download
+                                </a>
+                            </div>
+                            <?php endif; ?>
+                        </div>
+                        <?php if ($r['progress_percent'] !== null): ?>
+                        <div style="background:#e2e8f0; height:7px; border-radius:4px; overflow:hidden; margin-bottom:10px;">
+                            <div style="background:#024442; width:<?= max(0, min(100, intval($r['progress_percent']))) ?>%; height:100%;"></div>
+                        </div>
+                        <?php endif; ?>
+                        <?php if (!empty($r['summary'])): ?>
+                            <div style="font-size:13.5px; color:#334155; line-height:1.65; white-space:pre-line;"><?= htmlspecialchars($r['summary']) ?></div>
+                        <?php endif; ?>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php else: ?>
+                <div style="text-align:center; padding:36px 16px; color:#94a3b8;">
+                    <i class="fas fa-chart-line" style="font-size:34px; color:#cbd5e1; margin-bottom:10px; display:block;"></i>
+                    <p style="margin:0; font-size:14px;">No progress reports have been posted for this project yet.</p>
+                </div>
+            <?php endif; ?>
+        </div>
     </div>
     <?php endif; ?>
 </div>

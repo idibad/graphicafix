@@ -2,6 +2,7 @@
 ob_start();
 
 include 'dashboard_header.php';
+require_once __DIR__ . '/../core/invoice_history_helper.php';
 
 if (!gfx_can_manage_invoices($role)) {
     header("Location: index.php?error=unauthorized");
@@ -42,7 +43,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
 
     if ($id > 0 && $confirm) {
         if ($type === 'invoice') {
-            $chk = $conn->prepare("SELECT id, invoice_number FROM invoices WHERE id = ? LIMIT 1");
+            $chk = $conn->prepare("SELECT id, invoice_number, status, total_amount, amount_paid, amount_due, currency, payment_screenshot FROM invoices WHERE id = ? LIMIT 1");
             $chk->bind_param("i", $id);
             $chk->execute();
             $exists = $chk->get_result()->fetch_assoc();
@@ -73,6 +74,79 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
                     $stmt_act->execute();
                     $stmt_act->close();
                     logActivity($conn, 'invoice_' . $act, "Performed action '{$act}' on invoice #{$id} ({$exists['invoice_number']})", 'invoice', $id);
+
+                    $curr = strtoupper(trim((string)($exists['currency'] ?? 'PKR'))) ?: 'PKR';
+                    $old_status = (string)($exists['status'] ?? '');
+                    $old_due    = round((float)($exists['amount_due'] ?? 0), 2);
+                    $total_amt  = round((float)($exists['total_amount'] ?? 0), 2);
+                    $old_paid   = round((float)($exists['amount_paid'] ?? 0), 2);
+
+                    if ($act === 'mark_paid' || $act === 'approve_payment') {
+                        $delta = $old_due > 0 ? $old_due : max(0, round($total_amt - $old_paid, 2));
+                        gfx_log_invoice_history($conn, $id, [
+                            'event_type'         => ($act === 'approve_payment') ? 'payment_approved' : 'payment_received',
+                            'title'              => ($act === 'approve_payment') ? 'Payment Proof Approved & Marked Paid' : 'Marked as Paid',
+                            'description'        => ($act === 'approve_payment')
+                                ? "Client payment proof approved. Received {$curr} " . number_format($delta, 2) . ". Invoice is now fully paid."
+                                : "Full balance of {$curr} " . number_format($delta, 2) . " received. Invoice marked as Paid.",
+                            'amount_delta'       => $delta,
+                            'amount_paid_after'  => $total_amt,
+                            'amount_due_after'   => 0.00,
+                            'total_amount_after' => $total_amt,
+                            'status_before'      => $old_status,
+                            'status_after'       => 'paid',
+                            'currency'           => $curr,
+                            'attachment_path'    => !empty($exists['payment_screenshot']) ? $exists['payment_screenshot'] : null,
+                            'is_client_visible'  => 1,
+                        ]);
+                    } elseif ($act === 'reject_payment') {
+                        gfx_log_invoice_history($conn, $id, [
+                            'event_type'         => 'payment_rejected',
+                            'title'              => 'Payment Proof Rejected',
+                            'description'        => "Uploaded payment proof was rejected. Please re-upload a valid receipt.",
+                            'amount_delta'       => 0.00,
+                            'amount_paid_after'  => $old_paid,
+                            'amount_due_after'   => $old_due,
+                            'total_amount_after' => $total_amt,
+                            'status_before'      => $old_status,
+                            'status_after'       => 'sent',
+                            'currency'           => $curr,
+                            'is_client_visible'  => 1,
+                        ]);
+                    } elseif ($act === 'mark_sent') {
+                        gfx_log_invoice_history($conn, $id, [
+                            'event_type'         => 'status_changed',
+                            'title'              => 'Invoice Sent to Client',
+                            'description'        => "Invoice status updated from " . ucfirst($old_status) . " to Sent.",
+                            'amount_paid_after'  => $old_paid,
+                            'amount_due_after'   => $old_due,
+                            'total_amount_after' => $total_amt,
+                            'status_before'      => $old_status,
+                            'status_after'       => 'sent',
+                            'currency'           => $curr,
+                            'is_client_visible'  => 1,
+                        ]);
+                    } elseif ($act === 'cancel') {
+                        gfx_log_invoice_history($conn, $id, [
+                            'event_type'         => 'status_changed',
+                            'title'              => 'Invoice Cancelled',
+                            'description'        => "Invoice status updated from " . ucfirst($old_status) . " to Cancelled.",
+                            'amount_paid_after'  => $old_paid,
+                            'amount_due_after'   => $old_due,
+                            'total_amount_after' => $total_amt,
+                            'status_before'      => $old_status,
+                            'status_after'       => 'cancelled',
+                            'currency'           => $curr,
+                            'is_client_visible'  => 1,
+                        ]);
+                    } elseif ($act === 'delete') {
+                        $del_h = $conn->prepare("DELETE FROM invoice_history WHERE invoice_id = ?");
+                        if ($del_h) {
+                            $del_h->bind_param("i", $id);
+                            $del_h->execute();
+                            $del_h->close();
+                        }
+                    }
                 }
             }
         } else {
@@ -112,8 +186,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_actio
     exit;
 }
 
-// Auto-mark overdue
-$conn->query("UPDATE invoices SET status='overdue' WHERE due_date < CURDATE() AND status='sent'");
+// Auto-mark overdue & log history for newly overdue invoices
+$newly_overdue = $conn->query("SELECT id, total_amount, amount_paid, amount_due, currency, due_date FROM invoices WHERE due_date < CURDATE() AND status='sent'");
+if ($newly_overdue && $newly_overdue->num_rows > 0) {
+    $ov_rows = $newly_overdue->fetch_all(MYSQLI_ASSOC);
+    $conn->query("UPDATE invoices SET status='overdue' WHERE due_date < CURDATE() AND status='sent'");
+    foreach ($ov_rows as $ovr) {
+        gfx_log_invoice_history($conn, (int)$ovr['id'], [
+            'event_type'         => 'overdue',
+            'title'              => 'Invoice Marked Overdue',
+            'description'        => "Payment due date (" . date('M d, Y', strtotime($ovr['due_date'])) . ") passed with outstanding balance of " . ($ovr['currency'] ?: 'PKR') . " " . number_format((float)$ovr['amount_due'], 2) . ".",
+            'amount_paid_after'  => (float)$ovr['amount_paid'],
+            'amount_due_after'   => (float)$ovr['amount_due'],
+            'total_amount_after' => (float)$ovr['total_amount'],
+            'status_before'      => 'sent',
+            'status_after'       => 'overdue',
+            'currency'           => $ovr['currency'] ?: 'PKR',
+            'actor_user_id'      => null,
+            'actor_name'         => 'System',
+            'actor_role'         => 'system',
+            'is_client_visible'  => 1,
+        ]);
+    }
+}
 $conn->query("UPDATE quotations SET status='expired' WHERE valid_until < CURDATE() AND status IN ('draft','sent')");
 
 // ── Currency Conversion Layer (Auto-converts USD/EUR/GBP/AED/etc. -> PKR) ────
@@ -404,6 +499,7 @@ function quotBadge($s) {
                         <div class="row-actions">
                             <?php if ($role !== 'manager'): ?>
                             <a href="invoice_details.php?id=<?= $inv['id'] ?>" class="action-btn" title="View"><i class="fas fa-eye"></i>️</a>
+                            <a href="invoice_details.php?id=<?= $inv['id'] ?>#invoice-history" class="action-btn" title="History & Receivings"><i class="fas fa-history"></i></a>
                             <a href="edit_invoice.php?id=<?= $inv['id'] ?>"    class="action-btn" title="Edit"><i class="fas fa-pencil-alt"></i>️</a>
                             <a href="generate_invoice_pdf.php?id=<?= $inv['id'] ?>" class="action-btn" title="PDF" target="_blank"><i class="fas fa-inbox"></i></a>
                             <?php if ($inv['payment_screenshot'] && $inv['status'] !== 'paid'): ?>

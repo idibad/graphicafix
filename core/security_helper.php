@@ -430,6 +430,13 @@ if (!function_exists('gfx_can_manage_services')) {
     }
 }
 
+// CLASSIFIED: Strictly locked to super_admin only (immune to module overrides)
+if (!function_exists('gfx_can_manage_progress_reports')) {
+    function gfx_can_manage_progress_reports(?string $role): bool {
+        return gfx_normalize_role($role) === 'super_admin';
+    }
+}
+
 if (!function_exists('gfx_can_manage_projects')) {
     function gfx_can_manage_projects(?string $role): bool {
         if (function_exists('gfx_has_module_access')) {
@@ -501,11 +508,13 @@ if (!function_exists('gfx_is_admin_page_allowed')) {
         $matrix = [
             'client' => [
                 'index.php', 'client_projects.php', 'client_project_details.php',
+                'client_progress_reports.php',
                 'client_invoices.php', 'client_users.php', 'client_info.php',
                 'client_approval.php', 'profile.php', 'profile_edit.php', 'logout.php'
             ],
             'client_sub' => [
                 'index.php', 'client_projects.php', 'client_project_details.php',
+                'client_progress_reports.php',
                 'client_approval.php', 'profile.php', 'profile_edit.php', 'logout.php'
             ],
             'user' => array_merge($staff_common, [
