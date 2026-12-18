@@ -16,18 +16,29 @@ if ($client_id <= 0) {
     exit;
 }
 
-// ── Handle Payment Proof Upload ──────────────────────────────────────────────
-if (isset($_POST['upload_proof']) && isset($_POST['invoice_id'])) {
+// ── Handle Client Payment Receiving Submission ───────────────────────────────
+ensure_invoice_history_schema($conn);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['submit_client_payment'], $_POST['invoice_id'])) {
     gfx_require_csrf(false, 'client_invoices.php');
-    $inv_id = intval($_POST['invoice_id']);
-    
-    // Verify invoice belongs to client
-    $check = $conn->prepare("SELECT id, invoice_number, status, total_amount, amount_paid, amount_due, currency FROM invoices WHERE id = ? AND client_id = ?");
+    $inv_id     = intval($_POST['invoice_id']);
+    $sub_amount = round(floatval($_POST['submitted_amount'] ?? 0), 2);
+    $pay_method = trim($_POST['payment_method'] ?? 'Bank Transfer');
+    $pay_ref    = trim($_POST['reference_note'] ?? '');
+
+    if ($sub_amount <= 0) {
+        echo "<script>alert('Please enter a valid payment amount greater than 0.'); window.location='client_invoices.php';</script>";
+        exit;
+    }
+
+    // Verify invoice belongs to client and is payable
+    $check = $conn->prepare("SELECT id, invoice_number, status, total_amount, amount_paid, amount_due, currency FROM invoices WHERE id = ? AND client_id = ? LIMIT 1");
     $check->bind_param("ii", $inv_id, $client_id);
     $check->execute();
     $inv_row_chk = $check->get_result()->fetch_assoc();
     $check->close();
-    if ($inv_row_chk) {
+
+    if ($inv_row_chk && !in_array($inv_row_chk['status'], ['paid', 'cancelled', 'draft'], true)) {
+        $file_path = null;
         if (!empty($_FILES['proof_screenshot']['name']) && ($_FILES['proof_screenshot']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
             $up = gfx_handle_safe_upload(
                 $_FILES['proof_screenshot'],
@@ -41,52 +52,85 @@ if (isset($_POST['upload_proof']) && isset($_POST['invoice_id'])) {
                 exit;
             }
             $file_path = 'uploads/payments/' . $up['filename'];
+        } else {
+            echo "<script>alert('Please attach your payment receipt or transfer screenshot.'); window.location='client_invoices.php';</script>";
+            exit;
+        }
 
+        $curr_code = strtoupper(trim((string)($inv_row_chk['currency'] ?? 'PKR'))) ?: 'PKR';
+        $max_due   = round((float)($inv_row_chk['amount_due'] ?? 0), 2);
+        if ($max_due > 0 && $sub_amount > $max_due) {
+            $sub_amount = $max_due;
+        }
+
+        // Insert pending payment submission
+        $ins_sub = $conn->prepare("
+            INSERT INTO invoice_payment_submissions
+                (invoice_id, client_id, submitted_by, submitted_by_name, amount, currency, payment_method, reference_note, receipt_path, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        ");
+        $ins_sub->bind_param("iiisdssss", $inv_id, $client_id, $user_id, $name, $sub_amount, $curr_code, $pay_method, $pay_ref, $file_path);
+        if ($ins_sub->execute()) {
+            $ins_sub->close();
+
+            // Keep legacy payment_screenshot updated with latest pending proof
             $stmt_upd = $conn->prepare("UPDATE invoices SET payment_screenshot = ?, payment_uploaded_at = NOW() WHERE id = ?");
             $stmt_upd->bind_param("si", $file_path, $inv_id);
-            if ($stmt_upd->execute()) {
-                $stmt_upd->close();
-                // Log payment proof upload in invoice_history
-                gfx_log_invoice_history($conn, $inv_id, [
-                    'event_type'         => 'proof_uploaded',
-                    'title'              => 'Payment Proof Uploaded',
-                    'description'        => "Payment receipt/proof uploaded by {$name} for verification.",
-                    'amount_delta'       => 0.00,
-                    'amount_paid_after'  => (float)($inv_row_chk['amount_paid'] ?? 0),
-                    'amount_due_after'   => (float)($inv_row_chk['amount_due'] ?? 0),
-                    'total_amount_after' => (float)($inv_row_chk['total_amount'] ?? 0),
-                    'status_before'      => (string)($inv_row_chk['status'] ?? ''),
-                    'status_after'       => (string)($inv_row_chk['status'] ?? ''),
-                    'currency'           => (string)($inv_row_chk['currency'] ?? 'PKR'),
-                    'attachment_path'    => $file_path,
-                    'actor_user_id'      => (int)$user_id,
-                    'actor_name'         => $name,
-                    'actor_role'         => $role,
-                    'is_client_visible'  => 1,
-                ]);
+            $stmt_upd->execute();
+            $stmt_upd->close();
 
-                // Send notification to admin/PM
-                require_once __DIR__ . '/../core/task_email_helper.php';
-                // Fetch admins
-                $admins = $conn->query("SELECT email FROM users WHERE (role IN ('super_admin', 'superadmin', 'admin', 'pm')) AND (status = 'active' OR status IS NULL)");
-                $subject = "Payment Receipt Uploaded: Invoice #{$inv_id}";
-                $heading = "New Payment Proof Uploaded";
-                $body = "<p>Client contact <strong>" . htmlspecialchars($name) . "</strong> has uploaded a payment proof screenshot for Invoice #<strong>" . intval($inv_id) . "</strong>.</p>
-                         <p>Please review and approve the payment in the admin panel.</p>";
+            // Log submission in invoice_history
+            $hist_desc = "Submitted payment of {$curr_code} " . number_format($sub_amount, 2) . " via {$pay_method} for admin verification.";
+            if ($pay_ref !== '') {
+                $hist_desc .= " Reference: {$pay_ref}.";
+            }
+            gfx_log_invoice_history($conn, $inv_id, [
+                'event_type'         => 'proof_uploaded',
+                'title'              => 'Payment Submitted for Approval',
+                'description'        => $hist_desc,
+                'amount_delta'       => 0.00,
+                'amount_paid_after'  => (float)($inv_row_chk['amount_paid'] ?? 0),
+                'amount_due_after'   => (float)($inv_row_chk['amount_due'] ?? 0),
+                'total_amount_after' => (float)($inv_row_chk['total_amount'] ?? 0),
+                'status_before'      => (string)($inv_row_chk['status'] ?? ''),
+                'status_after'       => (string)($inv_row_chk['status'] ?? ''),
+                'currency'           => $curr_code,
+                'payment_method'     => $pay_method,
+                'reference_note'     => $pay_ref,
+                'attachment_path'    => $file_path,
+                'actor_user_id'      => (int)$user_id,
+                'actor_name'         => $name,
+                'actor_role'         => $role,
+                'is_client_visible'  => 1,
+            ]);
+
+            // Send notification to admins
+            require_once __DIR__ . '/../core/task_email_helper.php';
+            $admins = $conn->query("SELECT email FROM users WHERE (role IN ('super_admin', 'superadmin', 'admin', 'pm')) AND (status = 'active' OR status IS NULL)");
+            $inv_num_safe = htmlspecialchars($inv_row_chk['invoice_number']);
+            $subject = "Payment Submitted ({$curr_code} " . number_format($sub_amount, 2) . "): {$inv_row_chk['invoice_number']}";
+            $heading = "New Client Payment Submission";
+            $body = "<p>Client contact <strong>" . htmlspecialchars($name) . "</strong> has submitted a payment receiving for Invoice <strong>{$inv_num_safe}</strong>:</p>
+                     <ul>
+                        <li><strong>Amount:</strong> {$curr_code} " . number_format($sub_amount, 2) . "</li>
+                        <li><strong>Method:</strong> " . htmlspecialchars($pay_method) . "</li>" .
+                        ($pay_ref !== '' ? "<li><strong>Reference:</strong> " . htmlspecialchars($pay_ref) . "</li>" : "") .
+                     "</ul>
+                     <p>Approve this submission in the admin panel to automatically update the invoice balance.</p>";
+            if ($admins) {
                 while ($adm = $admins->fetch_assoc()) {
                     if (!empty($adm['email'])) {
                         sendClientEmail($adm['email'], $subject, $heading, $body, 0);
                     }
                 }
-                echo "<script>alert('Payment proof uploaded successfully! Our team will review and approve it shortly.'); window.location='client_invoices.php';</script>";
-                exit;
             }
+            echo "<script>alert('Payment details submitted! Once our team approves it, your invoice balance will update automatically.'); window.location='client_invoices.php';</script>";
+            exit;
         }
     }
 }
 
 // Fetch invoices
-ensure_invoice_history_schema($conn);
 $stmt = $conn->prepare("
     SELECT i.*, p.project_name 
     FROM invoices i
@@ -99,11 +143,16 @@ $stmt->execute();
 $invoices_list = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
-// Fetch client-visible history grouped by invoice + combined recent history
+// Fetch client-visible history grouped by invoice + combined recent history + pending payment submissions
 $history_by_invoice = [];
 $recent_history = [];
+$pending_by_invoice = [];
 if (!empty($invoices_list)) {
     $inv_ids = array_map(static fn($r) => (int)$r['id'], $invoices_list);
+    $pending_rows = gfx_get_pending_invoice_submissions($conn, $inv_ids);
+    foreach ($pending_rows as $pr) {
+        $pending_by_invoice[(int)$pr['invoice_id']][] = $pr;
+    }
     $inv_num_map = [];
     foreach ($invoices_list as $r) {
         $inv_num_map[(int)$r['id']] = $r['invoice_number'];
@@ -185,24 +234,43 @@ if (!empty($invoices_list)) {
                                         <span class="badge" style="padding: 4px 10px; border-radius: 12px; font-size:11.5px; font-weight:700; <?= $statusStyle ?>"><?= $statusLabel ?></span>
                                     </td>
                                     <td style="padding: 14px 10px;">
-                                        <?php if ($inv['payment_screenshot']): ?>
-                                             <div style="display:flex; flex-direction:column; gap:4px;">
-                                                 <a href="javascript:void(0)" onclick="showScreenshot('<?= htmlspecialchars($inv['payment_screenshot'], ENT_QUOTES) ?>')" style="color: #024442; font-weight: 700; text-decoration: underline;">
-                                                     <i class="fas fa-image"></i> View Screenshot
-                                                 </a>
-                                                <span style="font-size:11px; color:#64748b;">Uploaded on <?= date('M d, Y', strtotime($inv['payment_uploaded_at'])) ?></span>
-                                            </div>
-                                        <?php elseif (in_array($inv['status'], ['sent', 'overdue'])): ?>
-                                            <form method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; align-items:center;">
-                                                <?= gfx_csrf_field() ?>
-                                                <input type="hidden" name="upload_proof" value="1">
-                                                <input type="hidden" name="invoice_id" value="<?= $inv['id'] ?>">
-                                                <input type="file" name="proof_screenshot" accept="image/*,.pdf" style="font-size: 11.5px; max-width: 140px;" required>
-                                                <button type="submit" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 4px 8px; background: #024442; color: white; border: none; border-radius:4px; font-weight:700;">Upload</button>
-                                            </form>
-                                        <?php else: ?>
-                                            <span style="color:#aaa; font-style:italic;">Closed</span>
-                                        <?php endif; ?>
+                                        <?php
+                                        $pendList = $pending_by_invoice[(int)$inv['id']] ?? [];
+                                        $isPayable = in_array($inv['status'], ['sent', 'overdue'], true) && (float)$inv['amount_due'] > 0;
+                                        ?>
+                                        <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
+                                            <?php foreach ($pendList as $ps): ?>
+                                                <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:7px; padding:6px 9px; font-size:12px; width:100%; max-width:230px;">
+                                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                                        <strong style="color:#92400e;"><?= htmlspecialchars($ps['currency'] ?: $curCode) ?> <?= number_format((float)$ps['amount'], 2) ?></strong>
+                                                        <span style="font-size:10px; font-weight:700; background:#fef3c7; color:#b45309; padding:1px 6px; border-radius:8px;">Pending</span>
+                                                    </div>
+                                                    <div style="font-size:11px; color:#78716c; margin-top:2px;">
+                                                        <?= htmlspecialchars($ps['payment_method'] ?: 'Bank Transfer') ?> · <?= date('M d', strtotime($ps['created_at'])) ?>
+                                                    </div>
+                                                    <?php if (!empty($ps['receipt_path'])): ?>
+                                                        <a href="<?= htmlspecialchars(gfx_safe_url($ps['receipt_path'])) ?>" target="_blank" style="color:#024442; font-weight:700; font-size:11px; text-decoration:underline; display:inline-block; margin-top:3px;">
+                                                            <i class="fas fa-paperclip"></i> View Receipt
+                                                        </a>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endforeach; ?>
+
+                                            <?php if ($isPayable): ?>
+                                                <button type="button"
+                                                    onclick="openClientPaymentDrawer(<?= (int)$inv['id'] ?>, <?= htmlspecialchars(json_encode($inv['invoice_number']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($curCode), ENT_QUOTES, 'UTF-8') ?>, <?= json_encode((float)$inv['amount_due']) ?>)"
+                                                    class="btn btn-sm"
+                                                    style="font-size:12px; padding:6px 12px; background:#024442; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                                                    <i class="fas fa-hand-holding-usd"></i> Submit Payment
+                                                </button>
+                                            <?php elseif (empty($pendList) && !empty($inv['payment_screenshot'])): ?>
+                                                <a href="<?= htmlspecialchars(gfx_safe_url($inv['payment_screenshot'])) ?>" target="_blank" style="color:#024442; font-weight:700; font-size:12px; text-decoration:underline;">
+                                                    <i class="fas fa-image"></i> View Receipt
+                                                </a>
+                                            <?php elseif (empty($pendList)): ?>
+                                                <span style="color:#aaa; font-style:italic; font-size:12.5px;"><?= $inv['status'] === 'paid' ? 'Paid in full' : 'Closed' ?></span>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                     <td style="padding: 14px 10px; text-align: center;">
                                         <div style="display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:center;">
@@ -407,7 +475,88 @@ function showScreenshot(src) {
 function closeScreenshotModal() {
     document.getElementById('screenshotModal').style.display = 'none';
 }
+
+function openClientPaymentDrawer(invId, invNumber, currency, amountDue) {
+    document.getElementById('cpInvId').value = invId;
+    document.getElementById('cpInvNum').textContent = invNumber;
+    document.getElementById('cpCurrLabel').textContent = currency;
+    document.getElementById('cpDueBanner').textContent = currency + ' ' + Number(amountDue).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    const amtInput = document.getElementById('cpAmountInput');
+    amtInput.max = Number(amountDue).toFixed(2);
+    amtInput.value = Number(amountDue).toFixed(2);
+    const overlay = document.getElementById('clientPaymentDrawerOverlay');
+    const drawer  = document.getElementById('clientPaymentDrawer');
+    overlay.style.display = 'block';
+    requestAnimationFrame(function() {
+        drawer.style.transform = 'translateX(0)';
+    });
+}
+function closeClientPaymentDrawer() {
+    const overlay = document.getElementById('clientPaymentDrawerOverlay');
+    const drawer  = document.getElementById('clientPaymentDrawer');
+    drawer.style.transform = 'translateX(100%)';
+    setTimeout(function() {
+        overlay.style.display = 'none';
+    }, 240);
+}
 </script>
+
+<!-- Client Submit Payment Slide-Over Drawer -->
+<div id="clientPaymentDrawerOverlay" onclick="if(event.target===this)closeClientPaymentDrawer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:10000;transition:opacity .25s;">
+    <div id="clientPaymentDrawer" style="position:fixed;top:0;right:0;bottom:0;width:100%;max-width:440px;background:#fff;box-shadow:-12px 0 40px rgba(0,0,0,0.2);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .25s ease;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#fff;flex-shrink:0;">
+            <div>
+                <h4 style="margin:0;color:#0f172a;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                    <i class="fas fa-hand-holding-usd" style="color:#024442;"></i> Submit Payment Receiving
+                </h4>
+                <div style="font-size:12.5px;color:#64748b;margin-top:3px;">Invoice <strong id="cpInvNum" style="color:#024442;"></strong></div>
+            </div>
+            <button type="button" onclick="closeClientPaymentDrawer()" aria-label="Close" style="background:none;border:none;font-size:26px;cursor:pointer;color:#64748b;line-height:1;padding:2px 6px;">&times;</button>
+        </div>
+        <form method="POST" action="client_invoices.php" enctype="multipart/form-data" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
+            <?= gfx_csrf_field() ?>
+            <input type="hidden" name="submit_client_payment" value="1">
+            <input type="hidden" name="invoice_id" id="cpInvId" value="">
+            <div style="padding:22px 24px;overflow-y:auto;flex:1;">
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:13px;color:#64748b;">Remaining Balance Due</span>
+                    <strong id="cpDueBanner" style="font-size:15px;color:#dc2626;"></strong>
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label style="display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;">Amount Sent / Paid (<span id="cpCurrLabel">PKR</span>) <span style="color:#dc2626;">*</span></label>
+                    <input type="number" name="submitted_amount" id="cpAmountInput" step="0.01" min="0.01" required style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14.5px;font-weight:700;">
+                    <small style="color:#64748b;font-size:11.5px;display:block;margin-top:4px;">Enter full or partial amount. Once approved, your balance updates automatically.</small>
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label style="display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;">Payment Method</label>
+                    <select name="payment_method" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;background:#fff;">
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="JazzCash / EasyPaisa">JazzCash / EasyPaisa</option>
+                        <option value="Online / Card">Online / Card</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label style="display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;">Transaction ID / Reference Note (Optional)</label>
+                    <input type="text" name="reference_note" placeholder="e.g., Bank Ref #, Installment 1, remarks..." style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+                </div>
+                <div class="form-group" style="margin-bottom:8px;">
+                    <label style="display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;">Payment Receipt / Screenshot <span style="color:#dc2626;">*</span></label>
+                    <input type="file" name="proof_screenshot" accept=".jpg,.jpeg,.png,.webp,.pdf" required style="width:100%;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;font-size:13px;background:#f8fafc;">
+                    <small style="color:#64748b;font-size:11.5px;display:block;margin-top:4px;">Accepted: JPG, PNG, WEBP, PDF (max 10 MB)</small>
+                </div>
+            </div>
+            <div style="padding:16px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;">
+                <button type="button" onclick="closeClientPaymentDrawer()" class="btn btn-secondary" style="padding:9px 16px;border-radius:8px;font-weight:600;cursor:pointer;">Cancel</button>
+                <button type="submit" class="btn btn-primary" style="padding:9px 20px;border-radius:8px;font-weight:700;background:#024442;color:#fff;border:none;cursor:pointer;">
+                    <i class="fas fa-paper-plane"></i> Submit for Approval
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <!-- Invoice History Modal -->
 <div id="invoiceHistoryModal" class="modal-overlay" onclick="if(event.target===this)closeClientInvoiceHistory()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:20px;">

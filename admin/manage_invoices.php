@@ -28,6 +28,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['fx_action']))
     exit;
 }
 
+// ── Client Payment Submission Actions (Auto-Calculates Backend Balance) ──────
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['submission_action'], $_POST['submission_id'])) {
+    gfx_require_csrf(false, 'manage_invoices.php');
+    if (!gfx_can_manage_invoices($role)) {
+        header("Location: index.php?error=unauthorized");
+        exit;
+    }
+    $sub_id  = intval($_POST['submission_id']);
+    $sub_act = trim($_POST['submission_action']);
+    if ($sub_id > 0) {
+        if ($sub_act === 'approve_submission') {
+            $res = gfx_approve_payment_submission($conn, $sub_id, (int)$user_id, $name, $role);
+            $_SESSION['toast_msg']  = $res['message'] ?? 'Payment approved.';
+            $_SESSION['toast_type'] = !empty($res['ok']) ? 'success' : 'error';
+            if (!empty($res['ok'])) {
+                logActivity($conn, 'invoice_approve_submission', $res['message'], 'invoice', (int)($res['invoice_id'] ?? 0));
+            }
+        } elseif ($sub_act === 'reject_submission') {
+            $reason = trim($_POST['rejection_reason'] ?? '');
+            $res = gfx_reject_payment_submission($conn, $sub_id, (int)$user_id, $name, $role, $reason);
+            $_SESSION['toast_msg']  = $res['message'] ?? 'Payment rejected.';
+            $_SESSION['toast_type'] = !empty($res['ok']) ? 'success' : 'error';
+            if (!empty($res['ok'])) {
+                logActivity($conn, 'invoice_reject_submission', "Rejected payment submission #{$sub_id} for {$res['invoice_number']}", 'invoice', (int)($res['invoice_id'] ?? 0));
+            }
+        }
+    }
+    header("Location: manage_invoices.php?tab=invoices");
+    exit;
+}
+
 // ── Quick actions (POST + CSRF + Double-Validation ONLY) ─────────────────────
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['finance_action'], $_POST['id'])) {
     gfx_require_csrf(false, 'manage_invoices.php');
@@ -265,6 +296,12 @@ if ($invFilter !== 'all') {
     $invoices = $conn->query("SELECT i.*, c.client_name, c.company FROM invoices i LEFT JOIN clients c ON i.client_id=c.id ORDER BY i.created_at DESC");
 }
 
+// Fetch all pending client payment submissions grouped by invoice_id
+$pending_subs_by_inv = [];
+foreach (gfx_get_pending_invoice_submissions($conn) as $ps_row) {
+    $pending_subs_by_inv[(int)$ps_row['invoice_id']][] = $ps_row;
+}
+
 if ($quotFilter !== 'all') {
     $quotStmt = $conn->prepare("SELECT q.* FROM quotations q WHERE q.status = ? ORDER BY q.created_at DESC");
     $quotStmt->bind_param("s", $quotFilter);
@@ -487,7 +524,46 @@ function quotBadge($s) {
                     </td>
                     <td><span class="badge <?= invBadge($inv['status']) ?>"><?= ucfirst($inv['status']) ?></span></td>
                     <td>
-                        <?php if ($inv['payment_screenshot']): ?>
+                        <?php
+                        $invPendSubs = $pending_subs_by_inv[(int)$inv['id']] ?? [];
+                        if (!empty($invPendSubs)): ?>
+                            <div style="display:flex; flex-direction:column; gap:6px;">
+                                <?php foreach ($invPendSubs as $ps):
+                                    $psCur = htmlspecialchars($ps['currency'] ?: $rowCurr);
+                                    $psAmtFmt = $psCur . ' ' . number_format((float)$ps['amount'], 2);
+                                ?>
+                                <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:7px; padding:6px 8px; font-size:11.5px; min-width:170px;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                        <strong style="color:#92400e;"><?= $psAmtFmt ?></strong>
+                                        <span style="font-size:10px; font-weight:700; background:#fef3c7; color:#b45309; padding:1px 5px; border-radius:6px;">Pending</span>
+                                    </div>
+                                    <div style="font-size:10.5px; color:#78716c; margin-top:1px;">
+                                        <?= htmlspecialchars($ps['payment_method'] ?: 'Bank Transfer') ?>
+                                        <?php if (!empty($ps['reference_note'])): ?> · <?= htmlspecialchars($ps['reference_note']) ?><?php endif; ?>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px; margin-top:4px; flex-wrap:wrap;">
+                                        <?php if (!empty($ps['receipt_path'])): ?>
+                                            <a href="<?= htmlspecialchars(gfx_safe_url($ps['receipt_path'])) ?>" target="_blank" style="color:#024442; font-weight:700; text-decoration:underline;"><i class="fas fa-paperclip"></i> Receipt</a>
+                                        <?php endif; ?>
+                                        <?php if ($role !== 'manager'): ?>
+                                        <form method="POST" action="manage_invoices.php" style="display:inline; margin:0;" onsubmit="return confirm(<?= htmlspecialchars(json_encode("Approve {$psAmtFmt} payment? Amount Paid and Balance Due will be recalculated automatically."), ENT_QUOTES, 'UTF-8') ?>);">
+                                            <?= gfx_csrf_field() ?>
+                                            <input type="hidden" name="submission_action" value="approve_submission">
+                                            <input type="hidden" name="submission_id" value="<?= (int)$ps['id'] ?>">
+                                            <button type="submit" style="background:#16a34a; color:#fff; border:none; border-radius:4px; padding:2px 7px; font-size:11px; font-weight:700; cursor:pointer;" title="Approve & Auto-Calculate"><i class="fas fa-check"></i> Approve</button>
+                                        </form>
+                                        <form method="POST" action="manage_invoices.php" style="display:inline; margin:0;" onsubmit="return confirm('Reject this client payment submission?');">
+                                            <?= gfx_csrf_field() ?>
+                                            <input type="hidden" name="submission_action" value="reject_submission">
+                                            <input type="hidden" name="submission_id" value="<?= (int)$ps['id'] ?>">
+                                            <button type="submit" style="background:#ef4444; color:#fff; border:none; border-radius:4px; padding:2px 7px; font-size:11px; font-weight:700; cursor:pointer;" title="Reject"><i class="fas fa-times"></i></button>
+                                        </form>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php elseif ($inv['payment_screenshot']): ?>
                             <a href="javascript:void(0)" onclick="showScreenshot('<?= htmlspecialchars($inv['payment_screenshot']) ?>')" style="color: #024442; font-weight: 700; text-decoration: underline;" title="Uploaded: <?= date('M d, H:i', strtotime($inv['payment_uploaded_at'])) ?>">
                                 <i class="fas fa-image"></i> View Screenshot
                             </a>
@@ -502,7 +578,7 @@ function quotBadge($s) {
                             <a href="invoice_details.php?id=<?= $inv['id'] ?>#invoice-history" class="action-btn" title="History & Receivings"><i class="fas fa-history"></i></a>
                             <a href="edit_invoice.php?id=<?= $inv['id'] ?>"    class="action-btn" title="Edit"><i class="fas fa-pencil-alt"></i>️</a>
                             <a href="generate_invoice_pdf.php?id=<?= $inv['id'] ?>" class="action-btn" title="PDF" target="_blank"><i class="fas fa-inbox"></i></a>
-                            <?php if ($inv['payment_screenshot'] && $inv['status'] !== 'paid'): ?>
+                            <?php if (empty($invPendSubs) && $inv['payment_screenshot'] && $inv['status'] !== 'paid'): ?>
                                 <button type="button"
                                    class="action-btn" style="color:#22c55e;cursor:pointer;" title="Approve Payment"
                                    onclick="submitFinanceAction('approve_payment', <?= intval($inv['id']) ?>, 'invoice', 'invoices', 'Approve this payment proof and mark invoice as PAID?')"><i class="fas fa-thumbs-up"></i></button>
