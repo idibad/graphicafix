@@ -307,7 +307,6 @@ foreach ($invoices_list as $inv_s) {
                         $stRaw = strtolower((string)($inv['status'] ?? 'sent'));
                         $statusLabel = ucfirst($stRaw);
                         $badgeClass = $stRaw === 'paid' ? 'cm-badge--paid' : ($stRaw === 'overdue' ? 'cm-badge--overdue' : ($stRaw === 'cancelled' ? 'cm-badge--cancelled' : 'cm-badge--sent'));
-                        $cardStateClass = $stRaw === 'paid' ? 'is-paid' : ($stRaw === 'overdue' ? 'is-overdue' : ($stRaw === 'sent' ? 'is-sent' : ''));
                         $hCount = count($history_by_invoice[(int)$inv['id']] ?? []);
                         $curCode = htmlspecialchars($inv['currency'] ?: 'PKR');
                         $pendList = $pending_by_invoice[(int)$inv['id']] ?? [];
@@ -318,12 +317,11 @@ foreach ($invoices_list as $inv_s) {
                         $paidPct  = $totalAmt > 0 ? min(100, max(0, round(($paidAmt / $totalAmt) * 100))) : ($stRaw === 'paid' ? 100 : 0);
                         $searchStr = strtolower(trim(($inv['invoice_number'] ?? '') . ' ' . ($inv['project_name'] ?? 'General Agency Account') . ' ' . $stRaw . ' ' . $curCode));
                     ?>
-                    <div class="cm-inv-card client-inv-item <?= $cardStateClass ?>" data-inv-status="<?= htmlspecialchars($stRaw) ?>" data-inv-search="<?= htmlspecialchars($searchStr, ENT_QUOTES, 'UTF-8') ?>">
+                    <div class="cm-inv-card client-inv-item" data-inv-status="<?= htmlspecialchars($stRaw) ?>" data-inv-search="<?= htmlspecialchars($searchStr, ENT_QUOTES, 'UTF-8') ?>">
                         <div class="cm-inv-head">
                             <div style="min-width:0;">
                                 <div class="cm-inv-num"><?= htmlspecialchars($inv['invoice_number']) ?></div>
                                 <div class="cm-inv-proj">
-                                    <i class="fas fa-folder" style="font-size:11px;"></i>
                                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($inv['project_name'] ?? 'General Agency Account') ?></span>
                                 </div>
                             </div>
@@ -333,31 +331,26 @@ foreach ($invoices_list as $inv_s) {
                         <div class="cm-inv-amounts">
                             <div class="cm-inv-amt-col">
                                 <span class="cm-inv-amt-lbl">Total</span>
-                                <span class="cm-inv-amt-val"><?= $curCode ?> <?= number_format($totalAmt, 2) ?></span>
+                                <span class="cm-inv-amt-val"><?= $curCode ?> <?= number_format($totalAmt, 0) ?></span>
                             </div>
                             <div class="cm-inv-amt-col">
                                 <span class="cm-inv-amt-lbl">Paid</span>
-                                <span class="cm-inv-amt-val is-paid"><?= $curCode ?> <?= number_format($paidAmt, 2) ?></span>
+                                <span class="cm-inv-amt-val is-paid"><?= $curCode ?> <?= number_format($paidAmt, 0) ?></span>
                             </div>
                             <div class="cm-inv-amt-col">
                                 <span class="cm-inv-amt-lbl">Due</span>
-                                <span class="cm-inv-amt-val <?= $dueAmt > 0 ? 'is-due' : '' ?>"><?= $curCode ?> <?= number_format($dueAmt, 2) ?></span>
+                                <span class="cm-inv-amt-val <?= $dueAmt > 0 ? 'is-due' : '' ?>"><?= $curCode ?> <?= number_format($dueAmt, 0) ?></span>
                             </div>
                         </div>
 
-                        <div>
-                            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--cm-muted);margin-bottom:5px;font-weight:600;">
-                                <span>Payment Progress</span>
-                                <span><?= $paidPct ?>%</span>
-                            </div>
+                        <div style="display:flex;flex-direction:column;gap:8px;">
                             <div class="cm-progress-track">
                                 <div class="cm-progress-fill <?= $paidPct >= 100 ? 'is-complete' : '' ?>" style="width:<?= $paidPct ?>%;"></div>
                             </div>
-                        </div>
-
-                        <div class="cm-inv-dates">
-                            <span>Issued: <strong><?= date('M d, Y', strtotime($inv['issue_date'])) ?></strong></span>
-                            <span>Due: <strong style="<?= $stRaw === 'overdue' ? 'color:var(--cm-danger);' : '' ?>"><?= date('M d, Y', strtotime($inv['due_date'])) ?></strong></span>
+                            <div class="cm-inv-dates">
+                                <span>Issued <strong><?= date('M d, Y', strtotime($inv['issue_date'])) ?></strong></span>
+                                <span>Due <strong style="<?= $stRaw === 'overdue' ? 'color:var(--cm-danger);' : '' ?>"><?= date('M d, Y', strtotime($inv['due_date'])) ?></strong></span>
+                            </div>
                         </div>
 
                         <?php if (!empty($pendList)): ?>

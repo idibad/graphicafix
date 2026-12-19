@@ -334,50 +334,39 @@ html[data-theme="dark"] .cm-badge--info      { background: rgba(56, 189, 248, 0.
 .cm-inv-list {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
 }
 
 .cm-inv-card {
     background: var(--cm-surface);
     border: 1px solid var(--cm-border);
-    border-radius: var(--cm-radius);
+    border-radius: 16px;
     padding: 16px;
-    box-shadow: var(--cm-shadow);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
     display: flex;
     flex-direction: column;
-    gap: 12px;
-}
-
-.cm-inv-card.is-overdue {
-    border-left: 4px solid var(--cm-danger);
-}
-
-.cm-inv-card.is-paid {
-    border-left: 4px solid var(--cm-success);
-}
-
-.cm-inv-card.is-sent {
-    border-left: 4px solid var(--cm-warning);
+    gap: 14px;
 }
 
 .cm-inv-head {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 10px;
+    gap: 12px;
 }
 
 .cm-inv-num {
-    font-size: 16px;
+    font-size: 15.5px;
     font-weight: 800;
     color: var(--cm-text);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
 }
 
 .cm-inv-proj {
     font-size: 12.5px;
     color: var(--cm-muted);
-    margin-top: 2px;
+    margin-top: 3px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -386,23 +375,22 @@ html[data-theme="dark"] .cm-badge--info      { background: rgba(56, 189, 248, 0.
 .cm-inv-amounts {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
     background: var(--cm-surface-2);
-    border: 1px solid var(--cm-border-soft);
-    border-radius: 10px;
-    padding: 10px;
+    border-radius: 12px;
+    padding: 12px;
 }
 
 .cm-inv-amt-col {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
 }
 
 .cm-inv-amt-lbl {
     font-size: 10.5px;
-    font-weight: 700;
+    font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--cm-muted);
@@ -410,7 +398,7 @@ html[data-theme="dark"] .cm-badge--info      { background: rgba(56, 189, 248, 0.
 
 .cm-inv-amt-val {
     font-size: 13.5px;
-    font-weight: 800;
+    font-weight: 700;
     color: var(--cm-text);
     font-variant-numeric: tabular-nums;
     word-break: break-word;
@@ -421,8 +409,8 @@ html[data-theme="dark"] .cm-badge--info      { background: rgba(56, 189, 248, 0.
 
 .cm-progress-track {
     width: 100%;
-    height: 6px;
-    background: var(--cm-border);
+    height: 5px;
+    background: var(--cm-border-soft);
     border-radius: 999px;
     overflow: hidden;
 }
