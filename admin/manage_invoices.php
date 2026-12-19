@@ -819,7 +819,15 @@ const canReviewSubs    = <?= json_encode($role !== 'manager') ?>;
 function escPrHtml(str) {
     const d = document.createElement('div');
     d.textContent = str == null ? '' : String(str);
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function submitSubDecisionFromBtn(btn) {
+    if (!btn) return;
+    const action   = btn.getAttribute('data-action') || '';
+    const subId    = Number(btn.getAttribute('data-sub-id') || 0);
+    const amtLabel = btn.getAttribute('data-amt-label') || '';
+    submitSubDecision(action, subId, amtLabel);
 }
 
 function submitSubDecision(action, subId, amtLabel) {
@@ -869,8 +877,8 @@ function openReceiptDrawer(invId, invNumber, clientName, currency, amountDue, in
                 actionsHtml = '<div style="margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:10px;">'
                     + '<input type="text" id="rejReason_' + Number(ps.id) + '" placeholder="Optional rejection reason..." style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;box-sizing:border-box;">'
                     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">'
-                    + '<button type="button" onclick="submitSubDecision(\'approve_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:10px 14px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-check"></i> Approve</button>'
-                    + '<button type="button" onclick="submitSubDecision(\'reject_submission\', ' + Number(ps.id) + ', ' + escPrHtml(JSON.stringify(amtLabel)) + ')" style="padding:10px 14px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-times"></i> Reject</button>'
+                    + '<button type="button" data-action="approve_submission" data-sub-id="' + Number(ps.id) + '" data-amt-label="' + escPrHtml(amtLabel) + '" onclick="submitSubDecisionFromBtn(this)" style="padding:10px 14px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-check"></i> Approve</button>'
+                    + '<button type="button" data-action="reject_submission" data-sub-id="' + Number(ps.id) + '" data-amt-label="' + escPrHtml(amtLabel) + '" onclick="submitSubDecisionFromBtn(this)" style="padding:10px 14px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fas fa-times"></i> Reject</button>'
                     + '</div></div>';
             }
 
