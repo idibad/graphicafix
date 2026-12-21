@@ -318,6 +318,71 @@ $previewLogoUrl = (stripos($siteUrl, 'localhost') !== false ? 'https://graphicaf
 .em-csv-chip.ok   { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .em-csv-chip.warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 
+/* Campaign Approach Switcher */
+.em-mode-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+}
+@media (max-width: 640px) { .em-mode-switch { grid-template-columns: 1fr; } }
+.em-mode-card {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 11px;
+    padding: 12px 14px;
+    background: #f8fafc;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.em-mode-card:hover { border-color: #94a3b8; background: #fff; }
+.em-mode-card.active {
+    border-color: #024442;
+    background: #f0fdfa;
+    box-shadow: 0 0 0 2px rgba(2, 68, 66, 0.1);
+}
+.em-mode-card-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: #e2e8f0;
+    color: #334155;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.em-mode-card.active .em-mode-card-ico { background: #024442; color: #fff; }
+.em-mode-card-title { font-size: 13px; font-weight: 800; color: #0f172a; line-height: 1.25; }
+.em-mode-card-desc { font-size: 11.5px; color: #64748b; margin-top: 3px; line-height: 1.4; }
+
+.em-perrow-preview-wrap {
+    margin-top: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+}
+.em-perrow-preview-head {
+    padding: 8px 12px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #475569;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.em-perrow-table-scroll { max-height: 220px; overflow-y: auto; }
+.em-perrow-row { cursor: pointer; transition: background 0.12s; }
+.em-perrow-row:hover { background: #f8fafc; }
+.em-perrow-row.active-preview { background: #f0fdfa; }
+
 /* Merge Variable Chips */
 .em-var-bar {
     background: #f8fafc;
@@ -592,6 +657,9 @@ $previewLogoUrl = (stripos($siteUrl, 'localhost') !== false ? 'https://graphicaf
                             <div style="font-weight:700;color:#0f172a;"><?= htmlspecialchars($c['subject']) ?></div>
                             <div style="font-size:11.5px;color:#64748b;margin-top:2px;">
                                 <?= htmlspecialchars($c['category'] ?: 'Newsletter') ?>
+                                <?php if (($c['campaign_mode'] ?? 'template') === 'csv_per_row'): ?>
+                                    &middot; <span style="display:inline-block;background:#f0fdfa;color:#024442;border:1px solid #99f6e4;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:700;">Per-Row CSV</span>
+                                <?php endif; ?>
                                 <?php if (!empty($c['from_email'])): ?>
                                     &middot; From: <?= htmlspecialchars($c['from_email']) ?>
                                 <?php endif; ?>
@@ -675,86 +743,189 @@ $previewLogoUrl = (stripos($siteUrl, 'localhost') !== false ? 'https://graphicaf
                 </span>
             </div>
             <div class="em-card-body">
-                <!-- Audience Mode -->
-                <div class="em-form-2col">
-                    <div class="em-field">
-                        <label>Target Audience</label>
-                        <select id="emAudienceMode" class="em-select" onchange="onAudienceChange()">
-                            <option value="csv_upload">CSV Upload (Personalized Columns)</option>
-                            <option value="Subscribers">Newsletter Subscribers</option>
-                            <option value="CRM Leads">CRM Leads</option>
-                            <option value="All Clients">All Clients</option>
-                            <option value="Staff & Team">Staff &amp; Team</option>
-                            <option value="paste_list">Quick Paste (CSV / Emails)</option>
-                        </select>
-                    </div>
-                    <div class="em-field">
-                        <label>Campaign Category</label>
-                        <select id="emCategory" class="em-select" oninput="updateLivePreview()">
-                            <option value="Newsletter">Newsletter</option>
-                            <option value="Special Offer">Special Offer</option>
-                            <option value="Product Update">Product Update</option>
-                            <option value="Agency Announcement">Agency Announcement</option>
-                            <option value="Outreach">Outreach</option>
-                        </select>
+                <!-- Campaign Approach Switcher -->
+                <div class="em-field" style="margin-bottom:8px;">
+                    <label>Campaign Approach</label>
+                    <div class="em-mode-switch">
+                        <button type="button" id="emModeBtnTemplate" class="em-mode-card active" onclick="setCampaignMode('template')">
+                            <div class="em-mode-card-ico"><i class="fas fa-layer-group"></i></div>
+                            <div>
+                                <div class="em-mode-card-title">Shared Template + Merge Fields</div>
+                                <div class="em-mode-card-desc">Write one subject &amp; body with <code>{{name}}</code> / <code>{{company}}</code> for CSV or built-in audiences.</div>
+                            </div>
+                        </button>
+                        <button type="button" id="emModeBtnPerRow" class="em-mode-card" onclick="setCampaignMode('csv_per_row')">
+                            <div class="em-mode-card-ico"><i class="fas fa-file-csv"></i></div>
+                            <div>
+                                <div class="em-mode-card-title">Per-Row Custom CSV</div>
+                                <div class="em-mode-card-desc">CSV includes <code>contact_person / company</code>, <code>email</code>, <code>subject</code>, &amp; <code>email_body</code> per row.</div>
+                            </div>
+                        </button>
                     </div>
                 </div>
 
-                <!-- CSV Upload Box -->
-                <div id="emCsvWrap" class="em-field">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-                        <label style="margin:0;">Upload Recipients CSV <span style="color:#64748b;font-weight:500;">(every column becomes a merge variable!)</span></label>
-                        <a href="newsletter_api.php?action=sample_csv" class="em-btn em-btn-secondary em-btn-sm">
-                            <i class="fas fa-download"></i> Download Sample CSV
-                        </a>
-                    </div>
-                    <div id="emDropzone" class="em-dropzone" onclick="document.getElementById('emCsvInput').click()">
-                        <input type="file" id="emCsvInput" accept=".csv,text/csv" style="display:none;" onchange="uploadCsvFile(this.files[0])">
-                        <i class="fas fa-file-csv" style="font-size:26px;color:#024442;margin-bottom:6px;display:block;"></i>
-                        <div style="font-size:13px;font-weight:700;color:#0f172a;" id="emDropzoneTitle">Drop your CSV file here or click to browse</div>
-                        <div style="font-size:11.5px;color:#64748b;margin-top:3px;">Include an <code>email</code> column plus any custom fields like <code>name</code>, <code>company</code>, <code>service</code>, <code>offer_code</code> (max 5 MB)</div>
-                    </div>
-                    <div id="emCsvStats" class="em-csv-stats"></div>
-                </div>
-
-                <!-- Paste List Box -->
-                <div id="emPasteWrap" class="em-field" style="display:none;">
-                    <label>Paste CSV Rows or Emails (one per line)</label>
-                    <textarea id="emPasteInput" class="em-textarea" rows="4" placeholder="email,name,company&#10;ahmed@example.com,Ahmed Khan,Apex Builders&#10;sara@example.com,Sara Malik,Nova Studio"></textarea>
-                    <button type="button" class="em-btn em-btn-secondary em-btn-sm" style="margin-top:6px;" onclick="parsePastedCsv()">
-                        <i class="fas fa-check"></i> Parse &amp; Preview Pasted List
-                    </button>
-                    <div id="emPasteStats" class="em-csv-stats"></div>
-                </div>
-
-                <!-- Built-in Audience Count Banner -->
-                <div id="emAudienceSummary" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 13px;font-size:12.5px;color:#334155;margin-bottom:14px;"></div>
-
-                <!-- Personalization Merge Variable Chips -->
-                <div class="em-var-bar">
-                    <div class="em-var-bar-head">
-                        <span><i class="fas fa-code" style="color:#024442;"></i> Click to Insert Personalization Variable <span style="font-weight:500;color:#64748b;">(supports fallback: <code>{{first_name|there}}</code>)</span></span>
-                        <label style="margin:0;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer;">
-                            Target:
-                            <select id="emInsertTarget" style="padding:2px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff;">
-                                <option value="body">Email Body</option>
-                                <option value="subject">Subject Line</option>
+                <!-- ═══════════════════════════════════════════════════════════ -->
+                <!-- APPROACH A: SHARED TEMPLATE + AUDIENCE / CSV MERGE          -->
+                <!-- ═══════════════════════════════════════════════════════════ -->
+                <div id="emTemplateModeWrap">
+                    <!-- Audience Mode -->
+                    <div class="em-form-2col">
+                        <div class="em-field">
+                            <label>Target Audience</label>
+                            <select id="emAudienceMode" class="em-select" onchange="onAudienceChange()">
+                                <option value="csv_upload">CSV Upload (Personalized Columns)</option>
+                                <option value="Subscribers">Newsletter Subscribers</option>
+                                <option value="CRM Leads">CRM Leads</option>
+                                <option value="All Clients">All Clients</option>
+                                <option value="Staff & Team">Staff &amp; Team</option>
+                                <option value="paste_list">Quick Paste (CSV / Emails)</option>
                             </select>
-                        </label>
+                        </div>
+                        <div class="em-field">
+                            <label>Campaign Category</label>
+                            <select id="emCategory" class="em-select" onchange="syncCategory(this.value)">
+                                <option value="Newsletter">Newsletter</option>
+                                <option value="Special Offer">Special Offer</option>
+                                <option value="Product Update">Product Update</option>
+                                <option value="Agency Announcement">Agency Announcement</option>
+                                <option value="Outreach">Outreach</option>
+                            </select>
+                        </div>
                     </div>
-                    <div id="emVarChips" class="em-var-chips"></div>
+
+                    <!-- CSV Upload Box -->
+                    <div id="emCsvWrap" class="em-field">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                            <label style="margin:0;">Upload Recipients CSV <span style="color:#64748b;font-weight:500;">(every column becomes a merge variable!)</span></label>
+                            <a href="newsletter_api.php?action=sample_csv" class="em-btn em-btn-secondary em-btn-sm">
+                                <i class="fas fa-download"></i> Download Sample CSV
+                            </a>
+                        </div>
+                        <div id="emDropzone" class="em-dropzone" onclick="document.getElementById('emCsvInput').click()">
+                            <input type="file" id="emCsvInput" accept=".csv,text/csv" style="display:none;" onchange="uploadCsvFile(this.files[0], 'template')">
+                            <i class="fas fa-file-csv" style="font-size:26px;color:#024442;margin-bottom:6px;display:block;"></i>
+                            <div style="font-size:13px;font-weight:700;color:#0f172a;" id="emDropzoneTitle">Drop your CSV file here or click to browse</div>
+                            <div style="font-size:11.5px;color:#64748b;margin-top:3px;">Include an <code>email</code> column plus any custom fields like <code>name</code>, <code>company</code>, <code>service</code>, <code>offer_code</code> (max 5 MB)</div>
+                        </div>
+                        <div id="emCsvStats" class="em-csv-stats"></div>
+                    </div>
+
+                    <!-- Paste List Box -->
+                    <div id="emPasteWrap" class="em-field" style="display:none;">
+                        <label>Paste CSV Rows or Emails (one per line)</label>
+                        <textarea id="emPasteInput" class="em-textarea" rows="4" placeholder="email,name,company&#10;ahmed@example.com,Ahmed Khan,Apex Builders&#10;sara@example.com,Sara Malik,Nova Studio"></textarea>
+                        <button type="button" class="em-btn em-btn-secondary em-btn-sm" style="margin-top:6px;" onclick="parsePastedCsv('template')">
+                            <i class="fas fa-check"></i> Parse &amp; Preview Pasted List
+                        </button>
+                        <div id="emPasteStats" class="em-csv-stats"></div>
+                    </div>
+
+                    <!-- Built-in Audience Count Banner -->
+                    <div id="emAudienceSummary" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 13px;font-size:12.5px;color:#334155;margin-bottom:14px;"></div>
+
+                    <!-- Personalization Merge Variable Chips -->
+                    <div class="em-var-bar">
+                        <div class="em-var-bar-head">
+                            <span><i class="fas fa-code" style="color:#024442;"></i> Click to Insert Personalization Variable <span style="font-weight:500;color:#64748b;">(supports fallback: <code>{{first_name|there}}</code>)</span></span>
+                            <label style="margin:0;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer;">
+                                Target:
+                                <select id="emInsertTarget" style="padding:2px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff;">
+                                    <option value="body">Email Body</option>
+                                    <option value="subject">Subject Line</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div id="emVarChips" class="em-var-chips"></div>
+                    </div>
+
+                    <!-- Subject Line -->
+                    <div class="em-field">
+                        <label>Subject Line <span style="color:#ef4444;">*</span></label>
+                        <input type="text" id="emSubject" class="em-input" placeholder="e.g., Quick idea for {{company|your brand}}, {{first_name|there}}" oninput="onComposerInput()">
+                    </div>
+
+                    <!-- Body Editor -->
+                    <div class="em-field">
+                        <label>Email Message Body <span style="color:#ef4444;">*</span></label>
+                        <div id="emQuillEditor"></div>
+                    </div>
                 </div>
 
-                <!-- Subject Line -->
-                <div class="em-field">
-                    <label>Subject Line <span style="color:#ef4444;">*</span></label>
-                    <input type="text" id="emSubject" class="em-input" placeholder="e.g., Quick idea for {{company|your brand}}, {{first_name|there}}" oninput="onComposerInput()">
-                </div>
+                <!-- ═══════════════════════════════════════════════════════════ -->
+                <!-- APPROACH B: PER-ROW CUSTOM CSV (SUBJECT & BODY PER ROW)     -->
+                <!-- ═══════════════════════════════════════════════════════════ -->
+                <div id="emPerRowModeWrap" style="display:none;">
+                    <div class="em-form-2col">
+                        <div class="em-field">
+                            <label>Campaign Label <span style="color:#64748b;font-weight:500;">(for history tracking)</span></label>
+                            <input type="text" id="emPerRowCampaignName" class="em-input" placeholder="e.g., Q4 Tailored Outreach Batch">
+                        </div>
+                        <div class="em-field">
+                            <label>Email Header Badge (Category)</label>
+                            <select id="emPerRowCategory" class="em-select" onchange="syncCategory(this.value)">
+                                <option value="Outreach" selected>Outreach</option>
+                                <option value="Newsletter">Newsletter</option>
+                                <option value="Special Offer">Special Offer</option>
+                                <option value="Product Update">Product Update</option>
+                                <option value="Agency Announcement">Agency Announcement</option>
+                            </select>
+                        </div>
+                    </div>
 
-                <!-- Body Editor -->
-                <div class="em-field">
-                    <label>Email Message Body <span style="color:#ef4444;">*</span></label>
-                    <div id="emQuillEditor"></div>
+                    <div class="em-field">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <label style="margin:0;">Per-Row CSV Source</label>
+                                <select id="emPerRowSource" class="em-select" style="width:auto;padding:4px 9px;font-size:12px;" onchange="onPerRowSourceChange()">
+                                    <option value="upload">Upload CSV File</option>
+                                    <option value="paste">Paste CSV Rows</option>
+                                </select>
+                            </div>
+                            <a href="newsletter_api.php?action=sample_csv_per_row" class="em-btn em-btn-secondary em-btn-sm">
+                                <i class="fas fa-download"></i> Download Per-Row Sample CSV
+                            </a>
+                        </div>
+
+                        <div id="emPerRowUploadBox">
+                            <div id="emPerRowDropzone" class="em-dropzone" onclick="document.getElementById('emPerRowCsvInput').click()">
+                                <input type="file" id="emPerRowCsvInput" accept=".csv,text/csv" style="display:none;" onchange="uploadCsvFile(this.files[0], 'per_row')">
+                                <i class="fas fa-table" style="font-size:26px;color:#024442;margin-bottom:6px;display:block;"></i>
+                                <div style="font-size:13px;font-weight:700;color:#0f172a;" id="emPerRowDropzoneTitle">Drop your Per-Row CSV file here or click to browse</div>
+                                <div style="font-size:11.5px;color:#64748b;margin-top:3px;">
+                                    Required columns: <code>email</code>, <code>subject</code>, <code>email_body</code> &middot; Optional: <code>contact_person</code> / <code>company</code> (supports multi-line text &amp; HTML)
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="emPerRowPasteBox" style="display:none;">
+                            <textarea id="emPerRowPasteInput" class="em-textarea" rows="5" placeholder='contact_person,company,email,subject,email_body&#10;Ahmed Khan,Apex Builders,ahmed@example.com,"Website Refresh for Apex Builders","Hi Ahmed,&#10;&#10;We would love to help modernize Apex Builders..."'></textarea>
+                            <button type="button" class="em-btn em-btn-secondary em-btn-sm" style="margin-top:6px;" onclick="parsePastedCsv('per_row')">
+                                <i class="fas fa-check"></i> Parse &amp; Preview Pasted Rows
+                            </button>
+                        </div>
+
+                        <div id="emPerRowStats" class="em-csv-stats"></div>
+
+                        <!-- Clickable Parsed Rows Preview Table -->
+                        <div id="emPerRowPreviewWrap" class="em-perrow-preview-wrap" style="display:none;">
+                            <div class="em-perrow-preview-head">
+                                <span><i class="fas fa-list-ul" style="color:#024442;"></i> Parsed Emails Preview <span style="font-weight:500;color:#64748b;">(click any row to inspect on the right)</span></span>
+                                <span id="emPerRowColInfo" style="color:#024442;"></span>
+                            </div>
+                            <div class="em-perrow-table-scroll">
+                                <table class="em-table" style="font-size:12px;">
+                                    <thead>
+                                        <tr>
+                                            <th style="padding:7px 10px;">Contact / Company</th>
+                                            <th style="padding:7px 10px;">Email</th>
+                                            <th style="padding:7px 10px;">Subject</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="emPerRowPreviewBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Pre-Send Spam & Deliverability Check -->
@@ -1109,13 +1280,18 @@ $previewLogoUrl = (stripos($siteUrl, 'localhost') !== false ? 'https://graphicaf
 <script>
 const EM_CSRF = window.GFX_CSRF_TOKEN || '';
 let emQuill = null;
+let emCampaignMode = 'template'; // 'template' | 'csv_per_row'
 let emCsvToken = '';
 let emCsvFilename = '';
+let emPerRowCsvToken = '';
+let emPerRowCsvFilename = '';
 let emMergeFields = ['first_name', 'name', 'email', 'company'];
 let emSamples = [
     { email: 'ahmed@example.com', name: 'Ahmed Khan', merge: { email: 'ahmed@example.com', name: 'Ahmed Khan', first_name: 'Ahmed', company: 'Apex Builders', service: 'Brand Identity', offer_code: 'GFX20' } }
 ];
 let emSampleIdx = 0;
+let emPerRowSamples = [];
+let emPerRowSampleIdx = 0;
 let emSpamTimer = null;
 
 function emToast(msg, type = 'success') {
@@ -1186,7 +1362,11 @@ async function openCampaignLog(cid, title) {
         const esc = s => String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
         const stCls = row.status === 'sent' ? 'completed' : (row.status === 'failed' ? 'failed' : (row.status === 'pending' ? 'queued' : 'skipped'));
         html += `<tr>
-            <td><strong>${esc(row.recipient_email)}</strong>${row.recipient_name ? '<div style="font-size:11px;color:#64748b;">' + esc(row.recipient_name) + '</div>' : ''}</td>
+            <td>
+                <strong>${esc(row.recipient_email)}</strong>
+                ${row.recipient_name ? '<div style="font-size:11px;color:#64748b;">' + esc(row.recipient_name) + '</div>' : ''}
+                ${row.custom_subject ? '<div style="font-size:11px;color:#024442;margin-top:2px;"><i class="fas fa-tag" style="font-size:10px;"></i> ' + esc(row.custom_subject) + '</div>' : ''}
+            </td>
             <td><span class="em-badge ${stCls}">${esc(row.status)}</span></td>
             <td style="font-size:11.5px;color:${row.last_error ? '#dc2626' : '#64748b'};">${row.last_error ? esc(row.last_error) : esc(row.sent_at || 'Pending')}</td>
         </tr>`;
@@ -1241,7 +1421,102 @@ function renderTemplateJS(tpl, mergeObj, escapeHtml) {
     });
 }
 
+function escapeHtmlJS(s) {
+    return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function formatCustomBodyPreviewJS(rawBody, mergeObj) {
+    const trimmed = String(rawBody || '').trim();
+    if (!trimmed) return '';
+    const looksHtml = /<\s*(p|br|div|ul|ol|li|table|h[1-6]|a|strong|b|em|i|span)\b/i.test(trimmed);
+    if (looksHtml) {
+        let rendered = renderTemplateJS(trimmed, mergeObj, true);
+        rendered = rendered.replace(/<\s*(script|iframe|object|embed)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+        rendered = rendered.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+        return rendered;
+    }
+    const rendered = renderTemplateJS(trimmed, mergeObj, false).replace(/\r\n|\r/g, '\n');
+    const paras = rendered.split(/\n{2,}/);
+    return paras.filter(p => p.trim() !== '').map(p => {
+        const safe = escapeHtmlJS(p.trim()).replace(/\n/g, '<br>');
+        return `<p style="margin:0 0 14px 0;">${safe}</p>`;
+    }).join('\n');
+}
+
+function setCampaignMode(mode) {
+    emCampaignMode = (mode === 'csv_per_row') ? 'csv_per_row' : 'template';
+    document.getElementById('emModeBtnTemplate')?.classList.toggle('active', emCampaignMode === 'template');
+    document.getElementById('emModeBtnPerRow')?.classList.toggle('active', emCampaignMode === 'csv_per_row');
+    const tplWrap = document.getElementById('emTemplateModeWrap');
+    const prWrap  = document.getElementById('emPerRowModeWrap');
+    if (tplWrap) tplWrap.style.display = emCampaignMode === 'template' ? 'block' : 'none';
+    if (prWrap)  prWrap.style.display  = emCampaignMode === 'csv_per_row' ? 'block' : 'none';
+    updateLivePreview();
+    runSpamCheck();
+}
+
+function syncCategory(val) {
+    const s1 = document.getElementById('emCategory');
+    const s2 = document.getElementById('emPerRowCategory');
+    if (s1 && s1.value !== val) s1.value = val;
+    if (s2 && s2.value !== val) s2.value = val;
+    updateLivePreview();
+}
+
+function onPerRowSourceChange() {
+    const src = document.getElementById('emPerRowSource')?.value || 'upload';
+    const up  = document.getElementById('emPerRowUploadBox');
+    const pa  = document.getElementById('emPerRowPasteBox');
+    if (up) up.style.display = src === 'upload' ? 'block' : 'none';
+    if (pa) pa.style.display = src === 'paste' ? 'block' : 'none';
+}
+
+function getActiveCategory() {
+    if (emCampaignMode === 'csv_per_row') {
+        return document.getElementById('emPerRowCategory')?.value || 'Outreach';
+    }
+    return document.getElementById('emCategory')?.value || 'Newsletter';
+}
+
+function renderPerRowPreviewTable() {
+    const wrap = document.getElementById('emPerRowPreviewWrap');
+    const tbody = document.getElementById('emPerRowPreviewBody');
+    if (!wrap || !tbody) return;
+    if (!emPerRowSamples.length) {
+        wrap.style.display = 'none';
+        return;
+    }
+    wrap.style.display = 'block';
+    tbody.innerHTML = emPerRowSamples.map((row, idx) => {
+        const contactHtml = row.name && row.company && row.name.toLowerCase() !== row.company.toLowerCase()
+            ? `${escapeHtmlJS(row.name)} <span style="color:#64748b;">(${escapeHtmlJS(row.company)})</span>`
+            : escapeHtmlJS(row.name || row.company || '—');
+        const activeCls = idx === emPerRowSampleIdx ? 'active-preview' : '';
+        return `<tr class="em-perrow-row ${activeCls}" onclick="selectPerRowSample(${idx})">
+            <td style="padding:7px 10px;font-weight:600;">${contactHtml}</td>
+            <td style="padding:7px 10px;color:#475569;">${escapeHtmlJS(row.email)}</td>
+            <td style="padding:7px 10px;color:#0f172a;">${escapeHtmlJS(row.subject || '')}</td>
+        </tr>`;
+    }).join('');
+}
+
+function selectPerRowSample(idx) {
+    if (idx < 0 || idx >= emPerRowSamples.length) return;
+    emPerRowSampleIdx = idx;
+    renderPerRowPreviewTable();
+    updateLivePreview();
+    runSpamCheck();
+}
+
 function stepPreview(delta) {
+    if (emCampaignMode === 'csv_per_row') {
+        if (!emPerRowSamples.length) return;
+        emPerRowSampleIdx = (emPerRowSampleIdx + delta + emPerRowSamples.length) % emPerRowSamples.length;
+        renderPerRowPreviewTable();
+        updateLivePreview();
+        runSpamCheck();
+        return;
+    }
     if (!emSamples.length) return;
     emSampleIdx = (emSampleIdx + delta + emSamples.length) % emSamples.length;
     updateLivePreview();
@@ -1250,10 +1525,34 @@ function stepPreview(delta) {
 function updateLivePreview() {
     const prevSub = document.getElementById('emPrevSubject');
     if (!prevSub) return;
+    const cat = getActiveCategory();
+    document.getElementById('emPrevCat').textContent = cat;
+
+    if (emCampaignMode === 'csv_per_row') {
+        if (!emPerRowSamples.length) {
+            document.getElementById('emPreviewCounter').textContent = 'Row 0 / 0';
+            document.getElementById('emPrevTo').textContent = 'Upload or paste a Per-Row CSV to preview';
+            prevSub.textContent = '(Subject from CSV row)';
+            document.getElementById('emPrevHeading').textContent = 'Per-Row Custom Subject';
+            document.getElementById('emPrevBody').innerHTML = '<p style="color:#94a3b8;">Upload a CSV with <code>contact_person</code>, <code>company</code>, <code>email</code>, <code>subject</code>, and <code>email_body</code> columns to preview each recipient\'s custom email here.</p>';
+            return;
+        }
+        const sample = emPerRowSamples[emPerRowSampleIdx] || emPerRowSamples[0];
+        const merge  = sample.merge || {};
+        const renderedSub  = renderTemplateJS(sample.subject || '', merge, false);
+        const renderedBody = formatCustomBodyPreviewJS(sample.body || '', merge);
+
+        document.getElementById('emPreviewCounter').textContent = `Row ${emPerRowSampleIdx + 1} / ${emPerRowSamples.length}`;
+        document.getElementById('emPrevTo').textContent = (sample.name ? `${sample.name} <${sample.email}>` : sample.email);
+        prevSub.textContent = renderedSub || '(Empty subject)';
+        document.getElementById('emPrevHeading').textContent = renderedSub || 'Your Campaign Heading';
+        document.getElementById('emPrevBody').innerHTML = renderedBody || '<p style="color:#94a3b8;">(Empty email body)</p>';
+        return;
+    }
+
     const sample = emSamples[emSampleIdx] || { email: 'sample@example.com', name: 'Sample User', merge: { first_name: 'Alex', name: 'Alex', company: 'Graphicafix' } };
     const merge  = sample.merge || {};
     const subjRaw = document.getElementById('emSubject')?.value || '';
-    const cat     = document.getElementById('emCategory')?.value || 'Newsletter';
     const bodyRaw = emQuill ? emQuill.root.innerHTML : '';
 
     const renderedSub  = renderTemplateJS(subjRaw, merge, false);
@@ -1262,7 +1561,6 @@ function updateLivePreview() {
     document.getElementById('emPreviewCounter').textContent = `Sample ${emSampleIdx + 1} / ${emSamples.length}`;
     document.getElementById('emPrevTo').textContent = (sample.name ? `${sample.name} <${sample.email}>` : sample.email);
     prevSub.textContent = renderedSub || '(Type a subject to preview)';
-    document.getElementById('emPrevCat').textContent = cat;
     document.getElementById('emPrevHeading').textContent = renderedSub || 'Your Campaign Heading';
     document.getElementById('emPrevBody').innerHTML = (renderedBody && renderedBody !== '<p><br></p>')
         ? renderedBody
@@ -1276,8 +1574,24 @@ function onComposerInput() {
 }
 
 async function runSpamCheck() {
-    const subj = document.getElementById('emSubject')?.value || '';
-    const body = emQuill ? emQuill.root.innerHTML : '';
+    let subj = '';
+    let body = '';
+    if (emCampaignMode === 'csv_per_row') {
+        const sample = emPerRowSamples[emPerRowSampleIdx];
+        if (!sample) {
+            const badge = document.getElementById('emSpamBadge');
+            const list  = document.getElementById('emSpamList');
+            if (badge) { badge.className = 'em-spam-score good'; badge.textContent = 'Ready for CSV'; }
+            if (list) list.innerHTML = '<li>Upload or paste your Per-Row CSV to run deliverability &amp; spam checks on your custom subjects and bodies.</li>';
+            return;
+        }
+        const merge = sample.merge || {};
+        subj = renderTemplateJS(sample.subject || '', merge, false);
+        body = formatCustomBodyPreviewJS(sample.body || '', merge);
+    } else {
+        subj = document.getElementById('emSubject')?.value || '';
+        body = emQuill ? emQuill.root.innerHTML : '';
+    }
     const fd = new FormData();
     fd.append('subject', subj);
     fd.append('body_html', body);
@@ -1324,38 +1638,74 @@ async function onAudienceChange() {
     }
 }
 
-async function uploadCsvFile(file) {
+async function uploadCsvFile(file, mode = 'template') {
     if (!file) return;
-    emCsvFilename = file.name;
-    document.getElementById('emDropzoneTitle').innerHTML = `<i class="fas fa-spinner fa-spin"></i> Parsing ${file.name}...`;
+    const isPerRow = (mode === 'per_row');
+    const titleEl  = document.getElementById(isPerRow ? 'emPerRowDropzoneTitle' : 'emDropzoneTitle');
+    const statsId  = isPerRow ? 'emPerRowStats' : 'emCsvStats';
+    if (isPerRow) emPerRowCsvFilename = file.name; else emCsvFilename = file.name;
+    if (titleEl) titleEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Parsing ${escapeHtmlJS(file.name)}...`;
+
     const fd = new FormData();
     fd.append('csv_file', file);
+    fd.append('csv_mode', isPerRow ? 'per_row' : 'template');
     const res = await emApiPost('parse_csv', fd);
     if (!res.ok) {
-        document.getElementById('emDropzoneTitle').textContent = 'Drop your CSV file here or click to browse';
+        if (titleEl) titleEl.textContent = isPerRow
+            ? 'Drop your Per-Row CSV file here or click to browse'
+            : 'Drop your CSV file here or click to browse';
         emToast(res.message || 'Failed to parse CSV', 'error');
         return;
     }
-    emCsvToken = res.csv_token;
-    emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
-    if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
-    document.getElementById('emDropzoneTitle').innerHTML = `<i class="fas fa-check-circle" style="color:#059669;"></i> Loaded: ${file.name}`;
-    renderCsvStats('emCsvStats', res.stats, res.columns);
-    renderVarChips();
-    updateLivePreview();
-    emToast(`CSV ready: ${res.stats.valid_count} valid personalized recipients found.`);
+
+    if (isPerRow) {
+        emPerRowCsvToken = res.csv_token;
+        emPerRowSamples  = res.samples || [];
+        emPerRowSampleIdx = 0;
+        if (titleEl) titleEl.innerHTML = `<i class="fas fa-check-circle" style="color:#059669;"></i> Loaded: ${escapeHtmlJS(file.name)}`;
+        const colInfo = document.getElementById('emPerRowColInfo');
+        if (colInfo) colInfo.textContent = `Mapped: ${res.subject_column || 'subject'} + ${res.body_column || 'email_body'}`;
+        renderCsvStats(statsId, res.stats, res.columns);
+        renderPerRowPreviewTable();
+        updateLivePreview();
+        runSpamCheck();
+        emToast(`Per-Row CSV ready: ${res.stats.valid_count} custom email(s) parsed.`);
+    } else {
+        emCsvToken = res.csv_token;
+        emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
+        if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
+        if (titleEl) titleEl.innerHTML = `<i class="fas fa-check-circle" style="color:#059669;"></i> Loaded: ${escapeHtmlJS(file.name)}`;
+        renderCsvStats(statsId, res.stats, res.columns);
+        renderVarChips();
+        updateLivePreview();
+        emToast(`CSV ready: ${res.stats.valid_count} valid personalized recipients found.`);
+    }
 }
 
-async function parsePastedCsv() {
-    const txt = document.getElementById('emPasteInput')?.value || '';
-    const res = await emApiPost('parse_csv', { csv_text: txt });
+async function parsePastedCsv(mode = 'template') {
+    const isPerRow = (mode === 'per_row');
+    const txt = document.getElementById(isPerRow ? 'emPerRowPasteInput' : 'emPasteInput')?.value || '';
+    const res = await emApiPost('parse_csv', { csv_text: txt, csv_mode: isPerRow ? 'per_row' : 'template' });
     if (!res.ok) { emToast(res.message || 'Could not parse list', 'error'); return; }
-    emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
-    if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
-    renderCsvStats('emPasteStats', res.stats, res.columns);
-    renderVarChips();
-    updateLivePreview();
-    emToast(`Parsed ${res.stats.valid_count} valid recipient(s).`);
+
+    if (isPerRow) {
+        emPerRowSamples = res.samples || [];
+        emPerRowSampleIdx = 0;
+        const colInfo = document.getElementById('emPerRowColInfo');
+        if (colInfo) colInfo.textContent = `Mapped: ${res.subject_column || 'subject'} + ${res.body_column || 'email_body'}`;
+        renderCsvStats('emPerRowStats', res.stats, res.columns);
+        renderPerRowPreviewTable();
+        updateLivePreview();
+        runSpamCheck();
+        emToast(`Parsed ${res.stats.valid_count} custom email row(s).`);
+    } else {
+        emMergeFields = res.merge_fields || ['first_name', 'name', 'email', 'company'];
+        if (res.samples && res.samples.length) { emSamples = res.samples; emSampleIdx = 0; }
+        renderCsvStats('emPasteStats', res.stats, res.columns);
+        renderVarChips();
+        updateLivePreview();
+        emToast(`Parsed ${res.stats.valid_count} valid recipient(s).`);
+    }
 }
 
 function renderCsvStats(targetId, st, cols) {
@@ -1367,6 +1717,7 @@ function renderCsvStats(targetId, st, cols) {
         ${st.duplicate_count > 0 ? `<span class="em-csv-chip warn">${st.duplicate_count} Duplicates removed</span>` : ''}
         ${st.suppressed_count > 0 ? `<span class="em-csv-chip warn">${st.suppressed_count} Suppressed skipped</span>` : ''}
         ${st.invalid_count > 0 ? `<span class="em-csv-chip warn">${st.invalid_count} Invalid skipped</span>` : ''}
+        ${st.missing_content_count > 0 ? `<span class="em-csv-chip warn">${st.missing_content_count} Missing subject/body skipped</span>` : ''}
         <span class="em-csv-chip">${(cols || []).length} CSV Columns detected</span>
     `;
 }
@@ -1374,41 +1725,84 @@ function renderCsvStats(targetId, st, cols) {
 async function sendTestEmail() {
     const btn = document.getElementById('emBtnTest');
     const orig = btn.innerHTML;
+    let payload;
+    if (emCampaignMode === 'csv_per_row') {
+        const sample = emPerRowSamples[emPerRowSampleIdx];
+        if (!sample) {
+            emToast('Upload or paste a Per-Row CSV first to test an email.', 'error');
+            return;
+        }
+        payload = {
+            test_email: document.getElementById('emTestEmail').value,
+            subject: sample.subject || '',
+            category: getActiveCategory(),
+            body_html: sample.body || '',
+            sample_merge: JSON.stringify(sample.merge || {})
+        };
+    } else {
+        const sample = emSamples[emSampleIdx] || { merge: {} };
+        payload = {
+            test_email: document.getElementById('emTestEmail').value,
+            subject: document.getElementById('emSubject').value,
+            category: getActiveCategory(),
+            body_html: emQuill ? emQuill.root.innerHTML : '',
+            sample_merge: JSON.stringify(sample.merge || {})
+        };
+    }
     btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
-    const sample = emSamples[emSampleIdx] || { merge: {} };
-    const res = await emApiPost('send_test', {
-        test_email: document.getElementById('emTestEmail').value,
-        subject: document.getElementById('emSubject').value,
-        category: document.getElementById('emCategory').value,
-        body_html: emQuill ? emQuill.root.innerHTML : '',
-        sample_merge: JSON.stringify(sample.merge || {})
-    });
+    const res = await emApiPost('send_test', payload);
     btn.disabled = false; btn.innerHTML = orig;
     emToast(res.message || (res.ok ? 'Test sent!' : 'Test failed'), res.ok ? 'success' : 'error');
 }
 
 async function launchCampaign() {
-    const mode = document.getElementById('emAudienceMode').value;
-    if (mode === 'csv_upload' && !emCsvToken) {
-        emToast('Please upload a CSV file first.', 'error');
-        return;
+    let payload;
+    if (emCampaignMode === 'csv_per_row') {
+        const src = document.getElementById('emPerRowSource')?.value || 'upload';
+        if (src === 'upload' && !emPerRowCsvToken) {
+            emToast('Please upload a Per-Row CSV file first.', 'error');
+            return;
+        }
+        if (src === 'paste' && !(document.getElementById('emPerRowPasteInput')?.value || '').trim()) {
+            emToast('Please paste your Per-Row CSV rows first.', 'error');
+            return;
+        }
+        if (!confirm('Queue this Per-Row Custom CSV campaign for throttled SMTP delivery? Each recipient will receive their own subject and body from the CSV.')) return;
+        payload = {
+            campaign_mode: 'csv_per_row',
+            audience_mode: src === 'paste' ? 'paste_per_row' : 'csv_per_row',
+            campaign_name: document.getElementById('emPerRowCampaignName')?.value || '',
+            csv_token: emPerRowCsvToken,
+            csv_label: emPerRowCsvFilename || 'Per-Row CSV',
+            paste_list: document.getElementById('emPerRowPasteInput')?.value || '',
+            category: getActiveCategory(),
+            send_first_batch: document.getElementById('emSendFirstBatch')?.checked ? '1' : ''
+        };
+    } else {
+        const mode = document.getElementById('emAudienceMode').value;
+        if (mode === 'csv_upload' && !emCsvToken) {
+            emToast('Please upload a CSV file first.', 'error');
+            return;
+        }
+        if (!confirm('Queue this personalized email campaign for throttled SMTP delivery?')) return;
+        payload = {
+            campaign_mode: 'template',
+            audience_mode: mode,
+            csv_token: emCsvToken,
+            csv_label: emCsvFilename || 'CSV Upload',
+            paste_list: document.getElementById('emPasteInput')?.value || '',
+            subject: document.getElementById('emSubject').value,
+            category: getActiveCategory(),
+            body_html: emQuill ? emQuill.root.innerHTML : '',
+            send_first_batch: document.getElementById('emSendFirstBatch')?.checked ? '1' : ''
+        };
     }
-    if (!confirm('Queue this personalized email campaign for throttled SMTP delivery?')) return;
 
     const btn = document.getElementById('emBtnLaunch');
     const orig = btn.innerHTML;
     btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Queuing...';
 
-    const res = await emApiPost('create_campaign', {
-        audience_mode: mode,
-        csv_token: emCsvToken,
-        csv_label: emCsvFilename || 'CSV Upload',
-        paste_list: document.getElementById('emPasteInput')?.value || '',
-        subject: document.getElementById('emSubject').value,
-        category: document.getElementById('emCategory').value,
-        body_html: emQuill ? emQuill.root.innerHTML : '',
-        send_first_batch: document.getElementById('emSendFirstBatch')?.checked ? '1' : ''
-    });
+    const res = await emApiPost('create_campaign', payload);
 
     if (res.ok) {
         emToast(res.message || 'Campaign queued!');
@@ -1521,14 +1915,23 @@ document.addEventListener('DOMContentLoaded', () => {
         updateLivePreview();
         runSpamCheck();
 
-        // Drag & drop support on CSV dropzone
+        // Drag & drop support on CSV dropzones
         const dz = document.getElementById('emDropzone');
         if (dz) {
             ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dragover'); }));
             ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('dragover'); }));
             dz.addEventListener('drop', e => {
                 const file = e.dataTransfer?.files?.[0];
-                if (file) uploadCsvFile(file);
+                if (file) uploadCsvFile(file, 'template');
+            });
+        }
+        const prDz = document.getElementById('emPerRowDropzone');
+        if (prDz) {
+            ['dragenter', 'dragover'].forEach(ev => prDz.addEventListener(ev, e => { e.preventDefault(); prDz.classList.add('dragover'); }));
+            ['dragleave', 'drop'].forEach(ev => prDz.addEventListener(ev, e => { e.preventDefault(); prDz.classList.remove('dragover'); }));
+            prDz.addEventListener('drop', e => {
+                const file = e.dataTransfer?.files?.[0];
+                if (file) uploadCsvFile(file, 'per_row');
             });
         }
     }

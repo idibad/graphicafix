@@ -13,7 +13,7 @@ while (ob_get_level() > 0) {
 $action = trim((string)($_REQUEST['action'] ?? ''));
 
 // Download sample CSV template (GET)
-if ($action === 'sample_csv') {
+if ($action === 'sample_csv' || $action === 'sample_csv_per_row') {
     if (empty($_SESSION['user_id'])) {
         http_response_code(401);
         exit('Unauthorized');
@@ -23,7 +23,36 @@ if ($action === 'sample_csv') {
         http_response_code(403);
         exit('Forbidden');
     }
+    $isPerRow = ($action === 'sample_csv_per_row' || trim((string)($_GET['mode'] ?? '')) === 'per_row');
     header('Content-Type: text/csv; charset=utf-8');
+    if ($isPerRow) {
+        header('Content-Disposition: attachment; filename="graphicafix_per_row_campaign_sample.csv"');
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['contact_person', 'company', 'email', 'subject', 'email_body']);
+        fputcsv($out, [
+            'Ahmed Khan',
+            'Apex Builders',
+            'ahmed@example.com',
+            'Website & Branding Refresh for Apex Builders',
+            "Hi Ahmed,\n\nI noticed Apex Builders recently expanded its residential portfolio. Our team at Graphicafix helps real estate brands modernize their websites and visual identity to generate higher-quality buyer inquiries.\n\nWould you be open to a quick 10-minute call this week?\n\nBest regards,\nGraphicafix Team",
+        ]);
+        fputcsv($out, [
+            'Sara Malik',
+            'Nova Studio',
+            'sara@example.com',
+            'Quick Idea for Nova Studio Digital Presence',
+            "Hi Sara,\n\nReally admired Nova Studio's recent showcase. We specialize in conversion-focused web design and social media campaigns tailored for creative studios.\n\nHappy to send over 2–3 tailored ideas for Nova Studio if you're interested.\n\nWarm regards,\nGraphicafix Team",
+        ]);
+        fputcsv($out, [
+            'Metro Retail',
+            'Metro Retail',
+            'marketing@metroretail.example.com',
+            'Boosting Online Sales for Metro Retail',
+            "Hello Metro Retail Team,\n\nWe've helped retail businesses streamline their e-commerce storefront and ad creatives for stronger ROI.\n\nLet us know if you'd like a complimentary quick audit of your current digital channels.\n\nRegards,\nGraphicafix Team",
+        ]);
+        fclose($out);
+        exit;
+    }
     header('Content-Disposition: attachment; filename="graphicafix_campaign_sample.csv"');
     echo "email,name,company,service,offer_code\r\n";
     echo "ahmed@example.com,Ahmed Khan,Apex Builders,Brand Identity,GFX20\r\n";
@@ -105,10 +134,16 @@ try {
                 exit;
             }
 
+            $csvMode = trim((string)($_POST['csv_mode'] ?? 'template'));
+            $requirePerRow = ($csvMode === 'per_row');
             $suppressed = gfx_marketing_get_suppressed_map($conn);
-            $parsed = gfx_marketing_parse_csv_string($csvText, $suppressed, 10000);
+            $parsed = gfx_marketing_parse_csv_string($csvText, $suppressed, 10000, $requirePerRow);
             if (empty($parsed['ok'])) {
                 echo json_encode(['ok' => false, 'message' => $parsed['error'] ?? 'Failed to parse CSV.']);
+                exit;
+            }
+            if ($requirePerRow && empty($parsed['recipients'])) {
+                echo json_encode(['ok' => false, 'message' => 'No valid rows found with an email, subject, and email body. Check your CSV columns and values.']);
                 exit;
             }
 
@@ -127,19 +162,27 @@ try {
             file_put_contents(
                 $tmpDir . DIRECTORY_SEPARATOR . "csv_{$userId}_{$token}.json",
                 json_encode([
-                    'merge_fields' => $parsed['merge_fields'],
-                    'stats'        => $parsed['stats'],
-                    'recipients'   => $parsed['recipients'],
+                    'csv_mode'            => $csvMode,
+                    'subject_column'      => $parsed['subject_column'] ?? null,
+                    'body_column'         => $parsed['body_column'] ?? null,
+                    'has_per_row_content' => !empty($parsed['has_per_row_content']),
+                    'merge_fields'        => $parsed['merge_fields'],
+                    'stats'               => $parsed['stats'],
+                    'recipients'          => $parsed['recipients'],
                 ])
             );
 
             echo json_encode([
-                'ok'           => true,
-                'csv_token'    => $token,
-                'columns'      => $parsed['columns'],
-                'merge_fields' => $parsed['merge_fields'],
-                'stats'        => $parsed['stats'],
-                'samples'      => array_slice($parsed['recipients'], 0, 8),
+                'ok'                  => true,
+                'csv_token'           => $token,
+                'csv_mode'            => $csvMode,
+                'columns'             => $parsed['columns'],
+                'subject_column'      => $parsed['subject_column'] ?? null,
+                'body_column'         => $parsed['body_column'] ?? null,
+                'has_per_row_content' => !empty($parsed['has_per_row_content']),
+                'merge_fields'        => $parsed['merge_fields'],
+                'stats'               => $parsed['stats'],
+                'samples'             => array_slice($parsed['recipients'], 0, $requirePerRow ? 15 : 8),
             ]);
             break;
 
@@ -231,15 +274,19 @@ try {
         // ── 5. Create & queue a personalized campaign (and optionally process first batch immediately) ──
         case 'create_campaign':
             $subject        = trim((string)($_POST['subject'] ?? ''));
+            $campaignName   = trim((string)($_POST['campaign_name'] ?? ''));
             $category       = trim((string)($_POST['category'] ?? 'Newsletter'));
             $bodyHtml       = trim((string)($_POST['body_html'] ?? ''));
             $audienceMode   = trim((string)($_POST['audience_mode'] ?? 'Subscribers'));
+            $campaignMode   = trim((string)($_POST['campaign_mode'] ?? 'template'));
             $csvToken       = preg_replace('/[^a-f0-9]/', '', (string)($_POST['csv_token'] ?? ''));
             $csvLabel       = trim((string)($_POST['csv_label'] ?? 'CSV Upload'));
             $pasteText      = trim((string)($_POST['paste_list'] ?? ''));
             $startImmediate = !empty($_POST['send_first_batch']);
 
-            if ($subject === '' || $bodyHtml === '' || $bodyHtml === '<p><br></p>') {
+            $isPerRowMode = ($campaignMode === 'csv_per_row' || $audienceMode === 'csv_per_row' || $audienceMode === 'paste_per_row');
+
+            if (!$isPerRowMode && ($subject === '' || $bodyHtml === '' || $bodyHtml === '<p><br></p>')) {
                 echo json_encode(['ok' => false, 'message' => 'Subject and message body are required.']);
                 exit;
             }
@@ -254,7 +301,7 @@ try {
             $mergeFields = ['first_name', 'name', 'email', 'company'];
             $audienceTag = $audienceMode;
 
-            if ($audienceMode === 'csv_upload') {
+            if ($audienceMode === 'csv_upload' || $audienceMode === 'csv_per_row') {
                 $tmpPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gfx_csv_uploads' . DIRECTORY_SEPARATOR . "csv_{$userId}_{$csvToken}.json";
                 if ($csvToken === '' || !is_file($tmpPath)) {
                     echo json_encode(['ok' => false, 'message' => 'Uploaded CSV session expired. Please re-upload your CSV file.']);
@@ -267,18 +314,19 @@ try {
                 }
                 $recipients  = $staged['recipients'];
                 $mergeFields = $staged['merge_fields'] ?? $mergeFields;
-                $audienceTag = 'CSV: ' . substr($csvLabel !== '' ? $csvLabel : 'Uploaded List', 0, 80);
+                $prefix      = $isPerRowMode ? 'CSV Per-Row: ' : 'CSV: ';
+                $audienceTag = $prefix . substr($csvLabel !== '' ? $csvLabel : 'Uploaded List', 0, 80);
                 @unlink($tmpPath);
-            } elseif ($audienceMode === 'paste_list') {
+            } elseif ($audienceMode === 'paste_list' || $audienceMode === 'paste_per_row') {
                 $suppressed = gfx_marketing_get_suppressed_map($conn);
-                $parsed = gfx_marketing_parse_csv_string($pasteText, $suppressed, 5000);
+                $parsed = gfx_marketing_parse_csv_string($pasteText, $suppressed, 5000, $isPerRowMode);
                 if (empty($parsed['ok']) || empty($parsed['recipients'])) {
                     echo json_encode(['ok' => false, 'message' => $parsed['error'] ?? 'No valid recipients found in pasted list.']);
                     exit;
                 }
                 $recipients  = $parsed['recipients'];
                 $mergeFields = $parsed['merge_fields'] ?? $mergeFields;
-                $audienceTag = 'Custom Pasted List';
+                $audienceTag = $isPerRowMode ? 'Pasted Per-Row CSV' : 'Custom Pasted List';
             } else {
                 $audRes = gfx_marketing_fetch_audience($conn, $audienceMode);
                 $recipients = $audRes['recipients'];
@@ -295,13 +343,33 @@ try {
             $finalRecipients = [];
             foreach ($recipients as $rc) {
                 $em = strtolower(trim((string)($rc['email'] ?? '')));
-                if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL) && !isset($suppressed[$em])) {
-                    $finalRecipients[] = $rc;
+                if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL) || isset($suppressed[$em])) {
+                    continue;
                 }
+                if ($isPerRowMode) {
+                    $rSub  = trim((string)($rc['subject'] ?? ''));
+                    $rBody = trim((string)($rc['body'] ?? ''));
+                    if ($rSub === '' || $rBody === '') {
+                        continue;
+                    }
+                }
+                $finalRecipients[] = $rc;
             }
             if (empty($finalRecipients)) {
-                echo json_encode(['ok' => false, 'message' => 'All recipients in this audience are currently on the suppression/unsubscribe list.']);
+                echo json_encode(['ok' => false, 'message' => $isPerRowMode
+                    ? 'No eligible recipients with both Subject and Email Body remain (others were suppressed or incomplete).'
+                    : 'All recipients in this audience are currently on the suppression/unsubscribe list.']);
                 exit;
+            }
+
+            if ($isPerRowMode) {
+                $campaignMode = 'csv_per_row';
+                $subject = $campaignName !== ''
+                    ? substr($campaignName, 0, 250)
+                    : ('Per-Row CSV Campaign: ' . substr($csvLabel !== '' ? $csvLabel : date('M d, Y H:i'), 0, 200));
+                $bodyHtml = 'Per-row custom subjects and email bodies imported from CSV (' . count($finalRecipients) . ' unique emails).';
+            } else {
+                $campaignMode = 'template';
             }
 
             $conn->begin_transaction();
@@ -316,14 +384,14 @@ try {
 
                 $stIns = $conn->prepare("
                     INSERT INTO `newsletter_broadcasts`
-                    (`admin_id`, `admin_name`, `subject`, `category`, `body_content`, `recipient_count`, `target_audience`, `status`, `sent_count`, `failed_count`, `skipped_count`, `from_email`, `from_name`, `reply_to`, `merge_fields_json`, `sent_at`)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, NOW())
+                    (`admin_id`, `admin_name`, `subject`, `category`, `body_content`, `recipient_count`, `target_audience`, `status`, `sent_count`, `failed_count`, `skipped_count`, `from_email`, `from_name`, `reply_to`, `merge_fields_json`, `campaign_mode`, `sent_at`)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, NOW())
                 ");
                 $stIns->bind_param(
-                    'issssissssss',
+                    'issssisssssss',
                     $userId, $adminName, $subject, $category, $bodyHtml,
                     $totalCnt, $audienceTag, $initStatus,
-                    $fromEmail, $fromName, $replyTo, $mergeJson
+                    $fromEmail, $fromName, $replyTo, $mergeJson, $campaignMode
                 );
                 if (!$stIns->execute()) {
                     throw new RuntimeException('Failed to create campaign: ' . $stIns->error);
@@ -332,12 +400,14 @@ try {
                 $stIns->close();
 
                 // Batch insert queue rows
-                $stQ = $conn->prepare("INSERT INTO `newsletter_campaign_queue` (`campaign_id`, `recipient_email`, `recipient_name`, `merge_data_json`, `status`) VALUES (?, ?, ?, ?, 'pending')");
+                $stQ = $conn->prepare("INSERT INTO `newsletter_campaign_queue` (`campaign_id`, `recipient_email`, `recipient_name`, `custom_subject`, `custom_body`, `merge_data_json`, `status`) VALUES (?, ?, ?, ?, ?, ?, 'pending')");
                 foreach ($finalRecipients as $rc) {
-                    $rEmail = strtolower(trim((string)$rc['email']));
-                    $rName  = substr(trim((string)($rc['name'] ?? '')), 0, 150);
-                    $rMerge = json_encode($rc['merge'] ?? ['email' => $rEmail, 'name' => $rName]);
-                    $stQ->bind_param('isss', $campaignId, $rEmail, $rName, $rMerge);
+                    $rEmail  = strtolower(trim((string)$rc['email']));
+                    $rName   = substr(trim((string)($rc['name'] ?? '')), 0, 150);
+                    $rSub    = $isPerRowMode ? substr(trim((string)($rc['subject'] ?? '')), 0, 255) : null;
+                    $rBody   = $isPerRowMode ? (string)($rc['body'] ?? '') : null;
+                    $rMerge  = json_encode($rc['merge'] ?? ['email' => $rEmail, 'name' => $rName]);
+                    $stQ->bind_param('isssss', $campaignId, $rEmail, $rName, $rSub, $rBody, $rMerge);
                     if (!$stQ->execute()) {
                         throw new RuntimeException('Failed to queue recipient: ' . $stQ->error);
                     }
@@ -433,7 +503,7 @@ try {
                 echo json_encode(['ok' => false, 'message' => 'Invalid campaign ID.']);
                 exit;
             }
-            $st = $conn->prepare("SELECT id, recipient_email, recipient_name, status, attempts, last_error, sent_at FROM `newsletter_campaign_queue` WHERE `campaign_id` = ? ORDER BY FIELD(`status`, 'failed', 'pending', 'sent', 'skipped'), `id` ASC LIMIT 250");
+            $st = $conn->prepare("SELECT id, recipient_email, recipient_name, custom_subject, status, attempts, last_error, sent_at FROM `newsletter_campaign_queue` WHERE `campaign_id` = ? ORDER BY FIELD(`status`, 'failed', 'pending', 'sent', 'skipped'), `id` ASC LIMIT 250");
             $st->bind_param('i', $cid);
             $st->execute();
             $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);

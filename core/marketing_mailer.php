@@ -52,6 +52,7 @@ if (!function_exists('ensure_marketing_schema')) {
             `from_name` VARCHAR(150) NULL DEFAULT NULL,
             `reply_to` VARCHAR(255) NULL DEFAULT NULL,
             `merge_fields_json` TEXT NULL DEFAULT NULL,
+            `campaign_mode` VARCHAR(30) NOT NULL DEFAULT 'template',
             `started_at` DATETIME NULL DEFAULT NULL,
             `completed_at` DATETIME NULL DEFAULT NULL,
             `sent_at` DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -91,6 +92,8 @@ if (!function_exists('ensure_marketing_schema')) {
             `campaign_id` INT NOT NULL,
             `recipient_email` VARCHAR(255) NOT NULL,
             `recipient_name` VARCHAR(150) NULL DEFAULT NULL,
+            `custom_subject` VARCHAR(255) NULL DEFAULT NULL,
+            `custom_body` LONGTEXT NULL DEFAULT NULL,
             `merge_data_json` LONGTEXT NULL DEFAULT NULL,
             `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
             `attempts` TINYINT NOT NULL DEFAULT 0,
@@ -139,7 +142,8 @@ if (!function_exists('ensure_marketing_schema')) {
             'from_name'         => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `from_name` VARCHAR(150) NULL DEFAULT NULL AFTER `from_email`",
             'reply_to'          => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `reply_to` VARCHAR(255) NULL DEFAULT NULL AFTER `from_name`",
             'merge_fields_json' => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `merge_fields_json` TEXT NULL DEFAULT NULL AFTER `reply_to`",
-            'started_at'        => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `started_at` DATETIME NULL DEFAULT NULL AFTER `merge_fields_json`",
+            'campaign_mode'     => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `campaign_mode` VARCHAR(30) NOT NULL DEFAULT 'template' AFTER `merge_fields_json`",
+            'started_at'        => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `started_at` DATETIME NULL DEFAULT NULL AFTER `campaign_mode`",
             'completed_at'      => "ALTER TABLE `newsletter_broadcasts` ADD COLUMN `completed_at` DATETIME NULL DEFAULT NULL AFTER `started_at`",
         ];
         foreach ($bcPatches as $col => $ddl) {
@@ -154,6 +158,22 @@ if (!function_exists('ensure_marketing_schema')) {
 
         // Ensure default settings row id=1 exists
         @$conn->query("INSERT IGNORE INTO `newsletter_smtp_settings` (`id`) VALUES (1)");
+
+        // Auto-patch existing newsletter_campaign_queue columns for per-row custom subject/body
+        $qCols = [];
+        $r3 = @$conn->query("SHOW COLUMNS FROM `newsletter_campaign_queue`");
+        if ($r3 instanceof mysqli_result) {
+            $qCols = array_column($r3->fetch_all(MYSQLI_ASSOC), 'Field');
+        }
+        $qPatches = [
+            'custom_subject' => "ALTER TABLE `newsletter_campaign_queue` ADD COLUMN `custom_subject` VARCHAR(255) NULL DEFAULT NULL AFTER `recipient_name`",
+            'custom_body'    => "ALTER TABLE `newsletter_campaign_queue` ADD COLUMN `custom_body` LONGTEXT NULL DEFAULT NULL AFTER `custom_subject`",
+        ];
+        foreach ($qPatches as $col => $ddl) {
+            if (!in_array($col, $qCols, true)) {
+                @$conn->query($ddl);
+            }
+        }
 
         $done = true;
         return true;
@@ -286,9 +306,11 @@ if (!function_exists('gfx_marketing_extract_first_name')) {
 if (!function_exists('gfx_marketing_parse_csv_string')) {
     /**
      * Parse raw CSV text into deduplicated, validated, personalized recipient rows.
-     * Auto-detects comma/semicolon/tab delimiter, UTF-8 BOM, email column, and preserves ALL CSV columns as merge variables.
+     * Auto-detects comma/semicolon/tab delimiter, UTF-8 BOM, email/subject/body columns,
+     * and preserves ALL CSV columns as merge variables.
+     * When $requirePerRowContent is true, requires per-row subject & body columns and skips rows missing either.
      */
-    function gfx_marketing_parse_csv_string(string $csvContent, array $suppressedMap = [], int $maxRows = 10000): array {
+    function gfx_marketing_parse_csv_string(string $csvContent, array $suppressedMap = [], int $maxRows = 10000, bool $requirePerRowContent = false): array {
         // Strip UTF-8 BOM
         $csvContent = preg_replace('/^\xEF\xBB\xBF/', '', $csvContent);
         $csvContent = str_replace(["\r\n", "\r"], "\n", (string)$csvContent);
@@ -341,8 +363,8 @@ if (!function_exists('gfx_marketing_parse_csv_string')) {
             }
         }
 
-        // Detect email column index
-        $emailCandidates = ['email', 'e_mail', 'email_address', 'mail', 'contact_email', 'work_email', 'client_email'];
+        // Detect email column index (exclude email_subject / email_body / email_message / email_content)
+        $emailCandidates = ['email', 'e_mail', 'email_address', 'mail', 'contact_email', 'work_email', 'client_email', 'recipient_email', 'to_email'];
         $emailIdx = null;
         foreach ($emailCandidates as $cand) {
             $pos = array_search($cand, $colKeys, true);
@@ -353,6 +375,9 @@ if (!function_exists('gfx_marketing_parse_csv_string')) {
         }
         if ($emailIdx === null) {
             foreach ($colKeys as $i => $k) {
+                if (preg_match('/(subject|body|message|content|text|html)/', $k)) {
+                    continue;
+                }
                 if (strpos($k, 'email') !== false || strpos($k, 'mail') !== false) {
                     $emailIdx = (int)$i;
                     break;
@@ -360,15 +385,64 @@ if (!function_exists('gfx_marketing_parse_csv_string')) {
             }
         }
 
+        // Detect optional per-row Subject and Email Body columns
+        $subjectCandidates = ['subject', 'email_subject', 'subject_line', 'mail_subject', 'email_title', 'title'];
+        $subjectIdx = null;
+        foreach ($subjectCandidates as $cand) {
+            $pos = array_search($cand, $colKeys, true);
+            if ($pos !== false) {
+                $subjectIdx = (int)$pos;
+                break;
+            }
+        }
+        if ($subjectIdx === null) {
+            foreach ($colKeys as $i => $k) {
+                if (strpos($k, 'subject') !== false) {
+                    $subjectIdx = (int)$i;
+                    break;
+                }
+            }
+        }
+
+        $bodyCandidates = ['email_body', 'body', 'body_html', 'body_text', 'email_message', 'message', 'email_content', 'content', 'mail_body', 'message_body'];
+        $bodyIdx = null;
+        foreach ($bodyCandidates as $cand) {
+            $pos = array_search($cand, $colKeys, true);
+            if ($pos !== false) {
+                $bodyIdx = (int)$pos;
+                break;
+            }
+        }
+        if ($bodyIdx === null) {
+            foreach ($colKeys as $i => $k) {
+                if (strpos($k, 'body') !== false || strpos($k, 'message') !== false) {
+                    $bodyIdx = (int)$i;
+                    break;
+                }
+            }
+        }
+
+        if ($requirePerRowContent) {
+            if ($subjectIdx === null) {
+                fclose($fp);
+                return ['ok' => false, 'error' => 'Could not find a Subject column in the CSV. Add a column named "subject" (or "email_subject").'];
+            }
+            if ($bodyIdx === null) {
+                fclose($fp);
+                return ['ok' => false, 'error' => 'Could not find an Email Body column in the CSV. Add a column named "email_body" (or "body" / "message").'];
+            }
+        }
+
         $recipients = [];
         $seenEmails = [];
         $stats = [
-            'total_rows'      => 0,
-            'valid_count'     => 0,
-            'invalid_count'   => 0,
-            'duplicate_count' => 0,
-            'suppressed_count'=> 0,
-            'truncated'       => false,
+            'total_rows'            => 0,
+            'valid_count'           => 0,
+            'invalid_count'         => 0,
+            'duplicate_count'       => 0,
+            'suppressed_count'      => 0,
+            'missing_content_count' => 0,
+            'truncated'             => false,
         ];
 
         while (($row = fgetcsv($fp, 0, $delimiter)) !== false) {
@@ -426,24 +500,55 @@ if (!function_exists('gfx_marketing_parse_csv_string')) {
             $merge['email'] = $email;
 
             // Populate standard aliases (name, first_name, company) cleanly
-            $fullName = $merge['name']
-                ?? ($merge['full_name']
-                ?? ($merge['client_name']
-                ?? ($merge['contact_name']
-                ?? trim(($merge['first_name'] ?? '') . ' ' . ($merge['last_name'] ?? '')))));
-            $merge['name'] = trim((string)$fullName);
+            $companyVal = '';
+            foreach (['company', 'company_name', 'organization', 'business', 'brand'] as $ck) {
+                if (!empty($merge[$ck])) {
+                    $companyVal = trim((string)$merge[$ck]);
+                    break;
+                }
+            }
+            $merge['company'] = $companyVal;
+
+            $fullName = '';
+            foreach (['name', 'full_name', 'contact_person', 'contact_name', 'contact_person_company', 'contact_person_company_name', 'client_name', 'recipient_name', 'person', 'contact', 'recipient'] as $nk) {
+                if (!empty($merge[$nk])) {
+                    $fullName = trim((string)$merge[$nk]);
+                    break;
+                }
+            }
+            if ($fullName === '') {
+                $fullName = trim(($merge['first_name'] ?? '') . ' ' . ($merge['last_name'] ?? ''));
+            }
+            if ($fullName === '' && $companyVal !== '') {
+                $fullName = $companyVal;
+            }
+            $merge['name'] = $fullName;
             if (empty($merge['first_name'])) {
                 $merge['first_name'] = gfx_marketing_extract_first_name($merge['name']);
             }
-            if (empty($merge['company'])) {
-                $merge['company'] = $merge['company_name'] ?? ($merge['organization'] ?? ($merge['business'] ?? ''));
+
+            $rowSubject = ($subjectIdx !== null && isset($row[$subjectIdx])) ? trim((string)$row[$subjectIdx]) : '';
+            $rowBody    = ($bodyIdx !== null && isset($row[$bodyIdx])) ? trim((string)$row[$bodyIdx]) : '';
+
+            if ($requirePerRowContent && ($rowSubject === '' || $rowBody === '')) {
+                $stats['missing_content_count']++;
+                continue;
             }
 
-            $recipients[] = [
-                'email' => $email,
-                'name'  => $merge['name'],
-                'merge' => $merge,
+            $rec = [
+                'email'   => $email,
+                'name'    => $merge['name'],
+                'company' => $merge['company'],
+                'merge'   => $merge,
             ];
+            if ($subjectIdx !== null) {
+                $rec['subject'] = $rowSubject;
+            }
+            if ($bodyIdx !== null) {
+                $rec['body'] = $rowBody;
+            }
+
+            $recipients[] = $rec;
             $stats['valid_count']++;
         }
 
@@ -462,12 +567,15 @@ if (!function_exists('gfx_marketing_parse_csv_string')) {
         }
 
         return [
-            'ok'           => true,
-            'delimiter'    => $delimiter,
-            'columns'      => $colKeys,
-            'merge_fields' => $mergeFields,
-            'stats'        => $stats,
-            'recipients'   => $recipients,
+            'ok'                  => true,
+            'delimiter'           => $delimiter,
+            'columns'             => $colKeys,
+            'merge_fields'        => $mergeFields,
+            'subject_column'      => $subjectIdx !== null ? $colKeys[$subjectIdx] : null,
+            'body_column'         => $bodyIdx !== null ? $colKeys[$bodyIdx] : null,
+            'has_per_row_content' => ($subjectIdx !== null && $bodyIdx !== null),
+            'stats'               => $stats,
+            'recipients'          => $recipients,
         ];
     }
 }
@@ -506,6 +614,41 @@ if (!function_exists('gfx_marketing_render_template')) {
 
             return $escapeHtml ? htmlspecialchars($val, ENT_QUOTES, 'UTF-8') : $val;
         }, $template);
+    }
+}
+
+if (!function_exists('gfx_marketing_format_body_html')) {
+    /**
+     * Render a body string (either HTML from the rich editor or plain-text/HTML from a per-row CSV)
+     * into clean, safe HTML ready to embed inside the branded email wrapper.
+     */
+    function gfx_marketing_format_body_html(string $bodyTemplate, array $mergeData = []): string {
+        $trimmed = trim($bodyTemplate);
+        if ($trimmed === '') {
+            return '';
+        }
+        // Detect if body already contains common HTML formatting tags
+        $looksHtml = (bool)preg_match('/<\s*(p|br|div|ul|ol|li|table|h[1-6]|a|strong|b|em|i|span)\b/i', $trimmed);
+        if ($looksHtml) {
+            $rendered = gfx_marketing_render_template($trimmed, $mergeData, true);
+            // Strip any dangerous script/iframe/style tags from CSV-sourced HTML
+            $rendered = (string)preg_replace('/<\s*(script|iframe|object|embed)\b[^>]*>.*?<\s*\/\s*\1\s*>/is', '', $rendered);
+            $rendered = (string)preg_replace('/\son[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $rendered);
+            return $rendered;
+        }
+        // Plain-text body: render {{vars}} first, then escape HTML and convert paragraphs & line breaks cleanly
+        $rendered = gfx_marketing_render_template($trimmed, $mergeData, false);
+        $rendered = str_replace(["\r\n", "\r"], "\n", $rendered);
+        $paras = preg_split('/\n{2,}/', $rendered) ?: [$rendered];
+        $htmlParts = [];
+        foreach ($paras as $p) {
+            $p = trim($p);
+            if ($p === '') continue;
+            $safe = htmlspecialchars($p, ENT_QUOTES, 'UTF-8');
+            $safe = nl2br($safe, false);
+            $htmlParts[] = '<p style="margin:0 0 14px 0;">' . $safe . '</p>';
+        }
+        return implode("\n", $htmlParts);
     }
 }
 
@@ -925,7 +1068,7 @@ if (!function_exists('gfx_marketing_send_single_email')) {
         if (!isset($mergeData['name'])) $mergeData['name'] = $toName;
 
         $renderedSubject = gfx_marketing_render_template($subjectTemplate, $mergeData, false);
-        $renderedBody    = gfx_marketing_render_template($bodyTemplateHtml, $mergeData, true);
+        $renderedBody    = gfx_marketing_format_body_html($bodyTemplateHtml, $mergeData);
         $fullHtml        = gfx_marketing_build_email_html(
             $renderedSubject,
             $renderedBody,
@@ -1109,14 +1252,21 @@ if (!function_exists('gfx_marketing_process_batch')) {
                 $merge = json_decode((string)($item['merge_data_json'] ?? '{}'), true);
                 if (!is_array($merge)) $merge = [];
 
+                $effectiveSubject = (isset($item['custom_subject']) && trim((string)$item['custom_subject']) !== '')
+                    ? (string)$item['custom_subject']
+                    : (string)$item['c_subject'];
+                $effectiveBody = (isset($item['custom_body']) && trim((string)$item['custom_body']) !== '')
+                    ? (string)$item['custom_body']
+                    : (string)$item['c_body'];
+
                 try {
                     $sendRes = gfx_marketing_send_single_email(
                         $smtp,
                         $smtpCfg,
                         $email,
                         $name,
-                        (string)$item['c_subject'],
-                        (string)$item['c_body'],
+                        $effectiveSubject,
+                        $effectiveBody,
                         (string)($item['c_category'] ?: 'Newsletter'),
                         $merge,
                         $cid
