@@ -295,11 +295,23 @@ $core_pillars = [
 
 <style>
 /* ── Services Page Extensions on Universal Design System ── */
+html,
+body {
+    overflow-x: hidden !important;
+    max-width: 100%;
+}
+.srv-page {
+    overflow-x: hidden;
+    width: 100%;
+    max-width: 100%;
+}
 
 /* Discount Ticker */
 .discount-strip {
     background: var(--gfx-accent);
     overflow: hidden;
+    width: 100%;
+    max-width: 100%;
     border-bottom: 1px solid rgba(2, 68, 66, 0.08);
 }
 .discount-track {

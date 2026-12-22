@@ -1449,34 +1449,140 @@ body {
 })();
 </script>
 
-<!-- Upgraded Client Logos Section -->
+<!-- Upgraded Client Logos Section (Clean Floating Capsule Showcase) -->
+<style>
+.gfx-trusted-shell {
+    background: #ffffff;
+    border: 1px solid rgba(2, 68, 66, 0.09);
+    border-radius: 26px;
+    padding: 26px 0 24px;
+    box-shadow: 0 10px 30px rgba(2, 68, 66, 0.05);
+    overflow: hidden;
+    position: relative;
+}
+.gfx-trusted-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    padding: 0 20px;
+}
+.gfx-trusted-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: #edf7ea;
+    color: #024442;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.gfx-trusted-pill::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #024442;
+}
+.gfx-trusted-shell .logo-slider {
+    padding: 4px 0;
+}
+.gfx-trusted-shell .logo-fade-left {
+    width: 110px;
+    background: linear-gradient(to right, #ffffff 20%, rgba(255, 255, 255, 0) 100%);
+}
+.gfx-trusted-shell .logo-fade-right {
+    width: 110px;
+    background: linear-gradient(to left, #ffffff 20%, rgba(255, 255, 255, 0) 100%);
+}
+.gfx-trusted-shell .logo-track {
+    gap: 32px;
+    animation: clientLogoGlide 28s linear infinite;
+}
+.gfx-trusted-shell .client-logo-wrapper {
+    height: 58px;
+    min-width: 148px;
+    padding: 8px 18px;
+    border-radius: 14px;
+    background: #F8FAF8;
+    border: 1px solid rgba(2, 68, 66, 0.06);
+    transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
+}
+.gfx-trusted-shell .client-logo-wrapper:hover {
+    background: #edf7ea;
+    border-color: rgba(2, 68, 66, 0.18);
+    transform: translateY(-2px);
+}
+.gfx-trusted-shell .client-logo {
+    max-height: 36px;
+    max-width: 118px;
+    filter: grayscale(100%);
+    opacity: 0.65;
+}
+.gfx-trusted-shell .client-logo-wrapper:hover .client-logo {
+    filter: grayscale(0%);
+    opacity: 1;
+    transform: scale(1.04);
+}
+@media (max-width: 576px) {
+    .gfx-trusted-shell {
+        border-radius: 18px;
+        padding: 18px 0 16px;
+    }
+    .gfx-trusted-head {
+        margin-bottom: 12px;
+    }
+    .gfx-trusted-pill {
+        font-size: 10px;
+        padding: 4px 11px;
+    }
+    .gfx-trusted-shell .logo-fade-left,
+    .gfx-trusted-shell .logo-fade-right {
+        width: 46px;
+    }
+    .gfx-trusted-shell .logo-track {
+        gap: 14px;
+    }
+    .gfx-trusted-shell .client-logo-wrapper {
+        height: 46px;
+        min-width: 114px;
+        padding: 6px 12px;
+        border-radius: 11px;
+    }
+    .gfx-trusted-shell .client-logo {
+        max-height: 28px;
+        max-width: 92px;
+    }
+}
+</style>
+
 <section class="trusted-by" id="trustedBy">
     <div class="container">
-        <div class="trusted-header text-center">
-            <p class="trusted-label">
-                <span class="trusted-line"></span>
-                <span>TRUSTED BY INDUSTRY LEADERS &amp; GROWING BRANDS</span>
-                <span class="trusted-line"></span>
-            </p>
-        </div>
-    </div>
-    
-    <div class="logo-slider">
-        <!-- Edge Gradient Dissolve Masks -->
-        <div class="logo-fade logo-fade-left"></div>
-        <div class="logo-fade logo-fade-right"></div>
+        <div class="gfx-trusted-shell" data-aos="fade-up">
+            <div class="gfx-trusted-head">
+                <span class="gfx-trusted-pill">Trusted By Industry Leaders &amp; Growing Brands</span>
+            </div>
 
-        <div class="logo-track">
-           <?php
-               // Loop 4 times for silky smooth infinite loop on all display sizes
-            for ($repeat = 0; $repeat < 4; $repeat++) {
-                foreach ($logos as $index => $logoPath) {
-                    echo '<div class="client-logo-wrapper">';
-                    echo '<img src="' . htmlspecialchars($logoPath) . '" alt="Client partner brand logo" class="client-logo" loading="lazy">';
-                    echo '</div>';
-                }
-            }
-            ?>
+            <div class="logo-slider">
+                <div class="logo-fade logo-fade-left"></div>
+                <div class="logo-fade logo-fade-right"></div>
+
+                <div class="logo-track">
+                   <?php
+                    for ($repeat = 0; $repeat < 4; $repeat++) {
+                        foreach ($logos as $index => $logoPath) {
+                            echo '<div class="client-logo-wrapper">';
+                            echo '<img src="' . htmlspecialchars($logoPath) . '" alt="Client partner brand logo" class="client-logo" loading="lazy">';
+                            echo '</div>';
+                        }
+                    }
+                    ?>
+                </div>
+            </div>
         </div>
     </div>
 </section>
@@ -2696,38 +2802,244 @@ $gfxProcessSteps = [
   </section>
 
 </section>
-    <section class="faq-section">
-        <div class="faq-header">
-            <div class="faq-header-small">FAQ</div>
-            <h2 class="faq-header-title">Frequently Asked Questions <span>About Our Services</span></h2>
-        </div>
+<style>
+/* ── UPGRADED SPLIT EDITORIAL FAQ SECTION ── */
+.gfx-faq-section {
+    padding: 84px 0 64px;
+    background: #F8FAF8;
+}
+.gfx-faq-grid {
+    display: grid;
+    grid-template-columns: 0.78fr 1.22fr;
+    gap: clamp(28px, 5vw, 64px);
+    align-items: start;
+}
+.gfx-faq-sticky {
+    position: sticky;
+    top: 112px;
+}
+.gfx-faq-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: #edf7ea;
+    color: #024442;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+}
+.gfx-faq-title {
+    font-size: clamp(1.85rem, 3.6vw, 2.85rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+    color: #0b1f1e;
+    margin: 0 0 14px 0;
+}
+.gfx-faq-title span {
+    position: relative;
+    display: inline-block;
+    color: #024442;
+    z-index: 1;
+}
+.gfx-faq-title span::after {
+    content: '';
+    position: absolute;
+    left: -2%;
+    bottom: 0.08em;
+    width: 104%;
+    height: 0.28em;
+    background: #B6F763;
+    border-radius: 4px;
+    z-index: -1;
+}
+.gfx-faq-sub {
+    font-size: 0.96rem;
+    line-height: 1.62;
+    color: #556b68;
+    margin: 0 0 22px 0;
+    max-width: 360px;
+}
+.gfx-faq-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid rgba(2, 68, 66, 0.16);
+    color: #024442 !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.gfx-faq-cta:hover {
+    background: #024442;
+    border-color: #024442;
+    color: #B6F763 !important;
+    transform: translateY(-1px);
+}
+.gfx-faq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.gfx-faq-section .faq-item {
+    background: #ffffff !important;
+    border: 1px solid rgba(2, 68, 66, 0.1) !important;
+    border-radius: 20px !important;
+    margin: 0 !important;
+    box-shadow: 0 6px 20px rgba(2, 68, 66, 0.04) !important;
+    overflow: hidden;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.gfx-faq-section .faq-item.active {
+    border-color: #024442 !important;
+    box-shadow: 0 14px 32px rgba(2, 68, 66, 0.08) !important;
+}
+.gfx-faq-section .faq-question {
+    display: grid !important;
+    grid-template-columns: 34px 1fr 32px;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 22px !important;
+    cursor: pointer;
+    background: transparent !important;
+}
+.gfx-faq-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #0a635f;
+}
+.gfx-faq-section .faq-question-text {
+    font-size: 1.04rem !important;
+    font-weight: 700 !important;
+    color: #0b1f1e !important;
+    line-height: 1.38;
+}
+.gfx-faq-plus {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #F4F7F5;
+    color: #024442;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease;
+}
+.gfx-faq-section .faq-item.active .gfx-faq-plus {
+    transform: rotate(45deg);
+    background: #024442;
+    color: #B6F763;
+}
+.gfx-faq-section .faq-answer {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.35s ease;
+}
+.gfx-faq-section .faq-item.active .faq-answer {
+    max-height: 500px;
+}
+.gfx-faq-section .faq-answer-text {
+    padding: 0 22px 20px 68px !important;
+    font-size: 0.94rem !important;
+    line-height: 1.66 !important;
+    color: #4f6663 !important;
+}
+@media (max-width: 991.98px) {
+    .gfx-faq-grid {
+        grid-template-columns: 1fr;
+        gap: 24px;
+    }
+    .gfx-faq-sticky {
+        position: static;
+    }
+}
+@media (max-width: 575.98px) {
+    .gfx-faq-section {
+        padding: 40px 0 28px !important;
+    }
+    .gfx-faq-title {
+        font-size: 1.6rem !important;
+    }
+    .gfx-faq-sub {
+        font-size: 0.86rem;
+        margin-bottom: 16px;
+    }
+    .gfx-faq-section .faq-item {
+        border-radius: 16px !important;
+    }
+    .gfx-faq-section .faq-question {
+        grid-template-columns: 26px 1fr 28px;
+        gap: 10px;
+        padding: 15px 14px !important;
+    }
+    .gfx-faq-section .faq-question-text {
+        font-size: 0.93rem !important;
+    }
+    .gfx-faq-plus {
+        width: 28px;
+        height: 28px;
+        font-size: 14px;
+    }
+    .gfx-faq-section .faq-answer-text {
+        padding: 0 14px 16px 50px !important;
+        font-size: 0.86rem !important;
+    }
+}
+</style>
 
-        <div class="faq-container">
-            <?php
-            // Fetch all FAQs
-            $faqQuery = "SELECT id, question, answer FROM faqs ORDER BY created_at DESC";
-            $result = ($conn instanceof mysqli) ? @$conn->query($faqQuery) : false;
-            if ($result && $result->num_rows > 0): 
-            while ($faq = $result->fetch_assoc()):
-                $faqQuestion = htmlspecialchars($faq['question']);
-                $faqAnswer = htmlspecialchars($faq['answer']);
-            ?>
-               
-                <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text"><?= $faqQuestion ?></div>
-                    <div class="faq-icon"></div>
+    <section class="faq-section gfx-faq-section" id="faq">
+        <div class="container">
+            <div class="gfx-faq-grid">
+                <div class="gfx-faq-sticky" data-aos="fade-up">
+                    <div class="gfx-faq-eyebrow">FAQ</div>
+                    <h2 class="gfx-faq-title">Questions &amp; <span>Clarity.</span></h2>
+                    <p class="gfx-faq-sub">Everything you need to know about our services, timelines, pricing, and ongoing support.</p>
+                    <a href="https://wa.me/923454568986" target="_blank" rel="noopener noreferrer" class="gfx-faq-cta">
+                        <i class="fab fa-whatsapp"></i>
+                        <span>Ask Us Directly</span>
+                    </a>
                 </div>
-                <div class="faq-answer">
-                    <div class="faq-answer-text">
-                        <?= $faqAnswer ?>
+
+                <div class="gfx-faq-list" data-aos="fade-up">
+                    <?php
+                    $faqQuery = "SELECT id, question, answer FROM faqs ORDER BY created_at DESC";
+                    $result = ($conn instanceof mysqli) ? @$conn->query($faqQuery) : false;
+                    $faqIdx = 1;
+                    if ($result && $result->num_rows > 0):
+                    while ($faq = $result->fetch_assoc()):
+                        $faqQuestion = htmlspecialchars($faq['question']);
+                        $faqAnswer = htmlspecialchars($faq['answer']);
+                        $faqNum = str_pad((string)$faqIdx++, 2, '0', STR_PAD_LEFT);
+                    ?>
+                    <div class="faq-item">
+                        <div class="faq-question">
+                            <span class="gfx-faq-num"><?= $faqNum ?></span>
+                            <div class="faq-question-text"><?= $faqQuestion ?></div>
+                            <span class="gfx-faq-plus" aria-hidden="true">+</span>
+                        </div>
+                        <div class="faq-answer">
+                            <div class="faq-answer-text">
+                                <?= nl2br($faqAnswer) ?>
+                            </div>
+                        </div>
                     </div>
+                    <?php endwhile; ?>
+                    <?php else: ?>
+                      <div class="faq-item" style="padding:20px;text-align:center;color:#64748b;">No FAQs available yet.</div>
+                    <?php endif; ?>
                 </div>
             </div>
-            <?php endwhile; ?>
-            <?php else: ?>
-              <p class="faq-empty">No FAQs available yet.</p>
-            <?php endif; ?>
         </div>
     </section>
 <!-- ════ HIGH-CONVERSION NEWSLETTER MODAL ════ -->
