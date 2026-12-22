@@ -367,12 +367,12 @@ function appTimeAgo($dt) {
         </div>
         <div class="hr-header-actions">
             <?php if ($hrRecipientCount > 0): ?>
-                <span class="hr-notif-pill" title="Active HR role users receiving automatic email alerts for new CVs">
-                    <i class="fas fa-bell"></i> HR CV Alerts Active (<?= $hrRecipientCount ?> HR <?= $hrRecipientCount === 1 ? 'user' : 'users' ?>)
+                <span class="hr-notif-pill" title="Active users with HR / Job Applications module access receiving automatic email alerts for new CVs">
+                    <i class="fas fa-bell"></i> HR CV Alerts Active (<?= $hrRecipientCount ?> <?= $hrRecipientCount === 1 ? 'user' : 'users' ?>)
                 </span>
             <?php else: ?>
-                <span class="hr-notif-pill warn" title="Assign the 'hrm' role to at least one active user so they receive new CV email notifications">
-                    <i class="fas fa-exclamation-triangle"></i> No Active HR Role Users Found
+                <span class="hr-notif-pill warn" title="No active users currently have HR / Job Applications module access">
+                    <i class="fas fa-exclamation-triangle"></i> No HR Alert Recipients Found
                 </span>
             <?php endif; ?>
             <button type="button" class="hr-btn hr-btn-primary" onclick="openPosModal('add')">

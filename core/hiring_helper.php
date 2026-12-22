@@ -199,21 +199,38 @@ if (!function_exists('gfx_hiring_resolve_cv_url')) {
 
 if (!function_exists('gfx_hiring_get_hr_users')) {
     /**
-     * Strictly fetch ONLY active users with HR roles ('hrm', 'hr').
-     * Never returns super_admin, admin, pm, sales, or regular staff.
+     * Fetch all active staff users who have effective access to the HR / Job Applications module
+     * (either via role default — super_admin, admin, hrm — or via per-user module_overrides grant,
+     * excluding anyone with applications explicitly revoked).
      */
     function gfx_hiring_get_hr_users(mysqli $conn): array {
+        require_once __DIR__ . '/module_permissions.php';
         $users = [];
+
+        $hasOverridesCol = false;
+        $chk = @$conn->query("SHOW COLUMNS FROM `users` LIKE 'module_overrides'");
+        if ($chk instanceof mysqli_result && $chk->num_rows > 0) {
+            $hasOverridesCol = true;
+        }
+
+        $selectCols = $hasOverridesCol
+            ? "`user_id`, `name`, `email`, `role`, `module_overrides`"
+            : "`user_id`, `name`, `email`, `role`";
+
         $res = @$conn->query("
-            SELECT `user_id`, `name`, `email`, `role`
+            SELECT {$selectCols}
             FROM `users`
-            WHERE LOWER(TRIM(`role`)) IN ('hrm', 'hr')
-              AND (`status` = 'active' OR `status` IS NULL)
+            WHERE (`status` = 'active' OR `status` IS NULL)
+              AND LOWER(TRIM(`role`)) NOT IN ('student', 'client', 'client_sub')
             ORDER BY `user_id` ASC
         ");
         if ($res instanceof mysqli_result) {
             while ($row = $res->fetch_assoc()) {
-                $users[] = $row;
+                $r  = gfx_normalize_role($row['role'] ?? '');
+                $ov = $hasOverridesCol ? gfx_parse_module_overrides($row['module_overrides'] ?? null) : ['grant' => [], 'revoke' => []];
+                if (gfx_has_module_access($r, 'applications', $ov)) {
+                    $users[] = $row;
+                }
             }
         }
         return $users;
