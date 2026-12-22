@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../core/config.php';
+require_once __DIR__ . '/../core/hiring_helper.php';
 
 $page_title = "Careers at Graphicafix | Join Our Team";
 $meta_description = "Explore career opportunities at Graphicafix. Join our creative and technology team and contribute to branding, software, web development, and digital projects.";
@@ -44,23 +45,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_application'])
             $career_error = $spam_check['error'];
         }
     } else {
-        // CV upload
+        // CV upload (store consistently in root /uploads/cvs/)
         $cvPath = null;
         if (!empty($_FILES['cv']['name']) && $_FILES['cv']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = 'uploads/cvs/';
-            if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
+            $relDir = 'uploads/cvs/';
+            $absDir = __DIR__ . '/../uploads/cvs/';
+            if (!is_dir($absDir)) @mkdir($absDir, 0755, true);
             $ext     = strtolower(pathinfo($_FILES['cv']['name'], PATHINFO_EXTENSION));
             $allowed = ['pdf','doc','docx'];
-            if (in_array($ext, $allowed) && $_FILES['cv']['size'] <= 5 * 1024 * 1024) {
+            if (in_array($ext, $allowed, true) && $_FILES['cv']['size'] <= 5 * 1024 * 1024) {
                 $newName = uniqid('cv_', true) . '.' . $ext;
-                $target  = $uploadDir . $newName;
-                if (move_uploaded_file($_FILES['cv']['tmp_name'], $target)) $cvPath = $target;
+                if (move_uploaded_file($_FILES['cv']['tmp_name'], $absDir . $newName)) {
+                    $cvPath = $relDir . $newName;
+                }
             }
         }
 
-        $stmt = $conn->prepare("INSERT INTO career_applications (name, email, phone, position, skills, portfolio, experience, cv, bio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        ensure_hiring_schema($conn);
+        $stmt = $conn->prepare("INSERT INTO career_applications (name, email, phone, position, skills, portfolio, experience, cv, bio, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new')");
         $stmt->bind_param("sssssssss", $name, $email, $phone, $position, $skills, $portfolio, $experience, $cvPath, $bio);
         $submitted = $stmt->execute();
+        $newAppId  = $submitted ? (int)$stmt->insert_id : 0;
+        $stmt->close();
+
+        if ($submitted && $newAppId > 0) {
+            try {
+                gfx_hiring_log_activity(
+                    $conn,
+                    $newAppId,
+                    'application_submitted',
+                    "Application submitted for {$position}",
+                    $cvPath ? 'CV attached' : 'No CV attached'
+                );
+                // Strictly notify ONLY users with HR roles (hrm / hr) via email, in-app & push
+                notifyHrNewApplication($conn, $newAppId);
+                // Send polite receipt confirmation to the applicant
+                notifyApplicantReceived($conn, $newAppId);
+            } catch (Throwable $e) {
+                // Never break public submission if SMTP is temporarily unavailable
+            }
+        }
     }
 }
 
@@ -283,7 +307,7 @@ if (isset($conn) && $conn instanceof mysqli) {
                 <div style="font-size:3rem;margin-bottom:16px;">🎉</div>
                 <h3 style="color:var(--primary);font-weight:800;font-size:1.8rem;margin-bottom:12px;">Application Submitted!</h3>
                 <p style="color:var(--text-gray);font-size:1rem;">Thank you for applying. We have received your details and our team will review your application shortly.</p>
-                <a href="careers.php" class="btn-apply mt-3">Back to Careers</a>
+                <a href="/career" class="gfx-btn gfx-btn--primary mt-3">Back to Careers</a>
             </div>
             <?php else: ?>
 

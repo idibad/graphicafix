@@ -177,12 +177,12 @@ if (!function_exists('gfx_module_registry')) {
             ],
             'applications' => [
                 'key'           => 'applications',
-                'label'         => 'Job Applications',
-                'description'   => 'Review & manage recruitment applicants',
+                'label'         => 'Job Applications & Hiring',
+                'description'   => 'Review applicants, schedule interviews & manage hiring pipeline',
                 'group'         => 'hrm',
                 'icon'          => 'fas fa-file-alt',
                 'default_roles' => ['super_admin', 'admin', 'hrm'],
-                'pages'         => ['manage_applications.php'],
+                'pages'         => ['manage_applications.php', 'hiring_api.php'],
                 'sidebar'       => [
                     ['title' => 'Job Applications', 'link' => 'manage_applications.php', 'icon' => 'fas fa-file-alt'],
                 ],
