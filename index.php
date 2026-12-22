@@ -763,14 +763,272 @@ function closePromo() {
     color: #012e2c;
 }
 
+/* ── UNIFIED FULL-PAGE SEAMLESS BACKGROUND ── */
+html,
+body {
+    background-color: #F8FAF8 !important;
+}
+
+.hero-section,
+.trusted-by,
+.services-clean-section,
+.work-cards,
+.process-section,
+.why-choose-us,
+.project-showcase-section,
+.quote-clean-section,
+.gfx-section,
+.gfx-section--alt,
+.reviews-section,
+.gfx-reviews-stage-section,
+.faq-section {
+    background-color: #F8FAF8 !important;
+    background-image: none;
+    border-top: none !important;
+    border-bottom: none !important;
+}
+
+/* Keep the subtle hero radial glow without creating a boxed seam */
+.hero-section::before {
+    background-image:
+        radial-gradient(circle at 50% 18%, rgba(182, 247, 99, 0.14) 0%, rgba(2, 68, 66, 0.03) 45%, transparent 72%) !important;
+    background-size: 100% 100% !important;
+}
+
+/* ── CLEAN MOBILE OPTIMIZATIONS FOR LANDING PAGE & CARDS ── */
+@media (max-width: 768px) {
+    html,
+    body {
+        overflow-x: hidden !important;
+    }
+    .hero-section {
+        padding: 92px 0 18px !important;
+    }
+    .hero-title {
+        font-size: 2.15rem !important;
+        line-height: 1.1 !important;
+        margin-bottom: 10px !important;
+    }
+    .hero-support-title {
+        font-size: 1.02rem !important;
+        margin-bottom: 10px !important;
+    }
+    .hero-subtext {
+        font-size: 0.9rem !important;
+        line-height: 1.55 !important;
+        margin-bottom: 20px !important;
+    }
+    .hero-actions .gfx-btn {
+        padding: 12px 20px !important;
+        font-size: 14px !important;
+    }
+    .trusted-by {
+        padding: 28px 0 24px !important;
+    }
+    .trusted-header {
+        margin-bottom: 16px !important;
+    }
+    .services-clean-section,
+    .work-cards,
+    .process-section,
+    .gfx-proc-section,
+    .why-choose-us,
+    .project-showcase-section,
+    .quote-clean-section,
+    .gfx-reviews-stage-section,
+    .faq-section {
+        padding-top: 40px !important;
+        padding-bottom: 40px !important;
+    }
+    .services-clean-header,
+    .gfx-proc-head,
+    .work-section-header,
+    .project-showcase-header,
+    .faq-header {
+        margin-bottom: 22px !important;
+    }
+    .services-clean-title,
+    .work-section-title,
+    .gfx-proc-title,
+    .why-choose-us h2,
+    .project-showcase-title,
+    .quote-info-title,
+    .faq-header-title {
+        font-size: 1.65rem !important;
+        line-height: 1.18 !important;
+        margin-bottom: 8px !important;
+    }
+    .services-clean-subtext,
+    .work-section-sub,
+    .gfx-proc-sub,
+    .project-showcase-sub,
+    .quote-info-sub {
+        font-size: 0.88rem !important;
+        line-height: 1.55 !important;
+    }
+    .scroll-text-wrapper {
+        padding: 14px 0 !important;
+    }
+    .scroll-text .line {
+        font-size: 1.35rem !important;
+    }
+    .work-section-header,
+    .project-showcase-header {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 12px !important;
+    }
+    .work-header-actions {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .work-header-actions .gfx-btn {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 10px 16px !important;
+        font-size: 13.5px !important;
+    }
+    .work-card-single,
+    .work-card-more,
+    .project-bento-card,
+    .wcu-card,
+    .gfx-proc-step,
+    .gfx-review-stage-card {
+        border-radius: 18px !important;
+    }
+    .project-grid {
+        grid-template-columns: 1fr !important;
+        gap: 14px !important;
+    }
+    .project-span-wide,
+    .project-span-compact {
+        grid-column: span 1 !important;
+    }
+    .wcu-grid {
+        grid-template-columns: 1fr !important;
+        gap: 12px !important;
+    }
+    .wcu-card {
+        padding: 18px 16px !important;
+    }
+    .wcu-card h3 {
+        font-size: 1.05rem !important;
+        margin-bottom: 6px !important;
+    }
+    .wcu-card p {
+        font-size: 0.86rem !important;
+        line-height: 1.52 !important;
+    }
+    .quote-split-shell {
+        border-radius: 18px !important;
+        overflow: hidden;
+    }
+    .quote-info-panel,
+    .quote-form-panel {
+        padding: 20px 16px !important;
+    }
+    .gfx-input,
+    .gfx-textarea {
+        padding: 11px 13px !important;
+        font-size: 14px !important;
+    }
+    .gfx-review-stage-card {
+        padding: 20px 16px !important;
+    }
+    .gfx-review-stage-quote {
+        font-size: 1.02rem !important;
+        line-height: 1.5 !important;
+        margin-bottom: 18px !important;
+    }
+    .gfx-review-stage-avatar {
+        width: 38px !important;
+        height: 38px !important;
+        font-size: 0.95rem !important;
+    }
+    .gfx-review-stage-name {
+        font-size: 0.95rem !important;
+    }
+    .gfx-review-nav-btn {
+        width: 36px !important;
+        height: 36px !important;
+    }
+    .faq-container {
+        padding: 0 14px !important;
+    }
+    .faq-question {
+        padding: 14px !important;
+    }
+    .faq-question-text {
+        font-size: 0.94rem !important;
+    }
+    .faq-answer-text {
+        font-size: 0.86rem !important;
+        line-height: 1.55 !important;
+    }
+}
+
+@media (max-width: 576px) {
+    .service-clean-card {
+        padding: 18px 16px !important;
+        border-radius: 16px !important;
+    }
+    .service-card-index {
+        font-size: 11px !important;
+        margin-bottom: 10px !important;
+    }
+    .service-card-title {
+        font-size: 1.06rem !important;
+        margin-bottom: 8px !important;
+    }
+    .service-card-desc {
+        font-size: 0.86rem !important;
+        line-height: 1.55 !important;
+        margin-bottom: 16px !important;
+    }
+    .gfx-proc-step {
+        padding: 18px 16px 15px !important;
+        border-radius: 16px !important;
+    }
+    .gfx-proc-step-top {
+        margin-bottom: 14px !important;
+    }
+    .gfx-proc-step-title {
+        font-size: 1.08rem !important;
+    }
+    .gfx-proc-step-desc {
+        font-size: 0.86rem !important;
+        margin-bottom: 14px !important;
+    }
+    .gfx-proc-num {
+        font-size: 1.35rem !important;
+    }
+    .work-card-body,
+    .project-bento-body {
+        padding: 14px !important;
+    }
+    .work-card-title,
+    .project-bento-title {
+        font-size: 1.02rem !important;
+    }
+    .project-bento-desc {
+        font-size: 0.84rem !important;
+    }
+    .quote-clean-actions .gfx-btn {
+        width: 100%;
+        justify-content: center;
+        padding: 12px 18px !important;
+        font-size: 14px !important;
+    }
+}
+
 /* ── UPGRADED CLIENT LOGOS SECTION ── */
 .trusted-by {
     position: relative;
-    background: #ffffff;
+    background: #F8FAF8;
     padding: 50px 0 45px;
     width: 100%;
-    border-top: 1px solid rgba(2, 68, 66, 0.08);
-    border-bottom: 1px solid rgba(2, 68, 66, 0.08);
     overflow: hidden;
 }
 
@@ -816,11 +1074,11 @@ function closePromo() {
 }
 .logo-fade-left {
     left: 0;
-    background: linear-gradient(to right, #ffffff 15%, rgba(255, 255, 255, 0) 100%);
+    background: linear-gradient(to right, #F8FAF8 15%, rgba(248, 250, 248, 0) 100%);
 }
 .logo-fade-right {
     right: 0;
-    background: linear-gradient(to left, #ffffff 15%, rgba(255, 255, 255, 0) 100%);
+    background: linear-gradient(to left, #F8FAF8 15%, rgba(248, 250, 248, 0) 100%);
 }
 
 .logo-track {
@@ -1684,59 +1942,352 @@ function closePromo() {
                     <?php endfor; ?>
                 </div>
             </div>
-<section class="process-section">
-        <div class="header">
-            <div class="header-small">STEP BY STEP PROCESS</div>
-            <h2 class="header-title">We Complete Every <span>Step Carefully</span></h2>
-        </div>
+<style>
+/* ── UNIQUE SCROLL-ILLUMINATING EDITORIAL WORKFLOW TIMELINE ── */
+.gfx-proc-section {
+    padding: 96px 0;
+    background: #F8FAF8;
+}
+.gfx-proc-layout {
+    display: grid;
+    grid-template-columns: 0.85fr 1.15fr;
+    gap: clamp(32px, 5vw, 72px);
+    align-items: start;
+}
+.gfx-proc-sticky {
+    position: sticky;
+    top: 112px;
+}
+.gfx-proc-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: #edf7ea;
+    color: #024442;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+}
+.gfx-proc-title {
+    font-size: clamp(2rem, 4vw, 3.1rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+    color: #0b1f1e;
+    margin: 0 0 16px 0;
+}
+.gfx-proc-title span {
+    position: relative;
+    display: inline-block;
+    color: #024442;
+    z-index: 1;
+}
+.gfx-proc-title span::after {
+    content: '';
+    position: absolute;
+    left: -2%;
+    bottom: 0.08em;
+    width: 104%;
+    height: 0.28em;
+    background: #B6F763;
+    border-radius: 4px;
+    z-index: -1;
+}
+.gfx-proc-sub {
+    font-size: 0.98rem;
+    line-height: 1.65;
+    color: #556b68;
+    margin: 0 0 28px 0;
+    max-width: 390px;
+}
+.gfx-proc-readout {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(2, 68, 66, 0.12);
+}
+.gfx-proc-readout-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 2.6rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    color: #024442;
+}
+.gfx-proc-readout-total {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #7a908d;
+}
+.gfx-proc-readout-name {
+    margin-left: 8px;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #024442;
+    background: #edf7ea;
+    padding: 4px 12px;
+    border-radius: 999px;
+}
 
-        <div class="flow-container">
-            <div class="flow-row">
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-cog" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Planning</div>
-                    <div class="step-description">We analyze your business objectives, target audience, and project scope to map out an agile, goal-driven roadmap.</div>
+/* Right-side Continuous Spine */
+.gfx-spine {
+    position: relative;
+    padding-left: 52px;
+}
+.gfx-spine-rail {
+    position: absolute;
+    top: 18px;
+    bottom: 18px;
+    left: 19px;
+    width: 2px;
+    background: rgba(2, 68, 66, 0.12);
+    border-radius: 2px;
+}
+.gfx-spine-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 16%;
+    background: linear-gradient(180deg, #024442 0%, #B6F763 100%);
+    border-radius: 2px;
+    transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.gfx-spine-step {
+    position: relative;
+    padding: 6px 0 34px 0;
+    border-bottom: 1px solid rgba(2, 68, 66, 0.09);
+    margin-bottom: 28px;
+    cursor: pointer;
+    opacity: 0.62;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.gfx-spine-step:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 6px;
+}
+.gfx-spine-step.is-active,
+.gfx-spine-step:hover {
+    opacity: 1;
+}
+.gfx-spine-node {
+    position: absolute;
+    left: -52px;
+    top: 4px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid rgba(2, 68, 66, 0.22);
+    color: #024442;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    transition: background-color 0.28s ease, border-color 0.28s ease, color 0.28s ease, box-shadow 0.28s ease, transform 0.28s ease;
+}
+.gfx-spine-step.is-active .gfx-spine-node,
+.gfx-spine-step:hover .gfx-spine-node {
+    background: #024442;
+    border-color: #024442;
+    color: #B6F763;
+    box-shadow: 0 0 0 5px rgba(182, 247, 99, 0.42);
+    transform: scale(1.06);
+}
+.gfx-spine-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+.gfx-spine-title {
+    font-size: clamp(1.25rem, 2.1vw, 1.55rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #0b1f1e;
+    margin: 0;
+}
+.gfx-spine-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #024442;
+    background: #ffffff;
+    border: 1px solid rgba(2, 68, 66, 0.12);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+.gfx-spine-desc {
+    font-size: 0.96rem;
+    line-height: 1.65;
+    color: #4f6663;
+    margin: 0 0 12px 0;
+}
+.gfx-spine-deliverable {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #024442;
+}
+.gfx-spine-deliverable i {
+    color: #0a7a75;
+    font-size: 11px;
+}
+
+@media (max-width: 991.98px) {
+    .gfx-proc-layout {
+        grid-template-columns: 1fr;
+        gap: 28px;
+    }
+    .gfx-proc-sticky {
+        position: static;
+    }
+    .gfx-proc-readout {
+        display: none;
+    }
+}
+@media (max-width: 575.98px) {
+    .gfx-proc-section {
+        padding: 40px 0 !important;
+    }
+    .gfx-spine {
+        padding-left: 38px;
+    }
+    .gfx-spine-rail {
+        left: 13px;
+    }
+    .gfx-spine-node {
+        left: -38px;
+        width: 28px;
+        height: 28px;
+        font-size: 10.5px;
+    }
+    .gfx-spine-step {
+        opacity: 1;
+        padding: 2px 0 22px 0;
+        margin-bottom: 20px;
+    }
+    .gfx-spine-title {
+        font-size: 1.1rem;
+    }
+    .gfx-spine-desc {
+        font-size: 0.86rem;
+        line-height: 1.55;
+        margin-bottom: 8px;
+    }
+    .gfx-spine-tag {
+        font-size: 10px;
+        padding: 3px 8px;
+    }
+    .gfx-spine-deliverable {
+        font-size: 12px;
+    }
+}
+</style>
+
+<?php
+$gfxProcessSteps = [
+    ['01', 'Planning',    'We analyze your business objectives, target audience, and project scope to map out an agile, goal-driven roadmap.', 'Sprint Roadmap',         'Week 1'],
+    ['02', 'Design',      'Our creative team crafts bespoke, high-conversion UI/UX wireframes, visual prototypes, and brand identities tailored to your audience.', 'Visual Prototypes',      'Weeks 1–2'],
+    ['03', 'Development', 'We engineer scalable, secure, and clean-code architectures using modern frameworks and performance-optimized standards.', 'Production Codebase',    'Weeks 2–5'],
+    ['04', 'Testing',     'Rigorous quality assurance, cross-browser compatibility, security audits, and performance testing ensure flawless execution.', 'QA & Security Sign-Off', 'Week 5'],
+    ['05', 'Launch',      'Seamless deployment to production environments with zero downtime, comprehensive SEO setup, and live monitoring.', 'Live Launch & SEO',      'Week 6'],
+    ['06', 'Support',     'Continuous maintenance, security patches, performance tuning, and scalable feature updates to ensure long-term growth.', 'SLA & Feature Upgrades', 'Ongoing'],
+];
+?>
+
+<section class="process-section gfx-proc-section" id="process">
+    <div class="container">
+        <div class="gfx-proc-layout">
+            <!-- Sticky Left Editorial Column -->
+            <div class="gfx-proc-sticky" data-aos="fade-up">
+                <div class="gfx-proc-eyebrow">Step By Step Process</div>
+                <h2 class="gfx-proc-title">We Complete Every <span>Step Carefully.</span></h2>
+                <p class="gfx-proc-sub">From initial strategy to post-launch scaling, every milestone follows a transparent, disciplined path — zero guesswork.</p>
+
+                <div class="gfx-proc-readout" aria-live="polite">
+                    <span class="gfx-proc-readout-num" id="gfxSpineNum">01</span>
+                    <span class="gfx-proc-readout-total">/ 06</span>
+                    <span class="gfx-proc-readout-name" id="gfxSpineName">Planning</span>
                 </div>
-
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-palette" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Design</div>
-                    <div class="step-description">Our creative team crafts bespoke, high-conversion UI/UX wireframes, visual prototypes, and brand identities tailored to your audience.</div>
-                </div>
-
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-laptop-code" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Development</div>
-                    <div class="step-description">We engineer scalable, secure, and clean-code architectures using modern frameworks and performance-optimized standards.</div>
-                </div>
-
-                <div class="connector connector-top"></div>
             </div>
 
-
-            <div class="flow-row">
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-clipboard-check" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Testing</div>
-                    <div class="step-description">Rigorous quality assurance, cross-browser compatibility, security audits, and performance testing ensure flawless execution.</div>
+            <!-- Right Living Vertical Spine -->
+            <div class="gfx-spine" id="gfxSpine">
+                <div class="gfx-spine-rail" aria-hidden="true">
+                    <div class="gfx-spine-fill" id="gfxSpineFill"></div>
                 </div>
 
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-rocket" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Launch</div>
-                    <div class="step-description">Seamless deployment to production environments with zero downtime, comprehensive SEO setup, and live monitoring.</div>
+                <?php foreach ($gfxProcessSteps as $i => $st): ?>
+                <div class="gfx-spine-step <?= $i === 0 ? 'is-active' : '' ?>"
+                     data-idx="<?= $i ?>"
+                     data-num="<?= $st[0] ?>"
+                     data-name="<?= htmlspecialchars($st[1]) ?>">
+                    <div class="gfx-spine-node" aria-hidden="true"><?= $st[0] ?></div>
+                    <div class="gfx-spine-top">
+                        <h3 class="gfx-spine-title"><?= htmlspecialchars($st[1]) ?></h3>
+                        <span class="gfx-spine-tag"><?= htmlspecialchars($st[4]) ?></span>
+                    </div>
+                    <p class="gfx-spine-desc"><?= htmlspecialchars($st[2]) ?></p>
+                    <div class="gfx-spine-deliverable">
+                        <i class="fas fa-check-circle"></i>
+                        <span>Deliverable: <?= htmlspecialchars($st[3]) ?></span>
+                    </div>
                 </div>
-
-                <div class="step">
-                    <div class="step-icon"><i class="fas fa-life-ring" style="color: var(--primary);"></i></div>
-                    <div class="step-title">Support</div>
-                    <div class="step-description">Continuous maintenance, security patches, performance tuning, and scalable feature updates to ensure long-term growth.</div>
-                </div>
-
-                <div class="connector connector-bottom"></div>
+                <?php endforeach; ?>
             </div>
         </div>
-    </section>
+    </div>
+</section>
+
+<script>
+(function () {
+    const steps = Array.from(document.querySelectorAll('.gfx-spine-step'));
+    const fill = document.getElementById('gfxSpineFill');
+    const numEl = document.getElementById('gfxSpineNum');
+    const nameEl = document.getElementById('gfxSpineName');
+    if (!steps.length) return;
+
+    function activate(idx) {
+        steps.forEach((s, i) => s.classList.toggle('is-active', i === idx));
+        const active = steps[idx];
+        if (fill) fill.style.height = (((idx + 1) / steps.length) * 100).toFixed(1) + '%';
+        if (numEl && active) numEl.textContent = active.dataset.num;
+        if (nameEl && active) nameEl.textContent = active.dataset.name;
+    }
+
+    steps.forEach((step, idx) => {
+        step.addEventListener('click', () => activate(idx));
+        step.addEventListener('mouseenter', () => activate(idx));
+    });
+
+    if ('IntersectionObserver' in window) {
+        const obs = new IntersectionObserver(entries => {
+            entries.forEach(en => {
+                if (en.isIntersecting) {
+                    const idx = parseInt(en.target.dataset.idx || '0', 10);
+                    activate(idx);
+                }
+            });
+        }, { rootMargin: '-32% 0px -45% 0px', threshold: 0.1 });
+        steps.forEach(s => obs.observe(s));
+    }
+})();
+</script>
         <section class="why-choose-us">
     <h2>Why Businesses Choose Graphicafix</h2>
     <div class="container">
@@ -1978,66 +2529,171 @@ function closePromo() {
   })();
   </script>
 
-  <section class="reviews-section">
-    <div class="reviews-header">
-        <div class="faq-header-small">TESTIMONIALS</div>
-        <h2 class="faq-header-title">What Our <span>Clients Say</span></h2>
-    </div>
+  <style>
+  /* ── CLEAN EDITORIAL REVIEWS STAGE (NON-GLASSY SOLID CARD) ── */
+  .gfx-reviews-stage-section {
+      padding: 84px 0;
+      background: #F8FAF8;
+  }
+  .gfx-review-stage-card {
+      background: #ffffff;
+      border: 1px solid rgba(2, 68, 66, 0.11);
+      border-radius: 28px;
+      padding: clamp(28px, 4.5vw, 54px);
+      box-shadow: 0 14px 36px rgba(2, 68, 66, 0.06);
+      max-width: 1080px;
+      margin: 0 auto;
+  }
+  .gfx-review-stage-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #edf7ea;
+      color: #024442;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+  }
+  .gfx-review-stage-stars {
+      color: #024442;
+      font-size: 15px;
+      letter-spacing: 3px;
+      margin-bottom: 14px;
+  }
+  .gfx-review-stage-quote {
+      font-size: clamp(1.3rem, 2.4vw, 2.05rem);
+      font-weight: 600;
+      line-height: 1.42;
+      letter-spacing: -0.02em;
+      color: #0b1f1e;
+      margin: 0 0 32px 0;
+      transition: opacity 0.2s ease;
+  }
+  .gfx-review-stage-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 18px;
+      padding-top: 22px;
+      border-top: 1px solid rgba(2, 68, 66, 0.1);
+  }
+  .gfx-review-stage-author {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+  }
+  .gfx-review-stage-avatar {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: #024442;
+      color: #B6F763;
+      font-weight: 800;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+  }
+  .gfx-review-stage-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #0b1f1e;
+      line-height: 1.25;
+  }
+  .gfx-review-stage-company {
+      font-size: 0.86rem;
+      color: #64748b;
+  }
+  .gfx-review-stage-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+  }
+  .gfx-review-nav-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #F4F7F5;
+      border: 1px solid rgba(2, 68, 66, 0.14);
+      color: #024442;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  }
+  .gfx-review-nav-btn:hover {
+      background: #024442;
+      border-color: #024442;
+      color: #B6F763;
+      transform: translateY(-1px);
+  }
+  .gfx-review-stage-counter {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+      padding: 0 6px;
+  }
+  </style>
 
+  <section class="reviews-section gfx-reviews-stage-section">
     <?php
     $reviewsQuery  = "SELECT client_name, company, rating, review FROM reviews WHERE visible = 1 ORDER BY created_at DESC";
     $reviewsResult = ($conn instanceof mysqli) ? @$conn->query($reviewsQuery) : false;
     $allReviews    = $reviewsResult ? $reviewsResult->fetch_all(MYSQLI_ASSOC) : [];
     $totalReviews  = count($allReviews);
-    $initialShow   = 6;
     ?>
 
-    <?php if ($totalReviews > 0): ?>
     <div class="container">
-        <div class="row g-4" id="reviewsGrid">
-            <?php foreach ($allReviews as $index => $review):
-                $stars    = intval($review['rating']);
-                $initials = strtoupper(substr($review['client_name'], 0, 1));
-                $hidden   = $index >= $initialShow ? 'review-hidden' : '';
-            ?>
-            <div class="col-12 col-md-6 col-lg-4 review-col <?= $hidden ?>">
-                <div class="review-card">
-                    <div class="review-stars">
-                        <?php for ($i = 1; $i <= 5; $i++): ?>
-                            <span class="review-star <?= $i <= $stars ? 'filled' : 'empty' ?>">★</span>
-                        <?php endfor; ?>
-                    </div>
-                    <p class="review-text">"<?= htmlspecialchars($review['review']) ?>"</p>
-                    <div class="review-author">
-                        <div class="review-avatar"><?= $initials ?></div>
-                        <div class="review-author-info">
-                            <div class="review-author-name"><?= htmlspecialchars($review['client_name']) ?></div>
-                            <?php if (!empty($review['company'])): ?>
-                                <div class="review-author-company"><?= htmlspecialchars($review['company']) ?></div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <?php endforeach; ?>
-        </div>
+      <?php if ($totalReviews > 0):
+          $firstRev      = $allReviews[0];
+          $firstStars    = max(1, min(5, intval($firstRev['rating'] ?? 5)));
+          $firstInitial  = strtoupper(substr((string)$firstRev['client_name'], 0, 1));
+      ?>
+      <div class="gfx-review-stage-card" data-aos="fade-up">
+          <div class="gfx-review-stage-eyebrow">Testimonials</div>
+          <div class="gfx-review-stage-stars" id="gfxVoiceStars" aria-label="<?= $firstStars ?> out of 5 stars">
+              <?= str_repeat('★', $firstStars) . str_repeat('☆', 5 - $firstStars) ?>
+          </div>
+          <blockquote class="gfx-review-stage-quote" id="gfxVoiceQuote">
+              “<?= htmlspecialchars($firstRev['review']) ?>”
+          </blockquote>
 
-        <?php if ($totalReviews > $initialShow): ?>
-        <div class="reviews-toggle-wrap">
-            <button class="reviews-toggle-btn" id="reviewsToggleBtn" onclick="toggleReviews()">
-                <span id="reviewsToggleText">Show All <?= $totalReviews ?> Reviews</span>
-                <span class="reviews-toggle-icon" id="reviewsToggleIcon">↓</span>
-            </button>
-        </div>
-        <?php endif; ?>
+          <div class="gfx-review-stage-foot">
+              <div class="gfx-review-stage-author">
+                  <div class="gfx-review-stage-avatar" id="gfxVoiceAvatar"><?= $firstInitial ?></div>
+                  <div>
+                      <div class="gfx-review-stage-name" id="gfxVoiceName"><?= htmlspecialchars($firstRev['client_name']) ?></div>
+                      <div class="gfx-review-stage-company" id="gfxVoiceCompany"><?= htmlspecialchars(!empty($firstRev['company']) ? $firstRev['company'] : 'Verified Client') ?></div>
+                  </div>
+              </div>
 
+              <?php if ($totalReviews > 1): ?>
+              <div class="gfx-review-stage-controls">
+                  <button type="button" class="gfx-review-nav-btn" id="gfxVoicePrev" aria-label="Previous review">
+                      <i class="fas fa-arrow-left"></i>
+                  </button>
+                  <span class="gfx-review-stage-counter" id="gfxVoiceCounter">01 / <?= str_pad((string)$totalReviews, 2, '0', STR_PAD_LEFT) ?></span>
+                  <button type="button" class="gfx-review-nav-btn" id="gfxVoiceNext" aria-label="Next review">
+                      <i class="fas fa-arrow-right"></i>
+                  </button>
+              </div>
+              <?php endif; ?>
+          </div>
+      </div>
+      <script type="application/json" id="gfxReviewsStageData"><?= json_encode($allReviews, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+      <?php else: ?>
+          <p class="faq-empty text-center">No reviews available yet.</p>
+      <?php endif; ?>
     </div>
-    <?php else: ?>
-    <div class="container">
-        <p class="faq-empty text-center">No reviews available yet.</p>
-    </div>
-    <?php endif; ?>
-</section>
+  </section>
 
 </section>
     <section class="faq-section">
@@ -2347,41 +3003,49 @@ document.getElementById('gfxSubscribeForm').addEventListener('submit', function(
 });
 </script>
 <script>
-        
-let reviewsExpanded = false;
+(function () {
+    const dataEl = document.getElementById('gfxReviewsStageData');
+    if (!dataEl) return;
+    let reviews = [];
+    try { reviews = JSON.parse(dataEl.textContent || '[]'); } catch (_) {}
+    if (!reviews.length) return;
 
-function toggleReviews() {
-    const hiddenCols = document.querySelectorAll('.review-col.review-hidden');
-    const visibleExtra = document.querySelectorAll('.review-col.review-visible');
-    const btn        = document.getElementById('reviewsToggleBtn');
-    const btnText    = document.getElementById('reviewsToggleText');
-    const btnIcon    = document.getElementById('reviewsToggleIcon');
-    const total      = <?= $totalReviews ?>;
+    let idx = 0;
+    const qEl = document.getElementById('gfxVoiceQuote');
+    const nEl = document.getElementById('gfxVoiceName');
+    const cEl = document.getElementById('gfxVoiceCompany');
+    const aEl = document.getElementById('gfxVoiceAvatar');
+    const sEl = document.getElementById('gfxVoiceStars');
+    const cntEl = document.getElementById('gfxVoiceCounter');
 
-    if (!reviewsExpanded) {
-        // Show all hidden cards
-        hiddenCols.forEach(col => {
-            col.classList.remove('review-hidden');
-            col.classList.add('review-visible');
-        });
-        btnText.textContent = 'Show Less';
-        btnIcon.classList.add('rotated');
-        reviewsExpanded = true;
-    } else {
-        // Hide cards beyond the initial 6
-        visibleExtra.forEach(col => {
-            col.classList.remove('review-visible');
-            col.classList.add('review-hidden');
-        });
-        btnText.textContent = 'Show All ' + total + ' Reviews';
-        btnIcon.classList.remove('rotated');
-        reviewsExpanded = false;
-
-        // Scroll back up to the section smoothly
-        document.querySelector('.reviews-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function renderReview(i) {
+        const r = reviews[i];
+        if (!r) return;
+        if (qEl) {
+            qEl.style.opacity = '0';
+            setTimeout(() => {
+                qEl.textContent = '“' + r.review + '”';
+                qEl.style.opacity = '1';
+            }, 140);
+        }
+        if (nEl) nEl.textContent = r.client_name || '';
+        if (cEl) cEl.textContent = r.company || 'Verified Client';
+        if (aEl) aEl.textContent = (r.client_name || 'G').charAt(0).toUpperCase();
+        if (sEl) {
+            const stars = Math.max(1, Math.min(5, parseInt(r.rating || 5, 10)));
+            sEl.textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+        }
+        if (cntEl) {
+            cntEl.textContent = String(i + 1).padStart(2, '0') + ' / ' + String(reviews.length).padStart(2, '0');
+        }
     }
-}
-    </script>
+
+    const prev = document.getElementById('gfxVoicePrev');
+    const next = document.getElementById('gfxVoiceNext');
+    if (prev) prev.addEventListener('click', () => { idx = (idx - 1 + reviews.length) % reviews.length; renderReview(idx); });
+    if (next) next.addEventListener('click', () => { idx = (idx + 1) % reviews.length; renderReview(idx); });
+})();
+</script>
 <script>
 // ── PLAYABLE INTERACTIVE HERO STARS (Drag, Flick, Swat, Bounce, Collide & Split!) ──
 (function initPlayableHeroStars() {

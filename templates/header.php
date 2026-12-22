@@ -327,7 +327,7 @@ if (isset($conn) && $conn instanceof mysqli) {
         const currentPath = window.location.pathname.replace(/\/+$/, "");
         const currentFile = currentPath.split("/").pop().replace(/\.php$/, "") || "home";
 
-        const allNavLinks = document.querySelectorAll(".navbar-menu .nav-link, .mobile-menu .mobile-nav-link");
+        const allNavLinks = document.querySelectorAll(".gfx-capsule-link, .gfx-menu-list a");
         allNavLinks.forEach(link => {
             const href = link.getAttribute("href");
             if (!href || href === "#") return;
@@ -382,410 +382,377 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
         -webkit-font-smoothing: antialiased;
     }
 
-    /* ── TRANSLUCENT MODERN NAVBAR (OPTIMIZED) ── */
-    .modern-navbar {
+    /* ── FLOATING CAPSULE NAVBAR & FROSTED OVERLAY MENU (ISOLATED FROM LEGACY CSS) ── */
+    .gfx-capsule-nav {
         position: fixed;
-        top: 0;
+        top: 14px;
         left: 0;
         right: 0;
         z-index: 1030;
-        background: var(--gfx-glass-light, rgba(255, 255, 255, 0.88));
-        backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
-        -webkit-backdrop-filter: var(--gfx-blur-md, blur(12px) saturate(135%));
-        border-bottom: 1.5px solid rgba(2, 68, 66, 0.16);
-        contain: layout style;
-        transition: background-color 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        pointer-events: none;
+        transition: top 0.25s ease;
     }
-    .modern-navbar.scrolled {
-        background: var(--gfx-glass-light-scrolled, rgba(255, 255, 255, 0.96));
-        border-bottom-color: rgba(2, 68, 66, 0.28);
-        box-shadow: 0 6px 24px rgba(2, 68, 66, 0.08);
+    .gfx-capsule-nav.scrolled {
+        top: 10px;
     }
-    .navbar-content {
+    .gfx-capsule-bar {
+        position: relative;
+        overflow: hidden;
+        pointer-events: auto;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0.95rem 0;
+        gap: 14px;
+        padding: 8px 12px 8px 20px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.54);
+        backdrop-filter: blur(22px) saturate(165%);
+        -webkit-backdrop-filter: blur(22px) saturate(165%);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 30px rgba(2, 68, 66, 0.08);
+        transition: background-color 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
     }
-    .navbar-logo img {
-        height: 38px;
+    .gfx-capsule-bar::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0.065;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+        z-index: 0;
+    }
+    .gfx-capsule-bar > * {
+        position: relative;
+        z-index: 1;
+    }
+    .gfx-capsule-nav.scrolled .gfx-capsule-bar {
+        background: rgba(255, 255, 255, 0.7);
+        border-color: rgba(2, 68, 66, 0.14);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 14px 36px rgba(2, 68, 66, 0.11);
+    }
+    .gfx-capsule-logo {
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none;
+        flex-shrink: 0;
+    }
+    .gfx-capsule-logo img {
+        height: 30px;
         width: auto;
         display: block;
         transition: opacity 0.2s ease;
     }
-    .navbar-logo:hover img {
-        opacity: 0.88;
+    .gfx-capsule-logo:hover img {
+        opacity: 0.84;
     }
 
-    /* ── DESKTOP NAVIGATION ── */
-    .navbar-menu {
+    /* ── DESKTOP CAPSULE NAVIGATION WITH SLIDING PILL ── */
+    .gfx-capsule-menu {
+        position: relative;
         display: flex;
         list-style: none;
         margin: 0;
-        padding: 0;
-        gap: 1.65rem;
+        padding: 4px;
+        gap: 2px;
         align-items: center;
+        border-radius: 999px;
+        background: rgba(2, 68, 66, 0.045);
+        border: 1px solid rgba(2, 68, 66, 0.06);
     }
-    .navbar-menu .nav-link {
-        color: #1a202c;
-        text-decoration: none;
-        font-weight: 550;
-        font-size: 15px;
-        padding: 0.25rem 0;
-        position: relative;
-        transition: color 0.2s ease;
-        letter-spacing: -0.01em;
-    }
-    .navbar-menu .nav-link::after {
-        content: '';
-        position: absolute;
-        bottom: -4px;
+    .gfx-capsule-menu > .navbar-pill-thumb {
+        position: absolute !important;
+        top: 4px;
+        bottom: 4px;
         left: 0;
         width: 0;
-        height: 2px;
-        background: #024442;
-        border-radius: 2px;
-        transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        border-radius: 999px;
+        background: #ffffff;
+        box-shadow: 0 2px 10px rgba(2, 68, 66, 0.09);
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 0 !important;
+        will-change: transform, width;
     }
-    .navbar-menu .nav-link:hover,
-    .navbar-menu .nav-link.active {
-        color: #024442;
+    .gfx-capsule-menu > .navbar-pill-thumb.no-transition {
+        transition: none !important;
     }
-    .navbar-menu .nav-link:hover::after,
-    .navbar-menu .nav-link.active::after {
-        width: 100%;
+    .gfx-capsule-menu li {
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        padding: 0;
+        animation: none !important;
+    }
+    .gfx-capsule-link {
+        display: block;
+        color: #34524f !important;
+        text-decoration: none !important;
+        font-weight: 600;
+        font-size: 13.5px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        background: transparent !important;
+        box-shadow: none !important;
+        transition: color 0.18s ease;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+    }
+    .gfx-capsule-link::after {
+        display: none !important;
+    }
+    .gfx-capsule-link:hover,
+    .gfx-capsule-link.active {
+        color: #024442 !important;
     }
 
     /* ── DESKTOP ACTIONS ── */
-    .navbar-actions {
+    .gfx-capsule-actions {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 8px;
+        flex-shrink: 0;
     }
-    .navbar-actions .btn-primary {
-        background: #024442;
+    .gfx-capsule-cta {
+        background: linear-gradient(135deg, #024442, #08635f);
         color: #ffffff !important;
-        padding: 9px 22px;
-        border-radius: 50px;
-        font-size: 14px;
+        padding: 9px 18px;
+        border-radius: 999px;
+        font-size: 13.5px;
         font-weight: 600;
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        text-decoration: none;
-        border: 1px solid #024442;
-        transition: all 0.25s ease;
-        box-shadow: 0 4px 14px rgba(2, 68, 66, 0.16);
+        text-decoration: none !important;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+        box-shadow: 0 8px 20px rgba(2, 68, 66, 0.18);
+        white-space: nowrap;
     }
-    .navbar-actions .btn-primary:hover {
-        background: #035a57;
+    .gfx-capsule-cta:hover {
         color: #ffffff !important;
-        transform: translateY(-2px);
-        box-shadow: 0 8px 22px rgba(2, 68, 66, 0.24);
+        transform: translateY(-1px) scale(1.02);
+        box-shadow: 0 12px 26px rgba(2, 68, 66, 0.24);
     }
-    .navbar-actions .btn-primary i {
+    .gfx-capsule-cta i {
         color: #B6F763;
-    }
-    .navbar-actions .btn-secondary {
-        background: transparent;
-        color: #024442 !important;
-        padding: 8px 20px;
-        border-radius: 50px;
-        font-size: 14px;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        text-decoration: none;
-        border: 1.5px solid rgba(2, 68, 66, 0.25);
-        transition: all 0.25s ease;
-    }
-    .navbar-actions .btn-secondary:hover {
-        background: rgba(2, 68, 66, 0.05);
-        border-color: #024442;
-        color: #024442 !important;
-        transform: translateY(-2px);
-    }
-
-    /* ── MOBILE TOGGLE BUTTON ── */
-    .mobile-toggle {
-        display: none;
-        width: 44px;
-        height: 44px;
-        background: transparent;
-        border: 1px solid rgba(2, 68, 66, 0.15);
-        border-radius: 12px;
-        cursor: pointer;
-        padding: 0;
-        align-items: center;
-        justify-content: center;
-        flex-direction: column;
-        gap: 5px;
-        transition: all 0.25s ease;
-        position: relative;
-        z-index: 1032;
-        -webkit-tap-highlight-color: transparent;
-    }
-    .mobile-toggle:hover,
-    .mobile-toggle:focus {
-        background: rgba(2, 68, 66, 0.05);
-        border-color: #024442;
-        outline: none;
-    }
-    .mobile-toggle .bar {
-        display: block;
-        width: 20px;
-        height: 2px;
-        background: #024442;
-        border-radius: 2px;
-        transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
-        transform-origin: center;
-    }
-    .mobile-toggle.active .bar-1 {
-        transform: translateY(7px) rotate(45deg);
-    }
-    .mobile-toggle.active .bar-2 {
-        opacity: 0;
-        transform: scaleX(0);
-    }
-    .mobile-toggle.active .bar-3 {
-        transform: translateY(-7px) rotate(-45deg);
-    }
-
-    /* ── MOBILE MENU BACKDROP ── */
-    .mobile-backdrop {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vw;
-        height: 100vh;
-        height: 100dvh;
-        background: var(--gfx-glass-backdrop, rgba(2, 34, 33, 0.52));
-        backdrop-filter: var(--gfx-blur-sm, blur(6px));
-        -webkit-backdrop-filter: var(--gfx-blur-sm, blur(6px));
-        z-index: 1028;
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-        transition: opacity 0.25s ease, visibility 0.25s ease;
-    }
-    .mobile-backdrop.active {
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-    }
-
-    /* ── MOBILE MENU DRAWER ── */
-    .mobile-menu {
-        position: absolute;
-        top: 100%;
-        left: 0;
-        right: 0;
-        width: 100%;
-        background: #ffffff;
-        border-top: 1px solid rgba(2, 68, 66, 0.08);
-        border-bottom: 2px solid #024442;
-        box-shadow: 0 24px 45px -10px rgba(2, 68, 66, 0.2);
-        z-index: 1029;
-        max-height: 0;
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-        overflow-y: auto;
-        overflow-x: hidden;
-        -webkit-overflow-scrolling: touch;
-        transition: max-height 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, visibility 0.25s ease;
-    }
-    .mobile-menu.active {
-        max-height: calc(100dvh - 65px);
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-    }
-
-    body.mobile-nav-locked {
-        overflow: hidden !important;
-        touch-action: none;
-    }
-
-    .mobile-menu-container {
-        max-width: 620px;
-        margin: 0 auto;
-        padding: 1rem 1.25rem 1.5rem;
-    }
-
-    .mobile-nav-list {
-        list-style: none;
-        padding: 0;
-        margin: 0 0 1.2rem 0;
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-    }
-
-    .mobile-nav-link {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px 14px;
-        border-radius: 12px;
-        color: #1a202c !important;
-        font-size: 15.5px;
-        font-weight: 550;
-        text-decoration: none !important;
-        transition: all 0.2s ease;
-        background: transparent;
-        -webkit-tap-highlight-color: transparent;
-    }
-    .mobile-nav-link .link-label {
-        display: inline-flex;
-        align-items: center;
-    }
-    .mobile-nav-link .link-label i {
-        width: 22px;
-        font-size: 14px;
-        color: #024442;
-        opacity: 0.8;
-    }
-    .mobile-nav-link .link-arrow {
-        font-size: 11px;
-        opacity: 0.35;
-        transition: transform 0.2s ease, opacity 0.2s ease;
-        color: #024442;
-    }
-    .mobile-nav-link:hover,
-    .mobile-nav-link:focus {
-        background: rgba(2, 68, 66, 0.05) !important;
-        color: #024442 !important;
-        padding-left: 18px;
-    }
-    .mobile-nav-link:hover .link-arrow {
-        opacity: 1;
-        transform: translateX(4px);
-    }
-    .mobile-nav-link.active {
-        background: rgba(2, 68, 66, 0.08) !important;
-        color: #024442 !important;
-        font-weight: 700;
-        border-left: 3.5px solid #024442;
-        padding-left: 14px;
-    }
-    .mobile-nav-link.active .link-label i {
-        color: #024442;
-        opacity: 1;
-    }
-
-    .mobile-badge-pulse {
-        background: #B6F763;
-        color: #024442;
-        font-size: 11px;
-        font-weight: 700;
-        padding: 2px 7px;
-        border-radius: 20px;
-        margin-left: 8px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-
-    .mobile-menu-actions {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding-top: 14px;
-        border-top: 1px solid rgba(2, 68, 66, 0.08);
-        margin-bottom: 14px;
-    }
-    .mobile-btn-primary {
-        background: #024442 !important;
-        color: #ffffff !important;
-        padding: 13px 20px;
-        border-radius: 50px;
-        font-size: 15px;
-        font-weight: 600;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-decoration: none !important;
-        box-shadow: 0 4px 15px rgba(2, 68, 66, 0.2);
-        transition: all 0.2s ease;
-        border: 1px solid #024442;
-    }
-    .mobile-btn-primary:active {
-        transform: scale(0.98);
-    }
-    .mobile-btn-secondary {
-        background: rgba(2, 68, 66, 0.04) !important;
-        color: #024442 !important;
-        padding: 12px 20px;
-        border-radius: 50px;
-        font-size: 15px;
-        font-weight: 600;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-decoration: none !important;
-        border: 1.5px solid rgba(2, 68, 66, 0.2);
-        transition: all 0.2s ease;
-    }
-    .mobile-btn-secondary:active {
-        transform: scale(0.98);
-    }
-
-    .mobile-menu-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding-top: 6px;
-        font-size: 13px;
-        color: #718096;
-    }
-    .mobile-footer-pill {
-        color: #024442 !important;
-        text-decoration: none !important;
-        font-weight: 600;
-        background: rgba(2, 68, 66, 0.05);
-        padding: 5px 12px;
-        border-radius: 20px;
-        display: inline-flex;
-        align-items: center;
-    }
-    .mobile-footer-tag {
         font-size: 12px;
-        color: #a0aec0;
-        font-weight: 500;
+    }
+    .gfx-capsule-ghost {
+        background: rgba(255, 255, 255, 0.8);
+        color: #024442 !important;
+        padding: 8px 16px;
+        border-radius: 999px;
+        font-size: 13.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none !important;
+        border: 1px solid rgba(2, 68, 66, 0.16);
+        transition: all 0.22s ease;
+        white-space: nowrap;
+    }
+    .gfx-capsule-ghost:hover {
+        background: #ffffff;
+        border-color: #024442;
+        color: #024442 !important;
+        transform: translateY(-1px);
+    }
+
+    /* ── CIRCULAR GLASS MENU TRIGGER (DESKTOP + MOBILE) ── */
+    .gfx-menu-trigger {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        border: 1px solid rgba(2, 68, 66, 0.14);
+        background: rgba(255, 255, 255, 0.86);
+        color: #024442;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(2, 68, 66, 0.06);
+        transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, border-color 0.2s ease;
+        flex-shrink: 0;
+    }
+    .gfx-menu-trigger:hover {
+        transform: scale(1.07);
+        border-color: #024442;
+        background: #ffffff;
+    }
+
+    /* ── FULL-SCREEN FROSTED OVERLAY MENU ── */
+    .gfx-menu-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1029;
+        background: rgba(242, 247, 244, 0.72);
+        backdrop-filter: blur(26px) saturate(170%);
+        -webkit-backdrop-filter: blur(26px) saturate(170%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 96px 24px 36px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s ease;
+        overflow-y: auto;
+    }
+    .gfx-menu-overlay.is-open {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    body.gfx-overlay-locked {
+        overflow: hidden !important;
+    }
+    .gfx-menu-sheet {
+        width: 100%;
+        max-width: 920px;
+        border-radius: 32px;
+        background: rgba(255, 255, 255, 0.88);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(2, 68, 66, 0.1);
+        box-shadow: inset 0 1px 0 #ffffff, 0 24px 60px rgba(2, 68, 66, 0.12);
+        padding: clamp(26px, 4.5vw, 48px);
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 36px;
+        align-items: center;
+    }
+    .gfx-menu-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .gfx-menu-list a {
+        display: inline-block;
+        font-size: clamp(1.65rem, 3.4vw, 2.75rem);
+        font-weight: 800;
+        letter-spacing: -0.035em;
+        color: #071e1d;
+        text-decoration: none;
+        line-height: 1.18;
+        transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease;
+    }
+    .gfx-menu-list a:hover,
+    .gfx-menu-list a.active {
+        color: #024442;
+        transform: translateX(10px);
+    }
+    .gfx-menu-side {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        border-left: 1px solid rgba(2, 68, 66, 0.09);
+        padding-left: 32px;
+    }
+    .gfx-menu-eyebrow {
+        display: inline-block;
+        align-self: flex-start;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: rgba(182, 247, 99, 0.35);
+        color: #024442;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+    }
+    .gfx-menu-channel {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-radius: 16px;
+        background: rgba(2, 68, 66, 0.04);
+        border: 1px solid rgba(2, 68, 66, 0.08);
+        font-size: 14px;
+        font-weight: 600;
+        color: #024442;
+        text-decoration: none;
+        transition: transform 0.22s ease, background-color 0.2s ease;
+    }
+    .gfx-menu-channel:hover {
+        transform: translateX(4px);
+        background: rgba(182, 247, 99, 0.22);
+        color: #024442;
+    }
+    .gfx-menu-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+    }
+    .gfx-menu-pill {
+        padding: 8px 15px;
+        border-radius: 999px;
+        background: #ffffff;
+        border: 1px solid rgba(2, 68, 66, 0.14);
+        font-size: 13px;
+        font-weight: 600;
+        color: #024442;
+        text-decoration: none;
+        transition: all 0.2s ease;
+    }
+    .gfx-menu-pill:hover {
+        background: #024442;
+        color: #B6F763;
+        border-color: #024442;
+    }
+    .gfx-menu-pill--cta {
+        background: #024442;
+        color: #ffffff !important;
+        border-color: #024442;
     }
 
     /* ── RESPONSIVE BREAKPOINT ── */
-    @media (max-width: 1199.98px) and (min-width: 992px) {
-        .navbar-menu {
-            gap: 1.15rem;
-        }
-        .navbar-menu .nav-link {
-            font-size: 14px;
-            white-space: nowrap;
-        }
-        .navbar-actions .btn-primary,
-        .navbar-actions .btn-secondary {
-            padding: 8px 16px;
-            font-size: 13.5px;
-            white-space: nowrap;
+    @media (max-width: 1199.98px) {
+        .gfx-capsule-link {
+            font-size: 13px;
+            padding: 7px 10px;
         }
     }
-    @media (max-width: 991.98px) {
-        .navbar-menu,
-        .navbar-actions {
+    @media (max-width: 1080px) {
+        .gfx-capsule-menu,
+        .gfx-capsule-ghost {
             display: none !important;
-        }
-        .mobile-toggle {
-            display: flex !important;
         }
     }
-    @media (min-width: 992px) {
-        .mobile-menu,
-        .mobile-backdrop {
+    @media (max-width: 768px) {
+        .gfx-capsule-nav {
+            top: 10px;
+        }
+        .gfx-capsule-bar {
+            padding: 6px 10px 6px 15px;
+            gap: 10px;
+        }
+        .gfx-capsule-logo img {
+            height: 26px;
+        }
+        .gfx-capsule-cta {
             display: none !important;
         }
-        .mobile-toggle {
-            display: none !important;
+        .gfx-menu-sheet {
+            grid-template-columns: 1fr;
+            gap: 24px;
+            border-radius: 24px;
+            padding: 24px 20px;
+        }
+        .gfx-menu-side {
+            border-left: none;
+            border-top: 1px solid rgba(2, 68, 66, 0.09);
+            padding-left: 0;
+            padding-top: 20px;
         }
     }
     </style>
@@ -794,132 +761,160 @@ src="https://www.facebook.com/tr?id=798320433152391&ev=PageView&noscript=1"
 </head>
 <body>
 
-<nav class="modern-navbar" id="modernNavbar">
+<nav class="gfx-capsule-nav" id="gfxCapsuleNav">
     <div class="container">
-        <div class="navbar-content">
-            <!-- Logo -->
-            <a class="navbar-logo" href="<?= BASE_URL ?>" aria-label="Graphicafix Home">
-                <img src="<?= BASE_URL ?>assets/images/logo.png" alt="Graphicafix digital solutions agency logo">
+        <div class="gfx-capsule-bar">
+            <!-- Secondary Logo -->
+            <a class="gfx-capsule-logo" href="<?= BASE_URL ?>" aria-label="Graphicafix Home">
+                <img src="<?= BASE_URL ?>assets/images/logo-secondary.png" alt="Graphicafix digital solutions agency logo">
             </a>
 
-            <!-- Desktop Menu -->
-            <ul class="navbar-menu">
-                <li><a href="<?= BASE_URL ?>" class="nav-link">Home</a></li>
-                <li><a href="<?= BASE_URL ?>services" class="nav-link">Services</a></li>
-                <li><a href="<?= BASE_URL ?>onboard" class="nav-link">Packages</a></li>
-                <li><a href="<?= BASE_URL ?>portfolio" class="nav-link">Portfolio</a></li>
-                <li><a href="<?= BASE_URL ?>blogs" class="nav-link">Blogs</a></li>
-                <li><a href="<?= BASE_URL ?>career" class="nav-link">Career</a></li>
+            <!-- Desktop Capsule Menu with Sliding Pill -->
+            <ul class="gfx-capsule-menu" id="gfxNavTrack">
+                <span class="navbar-pill-thumb" id="gfxNavThumb" aria-hidden="true"></span>
+                <li><a href="<?= BASE_URL ?>" class="gfx-capsule-link">Home</a></li>
+                <li><a href="<?= BASE_URL ?>services" class="gfx-capsule-link">Services</a></li>
+                <li><a href="<?= BASE_URL ?>onboard" class="gfx-capsule-link">Packages</a></li>
+                <li><a href="<?= BASE_URL ?>portfolio" class="gfx-capsule-link">Portfolio</a></li>
+                <li><a href="<?= BASE_URL ?>blogs" class="gfx-capsule-link">Blogs</a></li>
+                <li><a href="<?= BASE_URL ?>career" class="gfx-capsule-link">Career</a></li>
                 <?php if (!empty($has_active_courses)): ?>
-                <li class="animated-beat"><a href="<?= BASE_URL ?>courses" class="nav-link">Courses</a></li>
+                <li class="animated-beat"><a href="<?= BASE_URL ?>courses" class="gfx-capsule-link">Courses</a></li>
                 <?php endif; ?>
-                <li><a href="<?= BASE_URL ?>about" class="nav-link">About</a></li>
-                <li><a href="<?= BASE_URL ?>contact" class="nav-link">Contact</a></li>
+                <li><a href="<?= BASE_URL ?>about" class="gfx-capsule-link">About</a></li>
+                <li><a href="<?= BASE_URL ?>contact" class="gfx-capsule-link">Contact</a></li>
             </ul>
 
-            <!-- Action Buttons -->
-            <div class="navbar-actions">
-                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="btn-primary">
-                    <span><i class="fas fa-star" style="color: var(--accent);"></i></span> Request Project
+            <!-- Action Buttons + Circular Glass Menu Trigger -->
+            <div class="gfx-capsule-actions">
+                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="gfx-capsule-cta">
+                    <span><i class="fas fa-star"></i></span> Request Project
                 </a>
-                <a href="<?= BASE_URL ?><?= $isLoggedIn ? 'admin/' : 'admin/login.php'; ?>" 
-                   class="<?= $isLoggedIn ? 'btn-primary' : 'btn-secondary'; ?>">
+                <a href="<?= BASE_URL ?><?= $isLoggedIn ? 'admin/' : 'admin/login.php'; ?>"
+                   class="<?= $isLoggedIn ? 'gfx-capsule-cta' : 'gfx-capsule-ghost'; ?>">
                     <?= $isLoggedIn ? 'Dashboard' : 'Login'; ?>
-                </a>                                                            
-            </div>
-
-            <!-- Mobile Toggle Button -->
-            <button class="mobile-toggle" id="mobileToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobileMenu">
-                <span class="bar bar-1"></span>
-                <span class="bar bar-2"></span>
-                <span class="bar bar-3"></span>
-            </button>
-        </div>
-    </div>
-
-    <!-- Mobile Menu Backdrop -->
-    <div class="mobile-backdrop" id="mobileBackdrop"></div>
-
-    <!-- Mobile Menu Dropdown -->
-    <div class="mobile-menu" id="mobileMenu" aria-hidden="true" role="navigation" aria-label="Mobile Navigation">
-        <div class="mobile-menu-container">
-            <ul class="mobile-nav-list">
-                <li>
-                    <a href="<?= BASE_URL ?>" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-home me-2"></i>Home</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>services" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-th-large me-2"></i>Services</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>onboard" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-gift me-2"></i>Packages <span class="mobile-badge-pulse">New</span></span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>portfolio" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-briefcase me-2"></i>Portfolio</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>blogs" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-newspaper me-2"></i>Blogs</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>career" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-user-tie me-2"></i>Career</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <?php if (!empty($has_active_courses)): ?>
-                <li>
-                    <a href="<?= BASE_URL ?>courses" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-graduation-cap me-2"></i>Courses <span class="mobile-badge-pulse">Hot</span></span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <?php endif; ?>
-                <li>
-                    <a href="<?= BASE_URL ?>about" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-info-circle me-2"></i>About</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-                <li>
-                    <a href="<?= BASE_URL ?>contact" class="mobile-nav-link">
-                        <span class="link-label"><i class="fas fa-envelope me-2"></i>Contact</span>
-                        <i class="fas fa-chevron-right link-arrow"></i>
-                    </a>
-                </li>
-            </ul>
-
-            <div class="mobile-menu-actions">
-                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="mobile-btn-primary">
-                    <i class="fas fa-star me-2" style="color: #B6F763;"></i> Request Project
                 </a>
-                <a href="<?= BASE_URL ?><?= $isLoggedIn ? 'admin/' : 'admin/login.php'; ?>" class="mobile-btn-secondary">
-                    <i class="fas fa-sign-in-alt me-2"></i> <?= $isLoggedIn ? 'Dashboard' : 'Login'; ?>
-                </a>
-            </div>
-
-            <div class="mobile-menu-footer">
-                <a href="https://wa.me/+923454568986" target="_blank" rel="noopener noreferrer" class="mobile-footer-pill">
-                    <i class="fab fa-whatsapp me-1 text-success"></i> +92 345 4568986
-                </a>
-                <span class="mobile-footer-tag">Crafted with precision</span>
+                <button type="button" class="gfx-menu-trigger" id="gfxMenuBtn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="gfxMenuOverlay">
+                    <i class="fas fa-bars"></i>
+                </button>
             </div>
         </div>
     </div>
 </nav>
+
+<!-- Full-Screen Frosted Overlay Menu -->
+<div class="gfx-menu-overlay" id="gfxMenuOverlay" aria-hidden="true" role="dialog" aria-label="Site Navigation">
+    <div class="gfx-menu-sheet">
+        <ul class="gfx-menu-list">
+            <li><a href="<?= BASE_URL ?>">Home</a></li>
+            <li><a href="<?= BASE_URL ?>services">Services</a></li>
+            <li><a href="<?= BASE_URL ?>portfolio">Portfolio</a></li>
+            <li><a href="<?= BASE_URL ?>onboard">Packages</a></li>
+            <li><a href="<?= BASE_URL ?>blogs">Blogs</a></li>
+            <li><a href="<?= BASE_URL ?>about">About</a></li>
+            <li><a href="<?= BASE_URL ?>contact">Contact</a></li>
+        </ul>
+
+        <div class="gfx-menu-side">
+            <span class="gfx-menu-eyebrow">Direct Desks</span>
+            <a href="mailto:contact@graphicafix.com" class="gfx-menu-channel">
+                <span>contact@graphicafix.com</span>
+                <i class="fas fa-envelope"></i>
+            </a>
+            <a href="https://wa.me/923454568986" target="_blank" rel="noopener noreferrer" class="gfx-menu-channel">
+                <span>PK · +92 345 4568986</span>
+                <i class="fab fa-whatsapp"></i>
+            </a>
+            <a href="https://wa.me/447903442499" target="_blank" rel="noopener noreferrer" class="gfx-menu-channel">
+                <span>UK · +44 7903 442499</span>
+                <i class="fab fa-whatsapp"></i>
+            </a>
+
+            <div class="gfx-menu-pills">
+                <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="gfx-menu-pill gfx-menu-pill--cta">
+                    <i class="fas fa-star me-1" style="color:#B6F763;"></i> Request Project
+                </a>
+                <a href="<?= BASE_URL ?>career" class="gfx-menu-pill">Careers</a>
+                <?php if (!empty($has_active_courses)): ?>
+                <a href="<?= BASE_URL ?>courses" class="gfx-menu-pill">Courses</a>
+                <?php endif; ?>
+                <a href="<?= BASE_URL ?><?= $isLoggedIn ? 'admin/' : 'admin/login.php'; ?>" class="gfx-menu-pill">
+                    <?= $isLoggedIn ? 'Dashboard' : 'Login'; ?>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Smooth single-pill indicator on desktop capsule nav (snaps cleanly to active link, glides on hover)
+    const track = document.getElementById('gfxNavTrack');
+    const thumb = document.getElementById('gfxNavThumb');
+    if (track && thumb) {
+        function placeThumb(linkEl, instant) {
+            if (!linkEl) {
+                thumb.style.opacity = '0';
+                return;
+            }
+            const li = linkEl.parentElement;
+            if (!li || li.offsetWidth === 0) return;
+            if (instant) thumb.classList.add('no-transition');
+            thumb.style.width = li.offsetWidth + 'px';
+            thumb.style.transform = 'translate3d(' + li.offsetLeft + 'px, 0, 0)';
+            thumb.style.opacity = '1';
+            if (instant) {
+                void thumb.offsetWidth; // force reflow before re-enabling transition
+                thumb.classList.remove('no-transition');
+            }
+        }
+
+        function snapToActive(instant) {
+            const activeLink = track.querySelector('.gfx-capsule-link.active');
+            placeThumb(activeLink, instant);
+        }
+
+        // Wait one tick so the active-link script has marked .active
+        requestAnimationFrame(() => snapToActive(true));
+        window.addEventListener('resize', () => snapToActive(true), { passive: true });
+
+        track.querySelectorAll('.gfx-capsule-link').forEach(link => {
+            link.addEventListener('mouseenter', () => {
+                const isFirstShow = thumb.style.opacity === '' || thumb.style.opacity === '0';
+                placeThumb(link, isFirstShow);
+            });
+            link.addEventListener('focus', () => placeThumb(link, false));
+        });
+        track.addEventListener('mouseleave', () => snapToActive(false));
+    }
+
+    // Scroll state for isolated capsule nav
+    const capsuleNav = document.getElementById('gfxCapsuleNav');
+    if (capsuleNav) {
+        window.addEventListener('scroll', () => {
+            capsuleNav.classList.toggle('scrolled', window.scrollY > 36);
+        }, { passive: true });
+    }
+
+    // Full-screen frosted overlay menu controller
+    const btn = document.getElementById('gfxMenuBtn');
+    const overlay = document.getElementById('gfxMenuOverlay');
+    function setOverlay(open) {
+        if (!btn || !overlay) return;
+        overlay.classList.toggle('is-open', open);
+        overlay.setAttribute('aria-hidden', open ? 'false' : 'true');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.innerHTML = open ? '<i class="fas fa-times"></i>' : '<i class="fas fa-bars"></i>';
+        document.body.classList.toggle('gfx-overlay-locked', open);
+    }
+    if (btn && overlay) {
+        btn.addEventListener('click', () => setOverlay(!overlay.classList.contains('is-open')));
+        overlay.addEventListener('click', e => { if (e.target === overlay) setOverlay(false); });
+        overlay.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setOverlay(false)));
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') setOverlay(false); });
+    }
+});
+</script>
    <div class="floating-btn-group">
     
     <div class="wp-btn-cont">
