@@ -497,10 +497,66 @@ $core_pillars = [
 .cta-price-label { font-size: .68rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-bottom: 4px; }
 .cta-price-amount { font-size: 2.3rem; font-weight: 800; color: var(--gfx-accent); line-height: 1; margin-bottom: 14px; }
 
+/* Clean Service Filter Selector */
+.srv-filter-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 280px;
+    max-width: 380px;
+    min-width: 0;
+}
+.srv-filter-select-label {
+    font-size: .72rem;
+    font-weight: 700;
+    color: var(--gfx-muted-light);
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    white-space: nowrap;
+}
+.srv-filter-select-box {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.srv-filter-select {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background: #ffffff;
+    border: 1.5px solid rgba(2, 68, 66, 0.16);
+    border-radius: 999px;
+    padding: 10px 40px 10px 16px;
+    font-size: .88rem;
+    font-weight: 600;
+    color: #024442;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+    box-shadow: 0 4px 14px rgba(2, 68, 66, 0.05);
+    transition: border-color .2s ease, box-shadow .2s ease;
+    text-overflow: ellipsis;
+}
+.srv-filter-select:hover,
+.srv-filter-select:focus {
+    border-color: #024442;
+    box-shadow: 0 0 0 3px rgba(182, 247, 99, 0.35);
+}
+.srv-filter-select-icon {
+    position: absolute;
+    right: 15px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #024442;
+    font-size: 12px;
+    pointer-events: none;
+}
+
 @media (max-width: 767.98px) {
     .gfx-filter-bar { flex-direction: column; align-items: stretch; gap: 12px; }
-    .gfx-filter-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-    .gfx-filter-pills::-webkit-scrollbar { display: none; }
+    .srv-filter-select-wrap { max-width: 100%; width: 100%; flex: 1 1 auto; }
     .srv-show-row { background: var(--gfx-surface-muted); border-radius: 10px; padding: 8px 12px; width: 100%; }
     .srv-show-btns { flex: 1; }
     .srv-show-btn { flex: 1; }
@@ -605,11 +661,17 @@ $core_pillars = [
         </div>
 
         <div class="gfx-filter-bar">
-            <div class="gfx-filter-pills">
-                <button type="button" class="gfx-pill-btn srv-pkg-filter active" data-filter="all">All Services</button>
-                <?php foreach ($data as $sid => $s): ?>
-                <button type="button" class="gfx-pill-btn srv-pkg-filter" data-filter="srv-<?= $sid ?>"><?= htmlspecialchars($s['title']) ?></button>
-                <?php endforeach; ?>
+            <div class="srv-filter-select-wrap">
+                <label for="srvFilterSelect" class="srv-filter-select-label">Service:</label>
+                <div class="srv-filter-select-box">
+                    <select id="srvFilterSelect" class="srv-filter-select" aria-label="Filter services">
+                        <option value="all" selected>All Services (<?= count($data) ?>)</option>
+                        <?php foreach ($data as $sid => $s): ?>
+                        <option value="srv-<?= $sid ?>"><?= htmlspecialchars($s['title']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <i class="fas fa-chevron-down srv-filter-select-icon" aria-hidden="true"></i>
+                </div>
             </div>
             <div class="srv-show-row">
                 <span class="srv-show-label">Show:</span>
@@ -1020,14 +1082,13 @@ function applyGrid() {
     });
 }
 
-document.querySelectorAll('.srv-pkg-filter').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.srv-pkg-filter').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentFilter = btn.dataset.filter;
+const srvFilterSelect = document.getElementById('srvFilterSelect');
+if (srvFilterSelect) {
+    srvFilterSelect.addEventListener('change', () => {
+        currentFilter = srvFilterSelect.value || 'all';
         applyGrid();
     });
-});
+}
 
 document.querySelectorAll('.srv-show-btn').forEach(btn => {
     btn.addEventListener('click', () => {
