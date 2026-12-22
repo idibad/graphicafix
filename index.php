@@ -1449,143 +1449,279 @@ body {
 })();
 </script>
 
-<!-- Upgraded Client Logos Section (Clean Floating Capsule Showcase) -->
+<!-- Upgraded Client Logos Section (Balanced Architectural Hairline Logo Wall) -->
 <style>
-.gfx-trusted-shell {
-    background: #ffffff;
-    border: 1px solid rgba(2, 68, 66, 0.09);
-    border-radius: 26px;
-    padding: 26px 0 24px;
-    box-shadow: 0 10px 30px rgba(2, 68, 66, 0.05);
-    overflow: hidden;
-    position: relative;
+.gfx-clients-section {
+    padding: 56px 0 48px;
+    background: #F8FAF8;
 }
-.gfx-trusted-head {
+.gfx-clients-head {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    margin-bottom: 18px;
-    padding: 0 20px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 22px;
 }
-.gfx-trusted-pill {
+.gfx-clients-eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 14px;
-    border-radius: 999px;
-    background: #edf7ea;
-    color: #024442;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;
+    color: #024442;
 }
-.gfx-trusted-pill::before {
+.gfx-clients-eyebrow::before {
     content: '';
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
+    background: #B6F763;
+    box-shadow: 0 0 0 2px #024442;
+}
+.gfx-clients-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.gfx-client-ctrl-btn {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid rgba(2, 68, 66, 0.14);
+    color: #024442;
+    font-size: 12.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.gfx-client-ctrl-btn--icon {
+    width: 36px;
+    padding: 0;
+}
+.gfx-client-ctrl-btn:hover {
     background: #024442;
+    border-color: #024442;
+    color: #B6F763;
+    transform: translateY(-1px);
 }
-.gfx-trusted-shell .logo-slider {
-    padding: 4px 0;
+.gfx-logo-cell img.is-swapping {
+    opacity: 0 !important;
+    transform: scale(0.9) !important;
 }
-.gfx-trusted-shell .logo-fade-left {
-    width: 110px;
-    background: linear-gradient(to right, #ffffff 20%, rgba(255, 255, 255, 0) 100%);
+.gfx-logo-wall {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: rgba(2, 68, 66, 0.09);
+    gap: 1px;
+    border: 1px solid rgba(2, 68, 66, 0.09);
+    border-radius: 22px;
+    overflow: hidden;
 }
-.gfx-trusted-shell .logo-fade-right {
-    width: 110px;
-    background: linear-gradient(to left, #ffffff 20%, rgba(255, 255, 255, 0) 100%);
+.gfx-logo-cell {
+    background: #ffffff;
+    height: 108px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 24px;
+    transition: background-color 0.25s ease;
 }
-.gfx-trusted-shell .logo-track {
-    gap: 32px;
-    animation: clientLogoGlide 28s linear infinite;
+.gfx-logo-cell:hover {
+    background: #f3f9f1;
 }
-.gfx-trusted-shell .client-logo-wrapper {
-    height: 58px;
-    min-width: 148px;
-    padding: 8px 18px;
-    border-radius: 14px;
-    background: #F8FAF8;
-    border: 1px solid rgba(2, 68, 66, 0.06);
-    transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
-}
-.gfx-trusted-shell .client-logo-wrapper:hover {
-    background: #edf7ea;
-    border-color: rgba(2, 68, 66, 0.18);
-    transform: translateY(-2px);
-}
-.gfx-trusted-shell .client-logo {
-    max-height: 36px;
-    max-width: 118px;
+.gfx-logo-cell img {
+    max-height: 40px;
+    max-width: 132px;
+    width: auto;
+    object-fit: contain;
     filter: grayscale(100%);
-    opacity: 0.65;
+    opacity: 0.62;
+    transition: filter 0.28s ease, opacity 0.28s ease, transform 0.28s ease;
 }
-.gfx-trusted-shell .client-logo-wrapper:hover .client-logo {
+.gfx-logo-cell:hover img {
     filter: grayscale(0%);
     opacity: 1;
-    transform: scale(1.04);
+    transform: scale(1.06);
 }
-@media (max-width: 576px) {
-    .gfx-trusted-shell {
-        border-radius: 18px;
-        padding: 18px 0 16px;
+.gfx-logo-cell--cta {
+    background: #024442;
+    color: #ffffff !important;
+    text-decoration: none !important;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    transition: background-color 0.25s ease;
+}
+.gfx-logo-cell--cta:hover {
+    background: #035a57;
+}
+.gfx-logo-cell--cta span {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+.gfx-logo-cell--cta span i {
+    color: #B6F763;
+    font-size: 12px;
+    transition: transform 0.2s ease;
+}
+.gfx-logo-cell--cta:hover span i {
+    transform: translateX(3px);
+}
+.gfx-logo-cell--cta small {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: rgba(182, 247, 99, 0.85);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+@media (max-width: 991.98px) {
+    .gfx-logo-wall {
+        grid-template-columns: repeat(2, 1fr);
     }
-    .gfx-trusted-head {
-        margin-bottom: 12px;
+}
+@media (max-width: 575.98px) {
+    .gfx-clients-section {
+        padding: 32px 0 28px !important;
     }
-    .gfx-trusted-pill {
-        font-size: 10px;
-        padding: 4px 11px;
+    .gfx-clients-head {
+        margin-bottom: 14px;
     }
-    .gfx-trusted-shell .logo-fade-left,
-    .gfx-trusted-shell .logo-fade-right {
-        width: 46px;
+    .gfx-client-ctrl-btn {
+        height: 32px;
+        min-width: 32px;
+        font-size: 11.5px;
+        padding: 0 10px;
     }
-    .gfx-trusted-shell .logo-track {
-        gap: 14px;
+    .gfx-client-ctrl-btn--icon {
+        width: 32px;
+        padding: 0;
     }
-    .gfx-trusted-shell .client-logo-wrapper {
-        height: 46px;
-        min-width: 114px;
-        padding: 6px 12px;
-        border-radius: 11px;
+    .gfx-logo-wall {
+        border-radius: 16px;
     }
-    .gfx-trusted-shell .client-logo {
+    .gfx-logo-cell {
+        height: 76px;
+        padding: 14px 16px;
+    }
+    .gfx-logo-cell img {
         max-height: 28px;
-        max-width: 92px;
+        max-width: 100px;
+    }
+    .gfx-logo-cell--cta span {
+        font-size: 12px;
+    }
+    .gfx-logo-cell--cta small {
+        font-size: 9.5px;
     }
 }
 </style>
 
-<section class="trusted-by" id="trustedBy">
+<section class="trusted-by gfx-clients-section" id="trustedBy">
     <div class="container">
-        <div class="gfx-trusted-shell" data-aos="fade-up">
-            <div class="gfx-trusted-head">
-                <span class="gfx-trusted-pill">Trusted By Industry Leaders &amp; Growing Brands</span>
-            </div>
-
-            <div class="logo-slider">
-                <div class="logo-fade logo-fade-left"></div>
-                <div class="logo-fade logo-fade-right"></div>
-
-                <div class="logo-track">
-                   <?php
-                    for ($repeat = 0; $repeat < 4; $repeat++) {
-                        foreach ($logos as $index => $logoPath) {
-                            echo '<div class="client-logo-wrapper">';
-                            echo '<img src="' . htmlspecialchars($logoPath) . '" alt="Client partner brand logo" class="client-logo" loading="lazy">';
-                            echo '</div>';
-                        }
-                    }
-                    ?>
-                </div>
+        <div class="gfx-clients-head" data-aos="fade-up">
+            <span class="gfx-clients-eyebrow">Trusted By Industry Leaders &amp; Growing Brands</span>
+            <div class="gfx-clients-controls" aria-label="Explore client logos">
+                <button type="button" class="gfx-client-ctrl-btn" id="gfxLogosShuffle" title="Shuffle clients">
+                    <i class="fas fa-random"></i>
+                    <span>Shuffle</span>
+                </button>
+                <button type="button" class="gfx-client-ctrl-btn gfx-client-ctrl-btn--icon" id="gfxLogosPrev" aria-label="Previous clients">
+                    <i class="fas fa-arrow-left"></i>
+                </button>
+                <button type="button" class="gfx-client-ctrl-btn gfx-client-ctrl-btn--icon" id="gfxLogosNext" aria-label="Next clients">
+                    <i class="fas fa-arrow-right"></i>
+                </button>
             </div>
         </div>
+
+        <div class="gfx-logo-wall" id="gfxLogoWall" data-aos="fade-up">
+            <?php
+            $initialLogos = array_slice($logos, 0, 7);
+            foreach ($initialLogos as $logoPath):
+            ?>
+            <div class="gfx-logo-cell gfx-logo-slot">
+                <img src="<?= htmlspecialchars($logoPath) ?>" alt="Client partner brand logo" loading="lazy">
+            </div>
+            <?php endforeach; ?>
+
+            <a href="#" data-bs-toggle="modal" data-bs-target="#projectRequestModal" class="gfx-logo-cell gfx-logo-cell--cta">
+                <span>Your Brand Next? <i class="fas fa-arrow-right"></i></span>
+                <small>Start a Project</small>
+            </a>
+        </div>
+        <script type="application/json" id="gfxAllClientLogos"><?= json_encode(array_values($logos), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     </div>
 </section>
+
+<script>
+(function () {
+    const dataEl = document.getElementById('gfxAllClientLogos');
+    const slots = Array.from(document.querySelectorAll('#gfxLogoWall .gfx-logo-slot img'));
+    if (!dataEl || !slots.length) return;
+
+    let pool = [];
+    try { pool = JSON.parse(dataEl.textContent || '[]'); } catch (_) {}
+    if (pool.length <= 1) return;
+
+    let order = pool.slice();
+    let offset = 0;
+
+    function renderSlots() {
+        slots.forEach(img => img.classList.add('is-swapping'));
+        setTimeout(() => {
+            slots.forEach((img, idx) => {
+                const src = order[(offset + idx) % order.length];
+                if (src) img.src = src;
+            });
+            requestAnimationFrame(() => {
+                slots.forEach(img => img.classList.remove('is-swapping'));
+            });
+        }, 160);
+    }
+
+    const prevBtn = document.getElementById('gfxLogosPrev');
+    const nextBtn = document.getElementById('gfxLogosNext');
+    const shufBtn = document.getElementById('gfxLogosShuffle');
+
+    if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+            offset = (offset - 1 + order.length) % order.length;
+            renderSlots();
+        });
+    }
+    if (nextBtn) {
+        nextBtn.addEventListener('click', () => {
+            offset = (offset + 1) % order.length;
+            renderSlots();
+        });
+    }
+    if (shufBtn) {
+        shufBtn.addEventListener('click', () => {
+            for (let i = order.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+            offset = 0;
+            renderSlots();
+        });
+    }
+})();
+</script>
 
 <!-- ── UPGRADED CREATIVE SOLUTIONS SECTION ── -->
 <style>
