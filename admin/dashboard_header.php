@@ -1004,12 +1004,12 @@ $notifications_html = ob_get_clean();
         }
         @media (max-width: 768px) {
             .header {
-                background: rgba(255, 255, 255, 0.78) !important;
-                backdrop-filter: blur(14px) !important;
-                -webkit-backdrop-filter: blur(14px) !important;
-                border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
-                box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04) !important;
-                color: #0f172a !important;
+                background: rgba(255, 255, 255, 0.65) !important;
+                backdrop-filter: blur(18px) saturate(160%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.55) !important;
+                box-shadow: 0 4px 24px rgba(2, 68, 66, 0.05) !important;
+                color: #024442 !important;
             }
             .header .header_toggle,
             .header .header_toggle i {

@@ -1456,9 +1456,9 @@ a.stat-card:active {
     body,
     .dashboard-container {
         background:
-            radial-gradient(circle at 88% 6%, rgba(184, 243, 90, 0.24) 0%, transparent 44%),
-            radial-gradient(circle at 12% 22%, rgba(2, 68, 66, 0.05) 0%, transparent 48%),
-            linear-gradient(180deg, #f7fee7 0%, #f8fafc 40%, #ffffff 100%) !important;
+            radial-gradient(circle at 88% 6%, rgba(184, 243, 90, 0.13) 0%, transparent 48%),
+            radial-gradient(circle at 12% 22%, rgba(2, 68, 66, 0.03) 0%, transparent 50%),
+            linear-gradient(180deg, #fafdf4 0%, #f8fafc 42%, #ffffff 100%) !important;
         min-height: 100vh;
     }
     .ov-topbar {
