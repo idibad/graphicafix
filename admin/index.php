@@ -1595,6 +1595,40 @@ a.stat-card:active {
         animation: motmCardPop 0.3s ease both;
     }
 }
+
+/* ── Unified Glass-Blended Card Surface (All Roles) ── */
+.ov-kpi-card,
+.ov-actions-card,
+.tasks-card,
+.quick-actions-card,
+.admin-stat-card,
+.stat-card,
+.gfx-chart-card {
+    background: rgba(255, 255, 255, 0.74) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.88) !important;
+    box-shadow: 0 4px 20px rgba(2, 68, 66, 0.035) !important;
+    border-radius: 18px !important;
+}
+.ov-kpi-card:hover,
+.admin-stat-card:hover,
+.stat-card:hover,
+.gfx-chart-card:hover {
+    background: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 8px 26px rgba(2, 68, 66, 0.06) !important;
+}
+.ov-action-tile,
+.quick-action-btn {
+    background: rgba(255, 255, 255, 0.65) !important;
+    border: 1px solid rgba(2, 68, 66, 0.07) !important;
+    border-radius: 14px !important;
+}
+.ov-action-tile:hover,
+.quick-action-btn:hover {
+    background: rgba(255, 255, 255, 0.95) !important;
+    border-color: rgba(101, 163, 13, 0.3) !important;
+}
 </style>
 
 <div class="dashboard-container">
