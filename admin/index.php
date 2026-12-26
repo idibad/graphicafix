@@ -1390,11 +1390,11 @@ a.stat-card:active {
     margin-bottom: 24px;
 }
 .gfx-chart-card {
-    background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.14) 0%, transparent 64%), rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(2, 68, 66, 0.07);
-    border-radius: 20px;
-    padding: 20px 22px;
-    box-shadow: 0 6px 24px rgba(2, 68, 66, 0.04);
+    background: #ffffff;
+    border: 1px solid #eef2f6;
+    border-radius: 18px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03);
     display: flex;
     flex-direction: column;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -3464,21 +3464,21 @@ document.addEventListener('DOMContentLoaded', function () {
         'doughnut',
         ['In Progress', 'Completed', 'On Hold', 'Not Started'],
         [<?= intval($exec_proj['in_progress'] ?? 0) ?>, <?= intval($exec_proj['completed'] ?? 0) ?>, <?= intval($exec_proj['on_hold'] ?? 0) ?>, <?= intval($exec_proj['not_started'] ?? 0) ?>],
-        ['#0284c7', '#65a30d', '#f59e0b', '#94a3b8']
+        ['#024442', '#b8f35a', '#cbd5e1', '#e2e8f0']
     );
     renderPieOrDoughnut(
         'execInvoicesChart',
-        'pie',
+        'doughnut',
         ['Paid', 'Sent / Pending', 'Overdue'],
         [<?= intval($exec_inv['paid_count'] ?? 0) ?>, <?= intval($exec_inv['sent_count'] ?? 0) ?>, <?= intval($exec_inv['overdue_count'] ?? 0) ?>],
-        ['#b8f35a', '#38bdf8', '#ef4444']
+        ['#b8f35a', '#0f766e', '#f87171']
     );
     renderPieOrDoughnut(
         'execPriorityChart',
         'doughnut',
         ['High Priority', 'Medium Priority', 'Low Priority'],
         [<?= intval($priority_data['High'] ?? 0) ?>, <?= intval($priority_data['Medium'] ?? 0) ?>, <?= intval($priority_data['Low'] ?? 0) ?>],
-        ['#ef4444', '#f59e0b', '#65a30d']
+        ['#f87171', '#fbbf24', '#65a30d']
     );
     <?php elseif ($role === 'user' || $role === 'hrm'): ?>
     <?php
@@ -3489,14 +3489,14 @@ document.addEventListener('DOMContentLoaded', function () {
         'doughnut',
         ['Completed', 'Active (On Track)', 'Overdue'],
         [<?= intval($completed_tasks ?? 0) ?>, <?= $user_on_track ?>, <?= intval($overdue_tasks ?? 0) ?>],
-        ['#65a30d', '#b8f35a', '#ef4444']
+        ['#024442', '#b8f35a', '#f87171']
     );
     renderPieOrDoughnut(
         'userTaskPriorityChart',
-        'pie',
+        'doughnut',
         ['High Priority', 'Medium Priority', 'Low Priority'],
         [<?= intval($priority_data['High'] ?? 0) ?>, <?= intval($priority_data['Medium'] ?? 0) ?>, <?= intval($priority_data['Low'] ?? 0) ?>],
-        ['#ef4444', '#f59e0b', '#0284c7']
+        ['#f87171', '#fbbf24', '#0f766e']
     );
     <?php endif; ?>
 });
