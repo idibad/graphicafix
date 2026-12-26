@@ -1381,6 +1381,164 @@ a.stat-card:active {
     }
     .motm-member-name { font-size: 1.2rem; }
 }
+
+/* ── Dashboard Analytics & Pie Charts (Hero Gradient + Accent) ── */
+.gfx-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 18px;
+    margin-bottom: 24px;
+}
+.gfx-chart-card {
+    background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.18) 0%, transparent 62%), #ffffff;
+    border: 1px solid #e2e8f0;
+    border-top: 3px solid #b8f35a;
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.gfx-chart-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+}
+.gfx-chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.gfx-chart-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.gfx-chart-title i {
+    color: #65a30d;
+}
+.gfx-chart-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #ecfccb;
+    color: #365314;
+    border: 1px solid #d9f2a6;
+}
+.gfx-chart-wrap {
+    position: relative;
+    height: 220px;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.gfx-chart-empty {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 0.85rem;
+    padding: 28px 12px;
+}
+
+/* ── Mobile-First Calm User Experience ── */
+.gfx-mobile-focus-card,
+.gfx-insights-toggle {
+    display: none;
+}
+@media (max-width: 768px) {
+    .gfx-mobile-focus-card {
+        display: block;
+        background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.28) 0%, transparent 65%), #ffffff;
+        border: 1px solid #d9f2a6;
+        border-left: 4px solid #b8f35a;
+        border-radius: 16px;
+        padding: 16px 18px;
+        margin-bottom: 14px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    .gfx-mobile-focus-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+    .gfx-mobile-focus-pill {
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #ecfccb;
+        color: #365314;
+        border: 1px solid #d9f2a6;
+    }
+    .gfx-mobile-focus-title {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 4px 0;
+    }
+    .gfx-mobile-focus-sub {
+        font-size: 0.84rem;
+        color: #475569;
+        margin: 0;
+    }
+    .gfx-insights-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 13px 16px;
+        margin-bottom: 16px;
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: #0f172a;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    .gfx-insights-toggle:hover {
+        background: #f8fafc;
+        border-color: #d9f2a6;
+    }
+    .gfx-insights-toggle-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .gfx-insights-toggle-left i {
+        color: #65a30d;
+    }
+    .gfx-insights-toggle-meta {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: #64748b;
+        margin-right: 6px;
+    }
+    .gfx-insights-toggle .gfx-chevron {
+        transition: transform 0.25s ease;
+        color: #64748b;
+    }
+    .gfx-insights-toggle[aria-expanded="true"] .gfx-chevron {
+        transform: rotate(180deg);
+    }
+    .gfx-insights-collapsible {
+        display: none;
+    }
+    .gfx-insights-collapsible.is-open {
+        display: block;
+        animation: motmCardPop 0.3s ease both;
+    }
+}
 </style>
 
 <div class="dashboard-container">
@@ -1619,6 +1777,39 @@ a.stat-card:active {
             <a href="price_calculator.php" class="quick-action-btn"><span class="qa-icon"><i class="fas fa-calculator"></i></span> Price Calc</a>
             <a href="manage_notices.php?add_notice=1" class="quick-action-btn"><span class="qa-icon"><i class="fas fa-bullhorn"></i></span> Post Notice</a>
             <a href="profile.php"          class="quick-action-btn"><span class="qa-icon">⚙️</span> Settings</a>
+        </div>
+    </div>
+
+    <!-- 3.5. Executive Visual Analytics (Pie & Doughnut Charts) -->
+    <div class="gfx-charts-grid">
+        <div class="gfx-chart-card">
+            <div class="gfx-chart-head">
+                <div class="gfx-chart-title"><i class="fas fa-chart-pie"></i> Project Portfolio</div>
+                <span class="gfx-chart-badge"><?= intval($exec_proj['total'] ?? 0) ?> Total</span>
+            </div>
+            <div class="gfx-chart-wrap">
+                <canvas id="execProjectsChart"></canvas>
+            </div>
+        </div>
+
+        <div class="gfx-chart-card">
+            <div class="gfx-chart-head">
+                <div class="gfx-chart-title"><i class="fas fa-file-invoice-dollar"></i> Invoice Breakdown</div>
+                <span class="gfx-chart-badge"><?= intval($exec_inv['total_invoices'] ?? 0) ?> Invoices</span>
+            </div>
+            <div class="gfx-chart-wrap">
+                <canvas id="execInvoicesChart"></canvas>
+            </div>
+        </div>
+
+        <div class="gfx-chart-card">
+            <div class="gfx-chart-head">
+                <div class="gfx-chart-title"><i class="fas fa-tasks"></i> Active Tasks by Priority</div>
+                <span class="gfx-chart-badge"><?= intval($pending_tasks ?? 0) ?> Active</span>
+            </div>
+            <div class="gfx-chart-wrap">
+                <canvas id="execPriorityChart"></canvas>
+            </div>
         </div>
     </div>
 
@@ -2638,6 +2829,42 @@ a.stat-card:active {
 
     <?php else: // Standard Graphicafix Family Member Overview (role === 'user' or 'hrm') ?>
 
+    <!-- Mobile-First Calm Focus Card (Visible on Mobile Only) -->
+    <div class="gfx-mobile-focus-card">
+        <div class="gfx-mobile-focus-top">
+            <span class="gfx-mobile-focus-pill">
+                <i class="fas fa-sparkles"></i> Daily Focus
+            </span>
+            <span class="gfx-mobile-focus-pill" style="background:<?= !empty($has_submitted_dpr) ? '#ecfccb' : '#fef3c7' ?>; color:<?= !empty($has_submitted_dpr) ? '#365314' : '#92400e' ?>; border-color:<?= !empty($has_submitted_dpr) ? '#d9f2a6' : '#fde68a' ?>;">
+                DPR: <?= !empty($has_submitted_dpr) ? 'Submitted' : 'Pending' ?>
+            </span>
+        </div>
+        <h2 class="gfx-mobile-focus-title">
+            <?php if (intval($pending_tasks ?? 0) > 0): ?>
+                You have <?= number_format($pending_tasks ?? 0) ?> active task<?= intval($pending_tasks ?? 0) === 1 ? '' : 's' ?> today
+            <?php else: ?>
+                All caught up for today!
+            <?php endif; ?>
+        </h2>
+        <p class="gfx-mobile-focus-sub">
+            <?= intval($overdue_tasks ?? 0) > 0 ? (intval($overdue_tasks) . ' overdue · ') : 'Everything on schedule · ' ?>
+            <?= number_format($completed_tasks ?? 0) ?> completed overall
+        </p>
+    </div>
+
+    <!-- Mobile Insights Toggle (Collapsed by default on mobile so insights aren't thrown in user's face) -->
+    <button type="button" class="gfx-insights-toggle" id="gfxInsightsToggle" aria-expanded="false" aria-controls="gfxUserInsights">
+        <span class="gfx-insights-toggle-left">
+            <i class="fas fa-chart-pie"></i>
+            <span>View My Insights &amp; Stats</span>
+        </span>
+        <span>
+            <span class="gfx-insights-toggle-meta"><?= number_format($pending_tasks ?? 0) ?> Active &middot; <?= number_format($completed_tasks ?? 0) ?> Done</span>
+            <i class="fas fa-chevron-down gfx-chevron"></i>
+        </span>
+    </button>
+
+    <div class="gfx-insights-collapsible" id="gfxUserInsights">
     <!-- 1. Balanced 3x2 Personal Work KPIs -->
     <div class="ov-kpi-grid">
         <a href="tasks.php" class="ov-kpi-card is-accent" title="View my active tasks">
@@ -2694,6 +2921,30 @@ a.stat-card:active {
             <div class="ov-kpi-icon <?= !empty($has_submitted_dpr) ? 'accent' : 'amber' ?>"><i class="fas fa-calendar-check"></i></div>
         </a>
     </div>
+
+    <!-- User Workload & Priority Pie Charts -->
+    <div class="gfx-charts-grid">
+        <div class="gfx-chart-card">
+            <div class="gfx-chart-head">
+                <div class="gfx-chart-title"><i class="fas fa-chart-pie"></i> My Task Breakdown</div>
+                <span class="gfx-chart-badge"><?= number_format($total_tasks ?? 0) ?> Total</span>
+            </div>
+            <div class="gfx-chart-wrap">
+                <canvas id="userTaskStatusChart"></canvas>
+            </div>
+        </div>
+
+        <div class="gfx-chart-card">
+            <div class="gfx-chart-head">
+                <div class="gfx-chart-title"><i class="fas fa-layer-group"></i> Active Tasks by Priority</div>
+                <span class="gfx-chart-badge"><?= number_format($pending_tasks ?? 0) ?> Active</span>
+            </div>
+            <div class="gfx-chart-wrap">
+                <canvas id="userTaskPriorityChart"></canvas>
+            </div>
+        </div>
+    </div>
+    </div><!-- /.gfx-insights-collapsible -->
 
     <!-- 2. Compact Quick Actions Strip -->
     <div class="ov-actions-card">
@@ -3072,6 +3323,117 @@ $(document).ready(function () {
         }, 380);
     });
 })();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Mobile Insights Drawer Toggle
+    const insightsToggle = document.getElementById('gfxInsightsToggle');
+    const insightsDrawer = document.getElementById('gfxUserInsights');
+    if (insightsToggle && insightsDrawer) {
+        insightsToggle.addEventListener('click', function () {
+            const isOpen = insightsDrawer.classList.toggle('is-open');
+            insightsToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+    }
+
+    if (typeof Chart === 'undefined') return;
+
+    function renderPieOrDoughnut(canvasId, type, labels, data, colors) {
+        const el = document.getElementById(canvasId);
+        if (!el) return;
+        const total = data.reduce((a, b) => a + b, 0);
+        if (total === 0) {
+            el.parentElement.innerHTML = '<div class="gfx-chart-empty"><i class="fas fa-chart-pie d-block mb-2" style="font-size:1.5rem;opacity:0.4;"></i>No data available yet</div>';
+            return;
+        }
+        new Chart(el.getContext('2d'), {
+            type: type,
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: data,
+                    backgroundColor: colors,
+                    borderColor: '#ffffff',
+                    borderWidth: 2,
+                    hoverOffset: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: type === 'doughnut' ? '62%' : '0%',
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            padding: 14,
+                            font: { size: 11, weight: '600' },
+                            color: '#334155'
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: '#0f172a',
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: function (ctx) {
+                                const val = ctx.parsed || 0;
+                                const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+                                return ` ${ctx.label}: ${val} (${pct}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    <?php if ($role === 'super_admin' || $role === 'superadmin'): ?>
+    renderPieOrDoughnut(
+        'execProjectsChart',
+        'doughnut',
+        ['In Progress', 'Completed', 'On Hold', 'Not Started'],
+        [<?= intval($exec_proj['in_progress'] ?? 0) ?>, <?= intval($exec_proj['completed'] ?? 0) ?>, <?= intval($exec_proj['on_hold'] ?? 0) ?>, <?= intval($exec_proj['not_started'] ?? 0) ?>],
+        ['#0284c7', '#65a30d', '#f59e0b', '#94a3b8']
+    );
+    renderPieOrDoughnut(
+        'execInvoicesChart',
+        'pie',
+        ['Paid', 'Sent / Pending', 'Overdue'],
+        [<?= intval($exec_inv['paid_count'] ?? 0) ?>, <?= intval($exec_inv['sent_count'] ?? 0) ?>, <?= intval($exec_inv['overdue_count'] ?? 0) ?>],
+        ['#b8f35a', '#38bdf8', '#ef4444']
+    );
+    renderPieOrDoughnut(
+        'execPriorityChart',
+        'doughnut',
+        ['High Priority', 'Medium Priority', 'Low Priority'],
+        [<?= intval($priority_data['High'] ?? 0) ?>, <?= intval($priority_data['Medium'] ?? 0) ?>, <?= intval($priority_data['Low'] ?? 0) ?>],
+        ['#ef4444', '#f59e0b', '#65a30d']
+    );
+    <?php elseif ($role === 'user' || $role === 'hrm'): ?>
+    <?php
+        $user_on_track = max(0, intval($pending_tasks ?? 0) - intval($overdue_tasks ?? 0));
+    ?>
+    renderPieOrDoughnut(
+        'userTaskStatusChart',
+        'doughnut',
+        ['Completed', 'Active (On Track)', 'Overdue'],
+        [<?= intval($completed_tasks ?? 0) ?>, <?= $user_on_track ?>, <?= intval($overdue_tasks ?? 0) ?>],
+        ['#65a30d', '#b8f35a', '#ef4444']
+    );
+    renderPieOrDoughnut(
+        'userTaskPriorityChart',
+        'pie',
+        ['High Priority', 'Medium Priority', 'Low Priority'],
+        [<?= intval($priority_data['High'] ?? 0) ?>, <?= intval($priority_data['Medium'] ?? 0) ?>, <?= intval($priority_data['Low'] ?? 0) ?>],
+        ['#ef4444', '#f59e0b', '#0284c7']
+    );
+    <?php endif; ?>
+});
 </script>
 
 <?php include('dashboard_footer.php'); ?>
