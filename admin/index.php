@@ -1476,13 +1476,33 @@ a.stat-card:active {
     .ov-topbar-meta {
         display: none !important;
     }
+    .gfx-mobile-tasks-card {
+        background: rgba(255, 255, 255, 0.72);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.88);
+        border-radius: 18px;
+        padding: 14px 14px 12px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 20px rgba(2, 68, 66, 0.035);
+    }
+    .gfx-mobile-tasks-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #024442;
+        margin-bottom: 10px;
+        padding: 0 4px;
+    }
     .gfx-mobile-numbered-insights {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 8px;
-        padding: 12px 4px 16px;
-        margin-bottom: 4px;
-        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        padding: 4px 0 2px;
     }
     .gfx-num-stat {
         text-align: center;
@@ -1493,11 +1513,9 @@ a.stat-card:active {
         font-size: 1.45rem;
         font-weight: 800;
         line-height: 1.1;
-        color: #0f172a;
+        color: #024442;
         letter-spacing: -0.02em;
     }
-    .gfx-num-val.is-accent { color: #4d7c0f; }
-    .gfx-num-val.is-danger { color: #dc2626; }
     .gfx-num-lbl {
         font-size: 0.72rem;
         font-weight: 600;
@@ -1628,6 +1646,15 @@ a.stat-card:active {
 .quick-action-btn:hover {
     background: rgba(255, 255, 255, 0.95) !important;
     border-color: rgba(101, 163, 13, 0.3) !important;
+}
+.task-item,
+.ov-task-item,
+.ov-notice-item,
+.ov-resource-item,
+.main-table .table-row,
+.cm-card {
+    background: rgba(255, 255, 255, 0.55) !important;
+    border-color: rgba(2, 68, 66, 0.06) !important;
 }
 </style>
 
@@ -1760,24 +1787,30 @@ a.stat-card:active {
 
     <?php if ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'pm' || $role === 'manager' || $role === 'sales'): ?>
 
-    <!-- Mobile-First Clean Numbered Insights (Visible on Mobile Only) -->
-    <div class="gfx-mobile-numbered-insights">
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val is-accent"><?= number_format($pending_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Active</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">High</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val <?= intval($overdue_tasks ?? 0) > 0 ? 'is-danger' : '' ?>"><?= number_format($overdue_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Overdue</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Done</div>
-        </a>
+    <!-- Mobile-First Clean Task Overview Card (Visible on Mobile Only) -->
+    <div class="gfx-mobile-tasks-card">
+        <div class="gfx-mobile-tasks-head">
+            <span><i class="fas fa-tasks me-1"></i> Task Overview</span>
+            <a href="tasks.php" style="color:#024442;text-decoration:none;font-size:0.74rem;">View All &rarr;</a>
+        </div>
+        <div class="gfx-mobile-numbered-insights">
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($pending_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Active</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">High</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($overdue_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Overdue</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Done</div>
+            </a>
+        </div>
     </div>
 
     <!-- Mobile Insights Toggle (Clean single-line trigger) -->
@@ -2953,24 +2986,30 @@ a.stat-card:active {
 
     <?php else: // Standard Graphicafix Family Member Overview (role === 'user' or 'hrm') ?>
 
-    <!-- Mobile-First Clean Numbered Insights (Visible on Mobile Only) -->
-    <div class="gfx-mobile-numbered-insights">
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val is-accent"><?= number_format($pending_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Active</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">High</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val <?= intval($overdue_tasks ?? 0) > 0 ? 'is-danger' : '' ?>"><?= number_format($overdue_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Overdue</div>
-        </a>
-        <a href="tasks.php" class="gfx-num-stat">
-            <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
-            <div class="gfx-num-lbl">Done</div>
-        </a>
+    <!-- Mobile-First Clean Task Overview Card (Visible on Mobile Only) -->
+    <div class="gfx-mobile-tasks-card">
+        <div class="gfx-mobile-tasks-head">
+            <span><i class="fas fa-tasks me-1"></i> Task Overview</span>
+            <a href="tasks.php" style="color:#024442;text-decoration:none;font-size:0.74rem;">View All &rarr;</a>
+        </div>
+        <div class="gfx-mobile-numbered-insights">
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($pending_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Active</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">High</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($overdue_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Overdue</div>
+            </a>
+            <a href="tasks.php" class="gfx-num-stat">
+                <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
+                <div class="gfx-num-lbl">Done</div>
+            </a>
+        </div>
     </div>
 
     <!-- Mobile DPR Status + Quick Submit Button -->
