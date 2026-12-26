@@ -1016,9 +1016,27 @@ $notifications_html = ob_get_clean();
                 color: #0f172a !important;
             }
             .header-right .notif-bell {
-                background: rgba(15, 23, 42, 0.05) !important;
-                color: #0f172a !important;
-                border: 1px solid rgba(15, 23, 42, 0.08) !important;
+                background: rgba(2, 68, 66, 0.07) !important;
+                color: #024442 !important;
+                border: 1px solid rgba(2, 68, 66, 0.12) !important;
+            }
+            .header-right .notif-bell i {
+                color: #024442 !important;
+            }
+            .att-header-pill {
+                background: rgba(2, 68, 66, 0.07) !important;
+                border: 1px solid rgba(2, 68, 66, 0.12) !important;
+            }
+            .att-time-chip {
+                color: #024442 !important;
+                background: transparent !important;
+            }
+            .att-checkout-btn {
+                background: rgba(2, 68, 66, 0.1) !important;
+                color: #024442 !important;
+            }
+            .att-checkout-btn i {
+                color: #024442 !important;
             }
             .att-checkin-btn {
                 width: 34px !important;

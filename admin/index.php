@@ -1455,7 +1455,10 @@ a.stat-card:active {
 @media (max-width: 768px) {
     body,
     .dashboard-container {
-        background: linear-gradient(180deg, rgba(184, 243, 90, 0.16) 0%, #f8fafc 42%, #ffffff 100%) !important;
+        background:
+            radial-gradient(circle at 88% 6%, rgba(184, 243, 90, 0.24) 0%, transparent 44%),
+            radial-gradient(circle at 12% 22%, rgba(2, 68, 66, 0.05) 0%, transparent 48%),
+            linear-gradient(180deg, #f7fee7 0%, #f8fafc 40%, #ffffff 100%) !important;
         min-height: 100vh;
     }
     .ov-topbar {
@@ -1547,35 +1550,36 @@ a.stat-card:active {
         align-items: center;
         justify-content: space-between;
         width: 100%;
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 13px 16px;
+        background: transparent;
+        border: none;
+        border-top: 1px solid rgba(15, 23, 42, 0.07);
+        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        border-radius: 0;
+        padding: 10px 4px;
         margin-bottom: 16px;
-        font-size: 0.9rem;
-        font-weight: 700;
-        color: #0f172a;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #024442;
         cursor: pointer;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
-        transition: background 0.2s ease, border-color 0.2s ease;
+        box-shadow: none;
+        white-space: nowrap;
     }
     .gfx-insights-toggle:hover {
-        background: #f8fafc;
-        border-color: #d9f2a6;
+        background: rgba(2, 68, 66, 0.03);
     }
     .gfx-insights-toggle-left {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
     }
     .gfx-insights-toggle-left i {
         color: #65a30d;
     }
     .gfx-insights-toggle-meta {
-        font-size: 0.75rem;
+        font-size: 0.76rem;
         font-weight: 600;
         color: #64748b;
-        margin-right: 6px;
+        margin-right: 4px;
     }
     .gfx-insights-toggle .gfx-chevron {
         transition: transform 0.25s ease;
@@ -2914,14 +2918,14 @@ a.stat-card:active {
         </a>
     </div>
 
-    <!-- Mobile Insights Toggle (Collapsed by default on mobile so charts/cards aren't thrown in user's face) -->
+    <!-- Mobile Insights Toggle (Clean single-line trigger) -->
     <button type="button" class="gfx-insights-toggle" id="gfxInsightsToggle" aria-expanded="false" aria-controls="gfxUserInsights">
         <span class="gfx-insights-toggle-left">
             <i class="fas fa-chart-pie"></i>
-            <span>View My Insights &amp; Stats</span>
+            <span>View Charts &amp; Insights</span>
         </span>
         <span>
-            <span class="gfx-insights-toggle-meta"><?= number_format($pending_tasks ?? 0) ?> Active &middot; <?= number_format($completed_tasks ?? 0) ?> Done</span>
+            <span class="gfx-insights-toggle-meta">Expand</span>
             <i class="fas fa-chevron-down gfx-chevron"></i>
         </span>
     </button>
