@@ -1447,47 +1447,100 @@ a.stat-card:active {
 }
 
 /* ── Mobile-First Calm User Experience ── */
-.gfx-mobile-focus-card,
+.gfx-mobile-numbered-insights,
+.gfx-mobile-dpr-bar,
 .gfx-insights-toggle {
     display: none;
 }
 @media (max-width: 768px) {
-    .gfx-mobile-focus-card {
-        display: block;
-        background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.28) 0%, transparent 65%), #ffffff;
-        border: 1px solid #d9f2a6;
-        border-left: 4px solid #b8f35a;
-        border-radius: 16px;
-        padding: 16px 18px;
-        margin-bottom: 14px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    body,
+    .dashboard-container {
+        background: linear-gradient(180deg, rgba(184, 243, 90, 0.16) 0%, #f8fafc 42%, #ffffff 100%) !important;
+        min-height: 100vh;
     }
-    .gfx-mobile-focus-top {
+    .ov-topbar {
+        margin-bottom: 14px !important;
+        padding-bottom: 0 !important;
+        border-bottom: none !important;
+    }
+    .ov-topbar-title h1 {
+        font-size: 1.32rem !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 0 !important;
+    }
+    .ov-topbar-title p,
+    .ov-topbar-meta {
+        display: none !important;
+    }
+    .gfx-mobile-numbered-insights {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px 4px 16px;
+        margin-bottom: 4px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+    }
+    .gfx-num-stat {
+        text-align: center;
+        text-decoration: none;
+        display: block;
+    }
+    .gfx-num-val {
+        font-size: 1.45rem;
+        font-weight: 800;
+        line-height: 1.1;
+        color: #0f172a;
+        letter-spacing: -0.02em;
+    }
+    .gfx-num-val.is-accent { color: #4d7c0f; }
+    .gfx-num-val.is-danger { color: #dc2626; }
+    .gfx-num-lbl {
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: #64748b;
+        margin-top: 3px;
+    }
+    .gfx-mobile-dpr-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
-        margin-bottom: 8px;
+        gap: 12px;
+        padding: 12px 0 18px;
+        margin-bottom: 6px;
     }
-    .gfx-mobile-focus-pill {
-        font-size: 0.72rem;
-        font-weight: 700;
-        padding: 4px 10px;
+    .gfx-mobile-dpr-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #334155;
+    }
+    .gfx-mobile-dpr-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #f59e0b;
+        flex-shrink: 0;
+    }
+    .gfx-mobile-dpr-dot.is-done {
+        background: #65a30d;
+    }
+    .gfx-mobile-dpr-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
         border-radius: 999px;
-        background: #ecfccb;
-        color: #365314;
-        border: 1px solid #d9f2a6;
-    }
-    .gfx-mobile-focus-title {
-        font-size: 1.05rem;
+        background: #b8f35a;
+        color: #1a2e05;
+        font-size: 0.8rem;
         font-weight: 700;
-        color: #0f172a;
-        margin: 0 0 4px 0;
-    }
-    .gfx-mobile-focus-sub {
-        font-size: 0.84rem;
-        color: #475569;
-        margin: 0;
+        text-decoration: none;
+        box-shadow: 0 2px 8px rgba(101, 163, 13, 0.22);
+        white-space: nowrap;
     }
     .gfx-insights-toggle {
         display: flex;
@@ -2829,30 +2882,39 @@ a.stat-card:active {
 
     <?php else: // Standard Graphicafix Family Member Overview (role === 'user' or 'hrm') ?>
 
-    <!-- Mobile-First Calm Focus Card (Visible on Mobile Only) -->
-    <div class="gfx-mobile-focus-card">
-        <div class="gfx-mobile-focus-top">
-            <span class="gfx-mobile-focus-pill">
-                <i class="fas fa-sparkles"></i> Daily Focus
-            </span>
-            <span class="gfx-mobile-focus-pill" style="background:<?= !empty($has_submitted_dpr) ? '#ecfccb' : '#fef3c7' ?>; color:<?= !empty($has_submitted_dpr) ? '#365314' : '#92400e' ?>; border-color:<?= !empty($has_submitted_dpr) ? '#d9f2a6' : '#fde68a' ?>;">
-                DPR: <?= !empty($has_submitted_dpr) ? 'Submitted' : 'Pending' ?>
-            </span>
-        </div>
-        <h2 class="gfx-mobile-focus-title">
-            <?php if (intval($pending_tasks ?? 0) > 0): ?>
-                You have <?= number_format($pending_tasks ?? 0) ?> active task<?= intval($pending_tasks ?? 0) === 1 ? '' : 's' ?> today
-            <?php else: ?>
-                All caught up for today!
-            <?php endif; ?>
-        </h2>
-        <p class="gfx-mobile-focus-sub">
-            <?= intval($overdue_tasks ?? 0) > 0 ? (intval($overdue_tasks) . ' overdue · ') : 'Everything on schedule · ' ?>
-            <?= number_format($completed_tasks ?? 0) ?> completed overall
-        </p>
+    <!-- Mobile-First Clean Numbered Insights (Visible on Mobile Only) -->
+    <div class="gfx-mobile-numbered-insights">
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val is-accent"><?= number_format($pending_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Active</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">High</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val <?= intval($overdue_tasks ?? 0) > 0 ? 'is-danger' : '' ?>"><?= number_format($overdue_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Overdue</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Done</div>
+        </a>
     </div>
 
-    <!-- Mobile Insights Toggle (Collapsed by default on mobile so insights aren't thrown in user's face) -->
+    <!-- Mobile DPR Status + Quick Submit Button -->
+    <div class="gfx-mobile-dpr-bar">
+        <div class="gfx-mobile-dpr-status">
+            <span class="gfx-mobile-dpr-dot <?= !empty($has_submitted_dpr) ? 'is-done' : '' ?>"></span>
+            <span>Today&rsquo;s DPR: <strong><?= !empty($has_submitted_dpr) ? 'Submitted' : 'Pending' ?></strong></span>
+        </div>
+        <a href="dpr.php" class="gfx-mobile-dpr-btn">
+            <i class="fas <?= !empty($has_submitted_dpr) ? 'fa-check-circle' : 'fa-plus-circle' ?>"></i>
+            <?= !empty($has_submitted_dpr) ? 'View DPR' : 'Submit DPR' ?>
+        </a>
+    </div>
+
+    <!-- Mobile Insights Toggle (Collapsed by default on mobile so charts/cards aren't thrown in user's face) -->
     <button type="button" class="gfx-insights-toggle" id="gfxInsightsToggle" aria-expanded="false" aria-controls="gfxUserInsights">
         <span class="gfx-insights-toggle-left">
             <i class="fas fa-chart-pie"></i>

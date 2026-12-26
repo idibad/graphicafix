@@ -1002,6 +1002,43 @@ $notifications_html = ob_get_clean();
             .header-profile-btn { height: 34px; }
             .header-avatar { width: 26px; height: 26px; font-size: 12px; }
         }
+        @media (max-width: 768px) {
+            .header {
+                background: rgba(255, 255, 255, 0.78) !important;
+                backdrop-filter: blur(14px) !important;
+                -webkit-backdrop-filter: blur(14px) !important;
+                border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+                box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04) !important;
+                color: #0f172a !important;
+            }
+            .header .header_toggle,
+            .header .header_toggle i {
+                color: #0f172a !important;
+            }
+            .header-right .notif-bell {
+                background: rgba(15, 23, 42, 0.05) !important;
+                color: #0f172a !important;
+                border: 1px solid rgba(15, 23, 42, 0.08) !important;
+            }
+            .att-checkin-btn {
+                width: 34px !important;
+                height: 34px !important;
+                padding: 0 !important;
+                border-radius: 50% !important;
+                justify-content: center !important;
+            }
+            .att-checkin-btn span {
+                display: none !important;
+            }
+            .header-profile-btn {
+                background: rgba(15, 23, 42, 0.05) !important;
+                border: 1px solid rgba(15, 23, 42, 0.08) !important;
+                color: #0f172a !important;
+            }
+            .header-chevron {
+                color: #0f172a !important;
+            }
+        }
         @media (max-width: 640px) {
             .att-loc-tag { display: none; }
         }
@@ -1121,14 +1158,6 @@ $notifications_html = ob_get_clean();
         <script defer src="<?= BASE_URL ?>assets/js/chat_global_badge.js?v=<?= time() ?>"></script>
         <?php endif; ?>
         <?php endif; ?>
-        <?php if ($can_header_mail): ?>
-        <a href="mailbox.php" class="notif-bell" title="Mailbox" style="position:relative;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
-            <i class="fas fa-envelope"></i>
-            <span id="headerMailUnreadBadge" style="position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,0.25);display:<?= $header_mail_unread > 0 ? 'inline-flex' : 'none' ?>;">
-                <?= $header_mail_unread > 99 ? '99+' : $header_mail_unread ?>
-            </span>
-        </a>
-        <?php endif; ?>
         <?php endif; ?>
 
         <?= $notifications_html ?>
@@ -1178,6 +1207,14 @@ $notifications_html = ob_get_clean();
                 </div>
                 <div class="header-dropdown-divider"></div>
                 <a class="header-dropdown-item" href="profile.php"><i class="fas fa-user"></i> My Profile</a>
+                <?php if (!empty($can_header_mail)): ?>
+                <a class="header-dropdown-item" href="mailbox.php" style="display:flex;align-items:center;justify-content:space-between;">
+                    <span><i class="fas fa-envelope"></i> Mailbox</span>
+                    <?php if (!empty($header_mail_unread)): ?>
+                    <span id="headerMailUnreadBadge" style="min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;"><?= $header_mail_unread > 99 ? '99+' : $header_mail_unread ?></span>
+                    <?php endif; ?>
+                </a>
+                <?php endif; ?>
                 <?php if (!empty($is_push_eligible_staff)): ?>
                 <a class="header-dropdown-item" href="javascript:void(0)" onclick="if(window.GfxPush){GfxPush.openSettings();}" style="display:flex;align-items:center;justify-content:space-between;">
                     <span><i class="fas fa-bell"></i> Push Alerts</span>
