@@ -1477,14 +1477,12 @@ a.stat-card:active {
         display: none !important;
     }
     .gfx-mobile-tasks-card {
-        background: rgba(255, 255, 255, 0.72);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.88);
-        border-radius: 18px;
-        padding: 14px 14px 12px;
-        margin-bottom: 10px;
-        box-shadow: 0 4px 20px rgba(2, 68, 66, 0.035);
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        padding: 4px 2px 12px;
+        margin-bottom: 6px;
+        box-shadow: none;
     }
     .gfx-mobile-tasks-head {
         display: flex;
