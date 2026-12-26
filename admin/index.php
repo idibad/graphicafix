@@ -1477,30 +1477,37 @@ a.stat-card:active {
         display: none !important;
     }
     .gfx-mobile-tasks-card {
-        background: transparent;
-        border: none;
-        border-radius: 0;
-        padding: 4px 2px 12px;
-        margin-bottom: 6px;
-        box-shadow: none;
+        background: rgba(255, 255, 255, 0.72);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.88);
+        border-radius: 18px;
+        padding: 14px 14px 16px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 20px rgba(2, 68, 66, 0.035);
     }
     .gfx-mobile-tasks-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        margin-bottom: 12px;
+        padding: 0 4px;
+    }
+    .gfx-mobile-tasks-title {
         font-size: 0.78rem;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
         color: #024442;
-        margin-bottom: 10px;
-        padding: 0 4px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
     }
     .gfx-mobile-numbered-insights {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 8px;
-        padding: 4px 0 2px;
+        padding: 2px 0 0;
     }
     .gfx-num-stat {
         text-align: center;
@@ -1645,13 +1652,12 @@ a.stat-card:active {
     background: rgba(255, 255, 255, 0.95) !important;
     border-color: rgba(101, 163, 13, 0.3) !important;
 }
-.task-item,
-.ov-task-item,
+.ov-task-row,
 .ov-notice-item,
 .ov-resource-item,
-.main-table .table-row,
-.cm-card {
-    background: rgba(255, 255, 255, 0.55) !important;
+.task-row,
+.table-row {
+    background: rgba(255, 255, 255, 0.52) !important;
     border-color: rgba(2, 68, 66, 0.06) !important;
 }
 </style>
@@ -1785,11 +1791,10 @@ a.stat-card:active {
 
     <?php if ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'pm' || $role === 'manager' || $role === 'sales'): ?>
 
-    <!-- Mobile-First Clean Task Overview Card (Visible on Mobile Only) -->
+    <!-- Mobile-First Clean Tasks Overview Card (Visible on Mobile Only) -->
     <div class="gfx-mobile-tasks-card">
         <div class="gfx-mobile-tasks-head">
-            <span><i class="fas fa-tasks me-1"></i> Task Overview</span>
-            <a href="tasks.php" style="color:#024442;text-decoration:none;font-size:0.74rem;">View All &rarr;</a>
+            <span class="gfx-mobile-tasks-title"><i class="fas fa-tasks"></i> Tasks Overview</span>
         </div>
         <div class="gfx-mobile-numbered-insights">
             <a href="tasks.php" class="gfx-num-stat">
@@ -2984,11 +2989,10 @@ a.stat-card:active {
 
     <?php else: // Standard Graphicafix Family Member Overview (role === 'user' or 'hrm') ?>
 
-    <!-- Mobile-First Clean Task Overview Card (Visible on Mobile Only) -->
+    <!-- Mobile-First Clean Tasks Overview Card (Visible on Mobile Only) -->
     <div class="gfx-mobile-tasks-card">
         <div class="gfx-mobile-tasks-head">
-            <span><i class="fas fa-tasks me-1"></i> Task Overview</span>
-            <a href="tasks.php" style="color:#024442;text-decoration:none;font-size:0.74rem;">View All &rarr;</a>
+            <span class="gfx-mobile-tasks-title"><i class="fas fa-tasks"></i> Tasks Overview</span>
         </div>
         <div class="gfx-mobile-numbered-insights">
             <a href="tasks.php" class="gfx-num-stat">
