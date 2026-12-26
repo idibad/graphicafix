@@ -1390,12 +1390,11 @@ a.stat-card:active {
     margin-bottom: 24px;
 }
 .gfx-chart-card {
-    background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.18) 0%, transparent 62%), #ffffff;
-    border: 1px solid #e2e8f0;
-    border-top: 3px solid #b8f35a;
-    border-radius: 16px;
-    padding: 18px 20px;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    background: radial-gradient(circle at top right, rgba(184, 243, 90, 0.14) 0%, transparent 64%), rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(2, 68, 66, 0.07);
+    border-radius: 20px;
+    padding: 20px 22px;
+    box-shadow: 0 6px 24px rgba(2, 68, 66, 0.04);
     display: flex;
     flex-direction: column;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -3421,15 +3420,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 datasets: [{
                     data: data,
                     backgroundColor: colors,
-                    borderColor: '#ffffff',
-                    borderWidth: 2,
-                    hoverOffset: 6
+                    borderWidth: 0,
+                    borderRadius: 8,
+                    spacing: 4,
+                    hoverOffset: 5
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: type === 'doughnut' ? '62%' : '0%',
+                cutout: type === 'doughnut' ? '68%' : '28%',
                 plugins: {
                     legend: {
                         position: 'bottom',
