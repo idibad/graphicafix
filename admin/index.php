@@ -1726,6 +1726,39 @@ a.stat-card:active {
 
     <?php if ($role === 'super_admin' || $role === 'superadmin' || $role === 'admin' || $role === 'pm' || $role === 'manager' || $role === 'sales'): ?>
 
+    <!-- Mobile-First Clean Numbered Insights (Visible on Mobile Only) -->
+    <div class="gfx-mobile-numbered-insights">
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val is-accent"><?= number_format($pending_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Active</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val"><?= number_format($high_priority_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">High</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val <?= intval($overdue_tasks ?? 0) > 0 ? 'is-danger' : '' ?>"><?= number_format($overdue_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Overdue</div>
+        </a>
+        <a href="tasks.php" class="gfx-num-stat">
+            <div class="gfx-num-val"><?= number_format($completed_tasks ?? 0) ?></div>
+            <div class="gfx-num-lbl">Done</div>
+        </a>
+    </div>
+
+    <!-- Mobile Insights Toggle (Clean single-line trigger) -->
+    <button type="button" class="gfx-insights-toggle" id="gfxInsightsToggle" aria-expanded="false" aria-controls="gfxAdminInsights">
+        <span class="gfx-insights-toggle-left">
+            <i class="fas fa-chart-pie"></i>
+            <span>View Charts &amp; Insights</span>
+        </span>
+        <span>
+            <span class="gfx-insights-toggle-meta">Expand</span>
+            <i class="fas fa-chevron-down gfx-chevron"></i>
+        </span>
+    </button>
+
+    <div class="gfx-insights-collapsible" id="gfxAdminInsights">
     <?php if ($role === 'super_admin' || $role === 'superadmin'): ?>
     
     <!-- ══════════════════════════════════════════════════════════════════════════ -->
@@ -1868,6 +1901,7 @@ a.stat-card:active {
             </div>
         </div>
     </div>
+    </div><!-- /.gfx-insights-collapsible -->
 
     <!-- 4. Executive Row 1: Active Projects Pulse & Recent Invoices -->
     <div class="admin-panels">
@@ -3395,7 +3429,7 @@ $(document).ready(function () {
 document.addEventListener('DOMContentLoaded', function () {
     // Mobile Insights Drawer Toggle
     const insightsToggle = document.getElementById('gfxInsightsToggle');
-    const insightsDrawer = document.getElementById('gfxUserInsights');
+    const insightsDrawer = document.getElementById('gfxUserInsights') || document.getElementById('gfxAdminInsights');
     if (insightsToggle && insightsDrawer) {
         insightsToggle.addEventListener('click', function () {
             const isOpen = insightsDrawer.classList.toggle('is-open');
